@@ -1,0 +1,506 @@
+﻿use glow::HasContext;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+
+pub const TEX_WIDTH: usize = 128;
+pub const TEX_HEIGHT: usize = 128;
+pub const MAX_TEX_LAYERS: usize = 64;
+
+#[derive(Clone, Debug)]
+pub struct LumpEntry {
+    pub name: String,
+    pub offset: u64,
+    pub size: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct PatchReference {
+    pub origin_x: i16,
+    pub origin_y: i16,
+    pub patch_idx: u16,
+}
+
+#[derive(Clone, Debug)]
+pub struct CompositeTextureDef {
+    pub name: String,
+    pub width: u16,
+    pub height: u16,
+    pub patches: Vec<PatchReference>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DecodedDoomSprite {
+    pub width: u16,
+    pub height: u16,
+    pub left_offset: i16,
+    pub top_offset: i16,
+    pub rgba: Vec<u8>,
+}
+
+pub struct DoomWadTextureManager {
+    pub gl_tex_array: glow::Texture,
+    pub name_to_layer: HashMap<String, u8>,
+    pub palette: [[u8; 3]; 256],
+    pub loaded_from_wad: bool,
+    pub active_wad_path: Option<String>,
+}
+
+impl DoomWadTextureManager {
+    pub fn new(gl: &glow::Context) -> Self {
+        let mut palette = [[0u8; 3]; 256];
+        let mut name_to_layer = HashMap::with_capacity(256);
+        let mut loaded_from_wad = false;
+        let mut active_wad_path = None;
+
+        let mut all_layers_rgba = vec![0u8; TEX_WIDTH * TEX_HEIGHT * 4 * MAX_TEX_LAYERS];
+        Self::generate_fallback_layers(&mut all_layers_rgba);
+
+        let wad_candidates = [
+            "/sdcard/Android/data/org.gaiatv.gaia/files/wads/DOOM.WAD",
+            "/sdcard/Android/data/org.gaiatv.gaia/files/wads/DOOM2.WAD",
+            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/DOOM.WAD",
+            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/DOOM2.WAD",
+            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/PLUTONIA.WAD",
+            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/freedoom1.wad",
+            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/freedoom2.wad",
+            "/sdcard/gaia_tv/wads/DOOM.WAD",
+            "/sdcard/gaia_tv/wads/DOOM2.WAD",
+            "wads/DOOM.WAD",
+            "wads/DOOM2.WAD",
+        ];
+
+        if let Some(path) = wad_candidates.iter().find(|p| Path::new(p).exists()) {
+            if Self::load_authentic_wad_assets(
+                path,
+                &mut palette,
+                &mut name_to_layer,
+                &mut all_layers_rgba,
+            ) {
+                loaded_from_wad = true;
+                active_wad_path = Some((*path).to_string());
+                log::info!("GAIA-WAD-TEX : Ressources authentiques chargées depuis {}", path);
+            }
+        } else {
+            log::warn!("GAIA-WAD-TEX : Aucun fichier .WAD détecté, textures procédurales actives.");
+        }
+
+        let gl_tex_array = unsafe {
+            let tex = gl.create_texture().expect("Création GL_TEXTURE_2D_ARRAY échouée");
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex));
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_WRAP_S, glow::REPEAT as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_WRAP_T, glow::REPEAT as i32);
+
+            gl.tex_image_3d(
+                glow::TEXTURE_2D_ARRAY,
+                0,
+                glow::RGBA8 as i32,
+                TEX_WIDTH as i32,
+                TEX_HEIGHT as i32,
+                MAX_TEX_LAYERS as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                Some(&all_layers_rgba),
+            );
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+            tex
+        };
+
+        Self {
+            gl_tex_array,
+            name_to_layer,
+            palette,
+            loaded_from_wad,
+            active_wad_path,
+        }
+    }
+
+    #[inline]
+    pub fn resolve_tex_name(&self, raw_8_bytes: &[u8]) -> u8 {
+        let end = raw_8_bytes.iter().position(|&b| b == 0).unwrap_or(raw_8_bytes.len().min(8));
+        if end == 0 || raw_8_bytes[0] == b'-' {
+            return 0;
+        }
+        let name = String::from_utf8_lossy(&raw_8_bytes[..end]).to_uppercase();
+        if let Some(&layer) = self.name_to_layer.get(&name) {
+            return layer;
+        }
+        if name.starts_with("DOOR") || name.starts_with("BIGDOOR") {
+            3
+        } else if name.starts_with("EXIT") || name.starts_with("SW1") || name.starts_with("SW2") {
+            5
+        } else if name.starts_with("NUKAGE") || name.starts_with("SFALL") || name.starts_with("BFALL") {
+            4
+        } else if name.starts_with("MARB") || name.starts_with("GST") || name.starts_with("BRICK") {
+            2
+        } else if name.starts_with("FLOOR") || name.starts_with("CEIL") || name.starts_with("FLAT") {
+            48
+        } else {
+            1
+        }
+    }
+
+    fn load_authentic_wad_assets(
+        wad_path: &str,
+        palette: &mut [[u8; 3]; 256],
+        name_to_layer: &mut HashMap<String, u8>,
+        all_layers_rgba: &mut [u8],
+    ) -> bool {
+        let Ok(mut file) = File::open(wad_path) else { return false };
+        let mut header = [0u8; 12];
+        if file.read_exact(&mut header).is_err() {
+            return false;
+        }
+        if &header[0..4] != b"IWAD" && &header[0..4] != b"PWAD" {
+            return false;
+        }
+
+        let num_lumps = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
+        let dir_offset = u32::from_le_bytes(header[8..12].try_into().unwrap()) as u64;
+        if num_lumps == 0 || num_lumps > 16384 {
+            return false;
+        }
+
+        if file.seek(SeekFrom::Start(dir_offset)).is_err() {
+            return false;
+        }
+        let mut dir_bytes = vec![0u8; num_lumps * 16];
+        if file.read_exact(&mut dir_bytes).is_err() {
+            return false;
+        }
+
+        let mut directory = Vec::with_capacity(num_lumps);
+        let mut lump_map: HashMap<String, usize> = HashMap::with_capacity(num_lumps);
+
+        for (idx, chunk) in dir_bytes.chunks_exact(16).enumerate() {
+            let offset = u32::from_le_bytes(chunk[0..4].try_into().unwrap()) as u64;
+            let size = u32::from_le_bytes(chunk[4..8].try_into().unwrap()) as usize;
+            let end = chunk[8..16].iter().position(|&b| b == 0).unwrap_or(8);
+            let name = String::from_utf8_lossy(&chunk[8..8 + end]).to_uppercase();
+            lump_map.insert(name.clone(), idx);
+            directory.push(LumpEntry { name, offset, size });
+        }
+
+        let read_lump = |name: &str, f: &mut File| -> Option<Vec<u8>> {
+            let &idx = lump_map.get(name)?;
+            let entry = &directory[idx];
+            f.seek(SeekFrom::Start(entry.offset)).ok()?;
+            let mut buf = vec![0u8; entry.size];
+            f.read_exact(&mut buf).ok()?;
+            Some(buf)
+        };
+
+        let Some(playpal_raw) = read_lump("PLAYPAL", &mut file) else { return false };
+        if playpal_raw.len() < 768 {
+            return false;
+        }
+        for i in 0..256 {
+            palette[i] = [playpal_raw[i * 3], playpal_raw[i * 3 + 1], playpal_raw[i * 3 + 2]];
+        }
+
+        let Some(pnames_raw) = read_lump("PNAMES", &mut file) else { return false };
+        let pnames = Self::parse_pnames(&pnames_raw);
+
+        let mut next_wall_layer = 6u8;
+        for tex_lump_name in ["TEXTURE1", "TEXTURE2"] {
+            if let Some(tex_raw) = read_lump(tex_lump_name, &mut file) {
+                let defs = Self::parse_texture_definitions(&tex_raw);
+                for def in defs {
+                    if next_wall_layer >= 48 {
+                        break;
+                    }
+                    if let Some(composite_rgba) =
+                        Self::compose_texture_rgba(&def, &mut file, &lump_map, &directory, &pnames, palette)
+                    {
+                        let target_layer = if def.name == "STARTAN3" || def.name == "STARTAN2" {
+                            1
+                        } else if def.name.starts_with("MARB") || def.name.starts_with("BRICK") || def.name == "BROWN1" {
+                            2
+                        } else if def.name.starts_with("BIGDOOR") || def.name.starts_with("DOOR") {
+                            3
+                        } else if def.name.starts_with("SW1") || def.name.starts_with("EXIT") {
+                            5
+                        } else {
+                            let l = next_wall_layer;
+                            next_wall_layer += 1;
+                            l
+                        };
+
+                        Self::write_normalized_128(
+                            all_layers_rgba,
+                            target_layer as usize,
+                            def.width as usize,
+                            def.height as usize,
+                            &composite_rgba,
+                        );
+                        name_to_layer.insert(def.name, target_layer);
+                    }
+                }
+            }
+        }
+
+        Self::load_wad_flats(&mut file, &directory, palette, all_layers_rgba, name_to_layer);
+        true
+    }
+
+    pub fn parse_pnames(pnames_bytes: &[u8]) -> Vec<String> {
+        if pnames_bytes.len() < 4 {
+            return Vec::new();
+        }
+        let num_names = u32::from_le_bytes(pnames_bytes[0..4].try_into().unwrap()) as usize;
+        let mut names = Vec::with_capacity(num_names.min(4096));
+
+        for i in 0..num_names {
+            let pos = 4 + i * 8;
+            if pos + 8 > pnames_bytes.len() {
+                break;
+            }
+            let slice = &pnames_bytes[pos..pos + 8];
+            let end = slice.iter().position(|&b| b == 0).unwrap_or(8);
+            names.push(String::from_utf8_lossy(&slice[..end]).to_uppercase());
+        }
+        names
+    }
+
+    pub fn parse_texture_definitions(tex_bytes: &[u8]) -> Vec<CompositeTextureDef> {
+        if tex_bytes.len() < 4 {
+            return Vec::new();
+        }
+        let num_textures = u32::from_le_bytes(tex_bytes[0..4].try_into().unwrap()) as usize;
+        let mut textures = Vec::with_capacity(num_textures.min(2048));
+
+        for i in 0..num_textures {
+            let off_pos = 4 + i * 4;
+            if off_pos + 4 > tex_bytes.len() {
+                break;
+            }
+            let tex_offset = u32::from_le_bytes(tex_bytes[off_pos..off_pos + 4].try_into().unwrap()) as usize;
+            if tex_offset + 22 > tex_bytes.len() {
+                continue;
+            }
+
+            let chunk = &tex_bytes[tex_offset..];
+            let name_slice = &chunk[0..8];
+            let end = name_slice.iter().position(|&b| b == 0).unwrap_or(8);
+            let name = String::from_utf8_lossy(&name_slice[..end]).to_uppercase();
+
+            let width = u16::from_le_bytes([chunk[12], chunk[13]]);
+            let height = u16::from_le_bytes([chunk[14], chunk[15]]);
+            let num_patches = u16::from_le_bytes([chunk[20], chunk[21]]) as usize;
+
+            let mut patches = Vec::with_capacity(num_patches);
+            for p in 0..num_patches {
+                let p_pos = 22 + p * 10;
+                if p_pos + 10 > chunk.len() {
+                    break;
+                }
+                let origin_x = i16::from_le_bytes([chunk[p_pos], chunk[p_pos + 1]]);
+                let origin_y = i16::from_le_bytes([chunk[p_pos + 2], chunk[p_pos + 3]]);
+                let patch_idx = u16::from_le_bytes([chunk[p_pos + 4], chunk[p_pos + 5]]);
+                patches.push(PatchReference { origin_x, origin_y, patch_idx });
+            }
+
+            textures.push(CompositeTextureDef { name, width, height, patches });
+        }
+        textures
+    }
+
+    fn compose_texture_rgba(
+        def: &CompositeTextureDef,
+        file: &mut File,
+        lump_map: &HashMap<String, usize>,
+        directory: &[LumpEntry],
+        pnames: &[String],
+        palette: &[[u8; 3]; 256],
+    ) -> Option<Vec<u8>> {
+        let w = def.width as usize;
+        let h = def.height as usize;
+        if w == 0 || h == 0 || w > 1024 || h > 1024 {
+            return None;
+        }
+
+        let mut canvas = vec![0u8; w * h * 4];
+        for pref in &def.patches {
+            let pname = pnames.get(pref.patch_idx as usize)?;
+            let &lump_idx = lump_map.get(pname)?;
+            let entry = &directory[lump_idx];
+
+            file.seek(SeekFrom::Start(entry.offset)).ok()?;
+            let mut patch_bytes = vec![0u8; entry.size];
+            file.read_exact(&mut patch_bytes).ok()?;
+
+            Self::blit_patch_into_canvas(
+                &patch_bytes,
+                palette,
+                pref.origin_x as isize,
+                pref.origin_y as isize,
+                w,
+                h,
+                &mut canvas,
+            );
+        }
+        Some(canvas)
+    }
+
+    pub fn decode_doom_sprite_rgba(patch: &[u8], palette: &[[u8; 3]; 256]) -> Option<DecodedDoomSprite> {
+        if patch.len() < 8 {
+            return None;
+        }
+        let width = u16::from_le_bytes([patch[0], patch[1]]);
+        let height = u16::from_le_bytes([patch[2], patch[3]]);
+        let left_offset = i16::from_le_bytes([patch[4], patch[5]]);
+        let top_offset = i16::from_le_bytes([patch[6], patch[7]]);
+
+        let w = width as usize;
+        let h = height as usize;
+        if w == 0 || h == 0 || w > 1024 || h > 1024 || patch.len() < 8 + w * 4 {
+            return None;
+        }
+
+        let mut rgba = vec![0u8; w * h * 4];
+        Self::blit_patch_into_canvas(patch, palette, 0, 0, w, h, &mut rgba);
+        Some(DecodedDoomSprite { width, height, left_offset, top_offset, rgba })
+    }
+
+    fn blit_patch_into_canvas(
+        patch: &[u8],
+        palette: &[[u8; 3]; 256],
+        origin_x: isize,
+        origin_y: isize,
+        canvas_w: usize,
+        canvas_h: usize,
+        dst_rgba: &mut [u8],
+    ) {
+        if patch.len() < 8 {
+            return;
+        }
+        let patch_w = u16::from_le_bytes([patch[0], patch[1]]) as usize;
+        if patch_w == 0 || patch_w > 1024 || patch.len() < 8 + patch_w * 4 {
+            return;
+        }
+
+        for col in 0..patch_w {
+            let dest_x = origin_x + (col as isize);
+            if dest_x < 0 || (dest_x as usize) >= canvas_w {
+                continue;
+            }
+            let off_pos = 8 + col * 4;
+            let mut post_ofs = u32::from_le_bytes(patch[off_pos..off_pos + 4].try_into().unwrap()) as usize;
+
+            while post_ofs < patch.len() {
+                let topdelta = patch[post_ofs];
+                if topdelta == 0xFF {
+                    break;
+                }
+                if post_ofs + 3 >= patch.len() {
+                    break;
+                }
+                let length = patch[post_ofs + 1] as usize;
+                let mut src_ptr = post_ofs + 3;
+
+                for i in 0..length {
+                    let dest_y = origin_y + (topdelta as isize) + (i as isize);
+                    if dest_y >= 0 && (dest_y as usize) < canvas_h && src_ptr < patch.len() {
+                        let color_idx = patch[src_ptr] as usize;
+                        let [r, g, b] = palette[color_idx];
+                        let out_idx = ((dest_y as usize) * canvas_w + (dest_x as usize)) * 4;
+                        dst_rgba[out_idx] = r;
+                        dst_rgba[out_idx + 1] = g;
+                        dst_rgba[out_idx + 2] = b;
+                        dst_rgba[out_idx + 3] = 255;
+                    }
+                    src_ptr += 1;
+                }
+                post_ofs = src_ptr + 1;
+            }
+        }
+    }
+
+    fn load_wad_flats(
+        file: &mut File,
+        directory: &[LumpEntry],
+        palette: &[[u8; 3]; 256],
+        all_layers_rgba: &mut [u8],
+        name_to_layer: &mut HashMap<String, u8>,
+    ) {
+        let mut in_flats = false;
+        let mut flat_layer = 48u8;
+
+        for entry in directory {
+            if entry.name == "F_START" || entry.name == "FF_START" {
+                in_flats = true;
+                continue;
+            }
+            if entry.name == "F_END" || entry.name == "FF_END" {
+                break;
+            }
+            if in_flats && entry.size == 4096 && (flat_layer as usize) < MAX_TEX_LAYERS {
+                if file.seek(SeekFrom::Start(entry.offset)).is_ok() {
+                    let mut raw_flat = [0u8; 4096];
+                    if file.read_exact(&mut raw_flat).is_ok() {
+                        let base = (flat_layer as usize) * TEX_WIDTH * TEX_HEIGHT * 4;
+                        for y in 0..TEX_HEIGHT {
+                            for x in 0..TEX_WIDTH {
+                                let src_idx = (y % 64) * 64 + (x % 64);
+                                let [r, g, b] = palette[raw_flat[src_idx] as usize];
+                                let dst = base + (y * TEX_WIDTH + x) * 4;
+                                all_layers_rgba[dst] = r;
+                                all_layers_rgba[dst + 1] = g;
+                                all_layers_rgba[dst + 2] = b;
+                                all_layers_rgba[dst + 3] = 255;
+                            }
+                        }
+                        name_to_layer.insert(entry.name.clone(), flat_layer);
+                        flat_layer += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    fn write_normalized_128(all_layers: &mut [u8], layer: usize, src_w: usize, src_h: usize, src_rgba: &[u8]) {
+        if layer >= MAX_TEX_LAYERS || src_w == 0 || src_h == 0 {
+            return;
+        }
+        let layer_start = layer * TEX_WIDTH * TEX_HEIGHT * 4;
+        for y in 0..TEX_HEIGHT {
+            for x in 0..TEX_WIDTH {
+                let sx = x % src_w;
+                let sy = y % src_h;
+                let src = (sy * src_w + sx) * 4;
+                let dst = layer_start + (y * TEX_WIDTH + x) * 4;
+                if src + 4 <= src_rgba.len() {
+                    all_layers[dst..dst + 4].copy_from_slice(&src_rgba[src..src + 4]);
+                }
+            }
+        }
+    }
+
+    fn generate_fallback_layers(all_layers: &mut [u8]) {
+        for layer in 1..MAX_TEX_LAYERS {
+            let base = layer * TEX_WIDTH * TEX_HEIGHT * 4;
+            for y in 0..TEX_HEIGHT {
+                for x in 0..TEX_WIDTH {
+                    let dst = base + (y * TEX_WIDTH + x) * 4;
+                    let mortar = (x % 32 == 0) || (y % 16 == 0);
+                    let (r, g, b) = match layer % 6 {
+                        1 => if mortar { (40, 48, 55) } else { (105, 118, 132) },
+                        2 => if mortar { (55, 20, 14) } else { (170, 58, 38) },
+                        3 => if y % 32 < 3 { (245, 195, 55) } else { (115, 98, 78) },
+                        4 => (25, (140 + ((x ^ y) % 90)) as u8, 40),
+                        5 => if (48..80).contains(&x) && (48..80).contains(&y) { (255, 40, 40) } else { (90, 90, 95) },
+                        _ => (150, 120, 80),
+                    };
+                    all_layers[dst] = r;
+                    all_layers[dst + 1] = g;
+                    all_layers[dst + 2] = b;
+                    all_layers[dst + 3] = 255;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,30 @@
+[door.101]
+label = "Netflix"
+package = "com.netflix.ninja"
+activity = "com.netflix.ninja.MainActivity"
+
+[door.102]
+label = "YouTube"
+package = "com.google.android.youtube.tv"
+
+[door.103]
+label = "Plex"
+package = "com.plexapp.android"
+
+[door.104]
+label = "Spotify"
+package = "com.spotify.tv.android"
+
+[door.110]
+label = "Doom"
+type = "doom"
+wad = "DOOM.WAD"
+
+[door.111]
+label = "Doom II"
+type = "doom"
+wad = "DOOM2.WAD"
+[door.120]
+label = "Quake 1"
+type = "quake"
+pak = "pak0.pak"

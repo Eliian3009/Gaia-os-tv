@@ -1,0 +1,41 @@
+[package]
+name = "gaia"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "gaia"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[[bin]]
+name = "gaia-pc"
+path = "src/bin/gaia_pc.rs"
+
+[dependencies]
+glam = "0.29"
+glow = "0.13"
+log = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+winit = "0.30"
+glutin = "0.32"
+glutin-winit = "0.5"
+raw-window-handle = "0.6"
+env_logger = "0.11"
+
+[target.'cfg(target_os = "android")'.dependencies]
+raw-window-handle = "0.6"
+winit = { version = "0.30", features = ["android-native-activity"] }
+jni = "0.21"
+ndk = { version = "0.9", features = ["audio"] }
+ndk-sys = "0.5.0"
+khronos-egl = { version = "6.0", features = ["dynamic"] }
+android_logger = "0.13"
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

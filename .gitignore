@@ -1,0 +1,23 @@
+# S0 baseline — ne pas versionner les artefacts lourds ni les secrets
+wads/
+target/
+.gradle/
+src/bin/
+*.bin
+*.so
+app/build/
+.cargo/
+baseline_s0_*.txt
+deploy.ps1
+doomgeneric_src/
+quake_src/
+*.bak
+*.bak_*
+*.gaia_bak
+*.png
+*.zip
+.env
+.env.*
+*credential*
+*token*
+id_rsa*
