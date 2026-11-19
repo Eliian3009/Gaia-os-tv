@@ -424,14 +424,14 @@ void main() {
     float gun_mask = mix(1.0, gun_x, 1.0 - smoothstep(0.42, 0.80, v_uv.y));
     float world_mask = clamp(hud_mask * gun_mask, 0.0, 1.0);
 
-    // Rehaussement de netteté HD sur le monde sans alourdir le CPU
+    // Netteté HD modérée (0.18) pour éliminer tout effet de halo (ringing) sur les murs
     vec3 neighbors = (n_col + s_col + e_col + w_col) * 0.25;
-    vec3 crisp_col = clamp(c + (c - neighbors) * (0.45 * world_mask), 0.0, 1.0);
+    vec3 crisp_col = clamp(c + (c - neighbors) * (0.18 * world_mask), 0.0, 1.0);
 
     // Détail HD léger (1 seule lecture d'atlas)
     vec2 detail_uv = v_uv * vec2(12.0, 8.0);
     vec3 hd_sample = texture(u_hd_atlas, vec3(detail_uv, 0.0)).rgb;
-    vec3 col = mix(crisp_col, crisp_col * (0.72 + 0.56 * hd_sample), 0.30 * world_mask);
+    vec3 col = mix(crisp_col, crisp_col * (0.76 + 0.48 * hd_sample), 0.20 * world_mask);
 
     // Caustiques légères sur Nukage (vert) et Lave (rouge/orange)
     float nukage = clamp(crisp_col.g - max(crisp_col.r, crisp_col.b) * 0.85, 0.0, 1.0) * step(0.20, crisp_col.g);
