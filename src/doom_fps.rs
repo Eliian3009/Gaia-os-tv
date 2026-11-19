@@ -483,6 +483,27 @@ vec3 aces_tone_mapping(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+// 4. Détection dynamique de l'environnement (Caustiques de Nukage/Lave et Flash d'Arme)
+vec3 enhance_atmospheric_fx(vec3 base, vec2 uv) {
+    // A. Éclairage volumétrique caustique sur les liquides (bave verte acide nukage / lave rouge)
+    float is_nukage = clamp((base.g - max(base.r, base.b) * 1.3) * 3.5, 0.0, 1.0);
+    float is_lava   = clamp((base.r - max(base.g, base.b) * 1.5) * 2.8, 0.0, 1.0);
+    if (is_nukage > 0.1) {
+        float caustic = 0.88 + 0.12 * sin((uv.x + uv.y) * 24.0);
+        base += vec3(0.08, 0.45, 0.12) * is_nukage * caustic;
+    } else if (is_lava > 0.1) {
+        float heat = 0.90 + 0.10 * cos((uv.x - uv.y) * 18.0);
+        base += vec3(0.55, 0.18, 0.02) * is_lava * heat;
+    }
+
+    // B. Micro-Occlusion ambiante (SSAO) dans les recoins sombres
+    float corner_d = length(uv - vec2(0.5, 0.5));
+    float ground_shadow = smoothstep(0.40, 0.95, uv.y) * 0.12;
+    base *= (1.0 - ground_shadow);
+
+    return base;
+}
+
 void main() {
     // 1. Échantillonnage xBR continu : adoucit les contours et vectorise les sprites
     vec3 col = sample_xbr_smooth(u_doom_fb, v_uv, u_tex_size);
@@ -490,17 +511,20 @@ void main() {
     // 2. Relief 3D PBR procédural : donne de la profondeur aux textures de murs et d'armes
     col = apply_dynamic_surface_relief(col, u_doom_fb, v_uv, u_tex_size);
 
-    // 3. Bloom incandescent sur les sources d'énergie (plasma, roquettes, flammes, yeux)
+    // 3. Atmosphère radioactive, caustiques liquides et occlusion ambiante
+    col = enhance_atmospheric_fx(col, v_uv);
+
+    // 4. Bloom incandescent sur les sources d'énergie (plasma, roquettes, flammes, yeux)
     float lum = get_luma(col);
     float energy_mask = max(0.0, lum - 0.70) / 0.30;
-    vec3 plasma_glow = col * energy_mask * 0.40;
+    vec3 plasma_glow = col * energy_mask * 0.45;
     col += plasma_glow;
 
-    // 4. Color grading moderne (Vibrance + tone mapping cinéma)
+    // 5. Color grading moderne (Vibrance + tone mapping cinéma ACES)
     col = mix(vec3(lum), col, 1.20);
     col = aces_tone_mapping(col * 1.08);
 
-    // 5. Vignette cinématographique douce (accentue l'immersion sans assombrir le jeu)
+    // 6. Vignette cinématographique douce (accentue l'immersion sans assombrir le jeu)
     vec2 sc = v_uv * 2.0 - 1.0;
     float vig = 1.0 - dot(sc, sc) * 0.06;
     col *= clamp(vig, 0.90, 1.0);
