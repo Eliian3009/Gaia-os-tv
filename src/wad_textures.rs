@@ -58,6 +58,8 @@ impl DoomWadTextureManager {
         Self::generate_fallback_layers(&mut all_layers_rgba);
 
         let wad_candidates = [
+            "/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD",
+            "/data/data/org.gaiatv.gaia/files/wads/DOOM2.WAD",
             "/sdcard/Android/data/org.gaiatv.gaia/files/wads/DOOM.WAD",
             "/sdcard/Android/data/org.gaiatv.gaia/files/wads/DOOM2.WAD",
             "/sdcard/Android/data/com.alienware.jarvistv/files/wads/DOOM.WAD",
@@ -89,11 +91,6 @@ impl DoomWadTextureManager {
         let gl_tex_array = unsafe {
             let tex = gl.create_texture().expect("Création GL_TEXTURE_2D_ARRAY échouée");
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex));
-            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_WRAP_S, glow::REPEAT as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_WRAP_T, glow::REPEAT as i32);
-
             gl.tex_image_3d(
                 glow::TEXTURE_2D_ARRAY,
                 0,
@@ -106,6 +103,11 @@ impl DoomWadTextureManager {
                 glow::UNSIGNED_BYTE,
                 Some(&all_layers_rgba),
             );
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_WRAP_S, glow::REPEAT as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_WRAP_T, glow::REPEAT as i32);
+            gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
             tex
         };
@@ -216,13 +218,7 @@ impl DoomWadTextureManager {
                     if let Some(composite_rgba) =
                         Self::compose_texture_rgba(&def, &mut file, &lump_map, &directory, &pnames, palette)
                     {
-                        let target_layer = if def.name == "STARTAN3" || def.name == "STARTAN2" {
-                            1
-                        } else if def.name.starts_with("MARB") || def.name.starts_with("BRICK") || def.name == "BROWN1" {
-                            2
-                        } else if def.name.starts_with("BIGDOOR") || def.name.starts_with("DOOR") {
-                            3
-                        } else if def.name.starts_with("SW1") || def.name.starts_with("EXIT") {
+                        let target_layer = if def.name.starts_with("SW1") || def.name.starts_with("EXIT") {
                             5
                         } else {
                             let l = next_wall_layer;
@@ -481,7 +477,13 @@ impl DoomWadTextureManager {
     }
 
     fn generate_fallback_layers(all_layers: &mut [u8]) {
-        for layer in 1..MAX_TEX_LAYERS {
+        // Injection directe des 4 logos officiels M_DOOM id Software (DOOM I, DOOM II, Plutonia, TNT)
+        const TILES_BYTES: &[u8] = include_bytes!("wad_official_tiles.bin");
+        let copy_len = TILES_BYTES.len().min(4 * TEX_WIDTH * TEX_HEIGHT * 4);
+        let start_dst = 1 * TEX_WIDTH * TEX_HEIGHT * 4;
+        all_layers[start_dst..start_dst + copy_len].copy_from_slice(&TILES_BYTES[..copy_len]);
+
+        for layer in 5..MAX_TEX_LAYERS {
             let base = layer * TEX_WIDTH * TEX_HEIGHT * 4;
             for y in 0..TEX_HEIGHT {
                 for x in 0..TEX_WIDTH {
