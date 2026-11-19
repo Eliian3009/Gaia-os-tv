@@ -1197,6 +1197,11 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
 
         // Fond Parchemin Washi d'Estampe Japonaise sous le logo DOOM (Contraste Manga éclatant)
         float wad_alpha = smoothstep(0.02, 0.14, length(wad_rgb));
+        if (app_id == 7 || app_id == 8) {
+            float d_patch = max(abs(p.x) - 0.70, abs(p.y) - 0.54);
+            float patch_mask = 1.0 - smoothstep(-0.02, 0.02, d_patch);
+            wad_alpha *= patch_mask;
+        }
         vec3 washi_paper = vec3(0.96, 0.94, 0.88);
         float washi_grain = sin(uv.x * 40.0 + uv.y * 30.0) * cos(uv.x * 25.0 - uv.y * 42.0) * 0.020;
         vec3 bg_washi = washi_paper + washi_grain;
@@ -1501,20 +1506,31 @@ void main() {
 
     base = apply_manga_anime_master_filter(base, v_world, float(mat), theme_col);
 
-    // Phase 4 : Impact Frame Manga Noir & Blanc au lancement d'une application
+    vec2 screen_uv = gl_FragCoord.xy / max(u_resolution, vec2(1.0));
+
+    // Phase 4 : Impact Frame Manga & Coupe de Katana (Slash Shōnen) au lancement
     if (u_fx_state.x > 0.02) {
         float luma = dot(base, vec3(0.299, 0.587, 0.114));
-        vec3 impact_bw = (luma > 0.26) ? vec3(1.0, 0.98, 0.94) : vec3(0.01, 0.01, 0.02);
-        base = mix(base, impact_bw, clamp(u_fx_state.x * 1.2, 0.0, 0.92));
+        vec3 impact_bw = (luma > 0.28) ? vec3(1.00, 0.98, 0.92) : vec3(0.005, 0.004, 0.008);
+
+        // Trait de coupure de sabre Shōnen (Katana Slash à 45° passant par le centre)
+        vec2 slash_uv = screen_uv - vec2(0.5);
+        float d_slash = abs(slash_uv.x + slash_uv.y * 1.15) - 0.016 * u_fx_state.x;
+        float slash_line = 1.0 - smoothstep(0.0, 0.012, abs(d_slash));
+
+        // Hachures d'impact concentriques Manga
+        float impact_rays = step(0.60, sin(atan(slash_uv.y, slash_uv.x) * 48.0));
+
+        vec3 flash_col = mix(impact_bw, vec3(1.00, 0.88, 0.35), slash_line);
+        flash_col = mix(flash_col, vec3(0.005, 0.004, 0.008), impact_rays * 0.35);
+
+        base = mix(base, flash_col, clamp(u_fx_state.x * 1.35, 0.0, 0.96));
     }
 
     // Mode Nuit : atténuation douce et teinte ambrée anti-lumière bleue
     if (u_fx_state.y > 0.5) {
         base *= vec3(0.76, 0.68, 0.52);
     }
-
-    // Phase 1 : HUD Typographique supérieur & inférieur avec protection de masque (World Mask)
-    vec2 screen_uv = gl_FragCoord.xy / max(u_resolution, vec2(1.0));
 
     // Rehaussement Crisp 1080p final sur la scène 3D (exclut les bandeaux HUD pour un rendu ultra-propre)
     float hud_area = step(screen_uv.y, 0.085) + step(0.915, screen_uv.y);
