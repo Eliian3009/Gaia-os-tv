@@ -1921,9 +1921,40 @@ impl GaiaApp {
             // Stockage INTERNE de l'app : accessible en ecriture, contrairement a /sdcard/Android/data.
             let ipc = "/data/user/0/org.gaiatv.gaia/files/launch_cmd.txt";
             let pkg = app_pkg(&app.action);
-            let cmd = if pkg.ends_with(".WAD") {
-                // Les .WAD restent dans l'aperçu 3D du damier (moteur C present mais non branché ici).
-                log::info!("GAIA-LAUNCH WAD {} (apercu 3D du damier)", pkg);
+            let cmd = if pkg.to_ascii_lowercase().ends_with(".wad") {
+                // D-A.1 : lancement du moteur C natif deja lie (libdoom1993.so).
+                // Le WAD reste dans le dossier prive de l'app : aucune copie, aucun shell.
+                let map = match app.action {
+                    GridAction::InternalWad(_, m) => m,
+                    _ => "E1M1",
+                };
+                let lower = pkg.to_ascii_lowercase();
+                let is_doom2 = lower.contains("doom2") || lower.contains("plutonia");
+                log::info!("GAIA-DOOM activation WAD={} map={} doom2={}", pkg, map, is_doom2);
+
+                if let Ok(mut guard) = DOOM_ENGINE.lock() {
+                    if guard.is_none() {
+                        let mut engine = doom_bridge::DoomEngine::new();
+                        if engine.launch(pkg, is_doom2, 0, 0, true) {
+                            log::info!("GAIA-DOOM moteur C lance (launch OK)");
+                            *guard = Some(engine);
+                        } else {
+                            log::error!("GAIA-DOOM echec launch (CString invalide)");
+                        }
+                    } else {
+                        log::info!("GAIA-DOOM moteur deja actif (relance ignoree)");
+                    }
+                    // Preuve de rendu : dimensions du framebuffer expose par le moteur C.
+                    if let Some(ref e) = *guard {
+                        match e.get_frame() {
+                            Some((_pixels, w, h)) => log::info!("GAIA-DOOM framebuffer {}x{}", w, h),
+                            None => log::warn!("GAIA-DOOM framebuffer indisponible (pas encore de tick)"),
+                        }
+                    }
+                } else {
+                    log::error!("GAIA-DOOM mutex empoisonne");
+                }
+                // Aucune commande IPC : le moteur C tourne dans le processus, pas d'APK externe.
                 String::new()
             } else if pkg.starts_with("HDMI") || pkg.contains("tcl.tv") {
                 format!("HDMI:{}\n", pkg)
@@ -2077,6 +2108,10 @@ fn app_pkg(action: &GridAction) -> &'static str {
         GridAction::GaiaTool(p) => p,
     }
 }
+
+// D-A.1 — moteur C DOOM (doom_bridge) partage entre les cubes WAD.
+// Mutex statique : évite de modifier la structure GaiaApp (risque d'ecran gris).
+static DOOM_ENGINE: std::sync::Mutex<Option<doom_bridge::DoomEngine>> = std::sync::Mutex::new(None);
 
 // ============================================================
 // JNI ? launchApp (phase 5) ? nom exact pour ?viter Undefined Symbol
