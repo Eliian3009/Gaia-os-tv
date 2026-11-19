@@ -1174,15 +1174,31 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
             wad_sculpted = mix(wad_sculpted, col_ii, mask_ii);
         }
 
-        // Cadre extérieur
-        wad_sculpted = mix(wad_sculpted, accent * (0.85 + 0.40 * halo), frame_stripe * 0.90);
+        // Fond Parchemin Washi d'Estampe Japonaise sous le logo DOOM (Contraste Manga éclatant)
+        float wad_alpha = smoothstep(0.02, 0.14, length(wad_rgb));
+        vec3 washi_paper = vec3(0.96, 0.94, 0.88);
+        float washi_grain = sin(uv.x * 40.0 + uv.y * 30.0) * cos(uv.x * 25.0 - uv.y * 42.0) * 0.020;
+        vec3 bg_washi = washi_paper + washi_grain;
+        wad_sculpted = mix(bg_washi, wad_sculpted, wad_alpha);
+
+        // Trait de pinceau d'encre noire Sumi-e japonais (Fude) épais et net autour du cadre
+        float sumi_stroke = smoothstep(0.94 + fw, 0.94 - fw, box_d) - smoothstep(0.86 + fw, 0.86 - fw, box_d);
+        wad_sculpted = mix(wad_sculpted, vec3(0.005, 0.004, 0.008), sumi_stroke * 0.95);
+        wad_sculpted = mix(wad_sculpted, accent * (1.10 + 0.35 * halo), frame_stripe * 0.70);
         return wad_sculpted;
     }
 
     // --- AUTRES LOGOS DE LA GRILLE (NETFLIX, SMARTTUBE, PRIME, DISNEY, PLEX, ETC.) ---
-    vec3 n_s;
-    vec3 base_plate = sample_real_pbr_cel(uv * 0.5 + 0.5, 2.0, vec3(0.3, 1.0, -0.4), n_s) * 0.32;
-    base_plate = mix(base_plate, accent * (0.75 + 0.40 * halo), frame_stripe * 0.85);
+    // Fond Parchemin Washi d'Estampe Japonaise lumineux (Luminance Manga ~94%)
+    vec3 washi_paper = vec3(0.96, 0.94, 0.88);
+    float washi_fiber = sin(uv.x * 42.0 + uv.y * 32.0) * cos(uv.x * 28.0 - uv.y * 45.0) * 0.022;
+    vec3 base_plate = washi_paper + washi_fiber;
+    base_plate = mix(base_plate, mix(base_plate, accent, 0.18), box_d * 0.80);
+
+    // Trait de pinceau d'encre noire Sumi-e calligraphique épais de 4px autour du cube
+    float sumi_fude = smoothstep(0.93 + fw, 0.93 - fw, box_d) - smoothstep(0.85 + fw, 0.85 - fw, box_d);
+    base_plate = mix(base_plate, vec3(0.005, 0.004, 0.008), sumi_fude * 0.95);
+    base_plate = mix(base_plate, accent * (1.15 + 0.35 * halo), frame_stripe * 0.65);
 
     // Parallaxe 2.5D legere (1 seule evaluation SDF — PowerVR budget)
     vec2 p = uv - view_dir.xz * (0.040 + 0.025 * mesh_top);
@@ -1193,13 +1209,13 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
     // Anti-aliasing subpixel soyeux via fwidth haute résolution (1080p)
     float aa = max(fwidth(d0), 0.0016);
     float fill_mask    = 1.0 - smoothstep(-aa, aa, d0);
-    float outline_mask = (1.0 - smoothstep(0.020 - aa, 0.020 + aa, d0)) - fill_mask;
+    float outline_mask = (1.0 - smoothstep(0.022 - aa, 0.022 + aa, d0)) - fill_mask;
 
-    // Ombre portée 3D (Drop Shadow volumétrique & Crevasse sous le logo)
-    float drop_shadow = smoothstep(0.065, -0.015, d0) * (1.0 - fill_mask) * 0.80;
-    base_plate = mix(base_plate, base_plate * 0.18, drop_shadow);
+    // Ombre portée d'encre de Chine franche (Manga Cel-Drop Shadow) sous le logo
+    float drop_shadow = smoothstep(0.075, -0.010, d0) * (1.0 - fill_mask) * 0.85;
+    base_plate = mix(base_plate, vec3(0.08, 0.06, 0.12), drop_shadow);
 
-    float total_alpha  = clamp(fill_mask + outline_mask * 0.85, 0.0, 1.0);
+    float total_alpha  = clamp(fill_mask + outline_mask * 0.90, 0.0, 1.0);
     if (total_alpha < 0.004) return base_plate;
 
     // Relief 3D biseauté sculpté (Normale d'écran calculée par dérivées partielles dFdx/dFdy)
@@ -1375,13 +1391,14 @@ void main() {
         float anime_slash = step(0.76, sin((local.x + local.y + v_world.y) * 8.0));
         float oil_submerge = smoothstep(0.28, 0.02, v_world.y);
 
-        // Couche 6 : Verre fume givre HD avec micro-relief
-        vec3 glass_pbr = texture(u_hd_atlas, vec3(local * 0.5 + vec2(0.5), 6.0)).rgb;
-        vec3 glass_idle = mix(vec3(0.04, 0.06, 0.10), glass_pbr * 0.45, 0.50);
-        vec3 glow_core = theme_col * 0.30 * exp(-length(local) * 1.8);
-        vec3 glass_col  = mix(glass_idle + glow_core, theme_col * 0.70 + glass_pbr * 0.25, halo * 0.70);
-        glass_col = mix(glass_col, mix(vec3(0.55, 0.68, 0.92), theme_col, halo), edge * 0.60 + anime_slash * 0.30);
-        base = glass_col * (1.0 - 0.68 * oil_submerge);
+        // Matière Manga Cel-Shaded lumineuse (Parchemin Washi Ivoire & Or impérial)
+        vec3 washi_base = vec3(0.92, 0.90, 0.84);
+        vec3 glass_col  = mix(washi_base * 0.72 + theme_col * 0.28, theme_col * 0.95 + vec3(0.25), halo * 0.70);
+        // Trait d'encre Sumi-e d'arête noire franche
+        vec3 sumi_black = vec3(0.005, 0.004, 0.008);
+        glass_col = mix(glass_col, sumi_black, edge * 0.88);
+        glass_col = mix(glass_col, mix(vec3(1.0, 0.96, 0.85), theme_col, halo), anime_slash * 0.40 * (1.0 - edge));
+        base = glass_col * (1.0 - 0.55 * oil_submerge);
     } else if (mat == 32) {
         if (u_fx_state.w > 0.5) {
             base = texture(u_wad_atlas, vec3((v_world.x + v_world.z) * 0.4, v_world.y * 1.1, 3.0)).rgb * 1.15;
