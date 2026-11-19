@@ -1408,7 +1408,35 @@ fn android_main(app: AndroidApp) {
             .with_tag("GAIA"),
     );
 
-    let (h, m, (init_col, init_row), tide_level, sun_el) = get_quebec_hm_and_solar();
+    let (h, m, (mut init_col, mut init_row), tide_level, sun_el) = get_quebec_hm_and_solar();
+
+    let autorun_path = if cfg!(target_os = "android") {
+        "/data/data/org.gaiatv.gaia/files/autorun_wad.txt"
+    } else {
+        "autorun_wad.txt"
+    };
+
+    let mut pending_autorun_wad: Option<String> = None;
+    if let Ok(target_wad) = std::fs::read_to_string(autorun_path) {
+        let _ = std::fs::remove_file(autorun_path);
+        let target_wad = target_wad.trim();
+        if !target_wad.is_empty() {
+            log::info!("GAIA-AUTORUN : Détection WAD demandé au boot -> '{}'", target_wad);
+            for (idx, app_entry) in APPS.iter().enumerate() {
+                if let GridAction::InternalWad(wpath, _) = app_entry.action {
+                    let wname = std::path::Path::new(wpath).file_name().and_then(|f| f.to_str()).unwrap_or("");
+                    if target_wad.ends_with(wname) || wpath == target_wad {
+                        init_col = idx % GRID_COLS;
+                        init_row = idx / GRID_COLS;
+                        log::info!("GAIA-AUTORUN : Curseur pré-positionné sur col={}, row={} ({})", init_col, init_row, app_entry.title);
+                        break;
+                    }
+                }
+            }
+            pending_autorun_wad = Some(target_wad.to_string());
+        }
+    }
+
     let mut grid_state = AppGridState::default();
     grid_state.col = init_col;
     grid_state.row = init_row;
@@ -1471,6 +1499,7 @@ fn android_main(app: AndroidApp) {
         in_wad_mode: false,
         in_doom_fps: false,
         active_wad_path: None,
+        pending_autorun_wad,
         start_time: now,
         last_frame: now,
         last_move_time: now,
@@ -1510,6 +1539,7 @@ struct GaiaApp {
     in_wad_mode: bool,
     in_doom_fps: bool,
     active_wad_path: Option<&'static str>,
+    pending_autorun_wad: Option<String>,
     start_time: Instant,
     last_frame: Instant,
     last_move_time: Instant,
@@ -1978,6 +2008,16 @@ impl GaiaApp {
         self.impact_flash = (self.impact_flash - 5.5 * dt).max(0.0);
 
         let Some(s) = &mut self.state else { return; };
+
+        if let Some(target_wad) = self.pending_autorun_wad.take() {
+            log::info!("GAIA-AUTORUN : Démarrage transparent du WAD '{}'", target_wad);
+            let leaked_path: &'static str = Box::leak(target_wad.into_boxed_str());
+            self.active_wad_path = Some(leaked_path);
+            if doom_fps::launch_wad(leaked_path) {
+                self.in_doom_fps = true;
+                self.audio.set_zone(2);
+            }
+        }
 
         if self.in_doom_fps {
             unsafe { s.doom_fps.draw_frame(&s.gl); }

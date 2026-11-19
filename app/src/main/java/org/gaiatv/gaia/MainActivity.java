@@ -1,7 +1,9 @@
 package org.gaiatv.gaia;
 
 import android.app.ActivityManager;
+import android.app.AlarmManager;
 import android.app.NativeActivity;
+import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -221,9 +223,33 @@ public class MainActivity extends NativeActivity {
                 launchAndroidTvApp("com.tcl.ui_mediaCenter,com.ghisler.android.TotalCommander,com.lonelycatgames.Xplore,com.android.documentsui,com.tcl.multimedia,files,explorer");
             } else if (rawCmd.equals("SETTINGS:TV")) {
                 startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } else if (rawCmd.startsWith("RELOAD_WAD:")) {
+                String targetWad = rawCmd.substring(11).trim();
+                Log.i(TAG, "GAIA-IPC : Demande de reload pour le WAD -> " + targetWad);
+                writeInternalFile("autorun_wad.txt", targetWad);
+                triggerHaptic(40);
+                restartProcess();
             }
         } catch (Throwable e) {
             Log.e(TAG, "GAIA-LAUNCH-ERR (" + rawCmd + "): " + e.getMessage());
+        }
+    }
+
+    private void restartProcess() {
+        Log.i(TAG, "GAIA-HOT-RESTART : Lancement du trampoline RestartActivity (:restart)...");
+        try {
+            Intent intent = new Intent(this, RestartActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            finish();
+        } catch (Throwable t) {
+            Log.e(TAG, "GAIA-HOT-RESTART-ERR : " + t.getMessage());
+        } finally {
+            new Thread(() -> {
+                try { Thread.sleep(60); } catch (InterruptedException ignored) {}
+                android.os.Process.killProcess(android.os.Process.myPid());
+                System.exit(0);
+            }).start();
         }
     }
 

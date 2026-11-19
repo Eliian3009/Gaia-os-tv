@@ -23,6 +23,7 @@ static DOOM_THREAD_STARTED: AtomicBool = AtomicBool::new(false);
 static IN_DOOM_MENU: AtomicBool = AtomicBool::new(false);
 static WEAPON_SLOT: AtomicU8 = AtomicU8::new(2);
 static MUS_TRACK_IDX: AtomicUsize = AtomicUsize::new(0);
+static CURRENT_WAD_NAME: Mutex<Option<String>> = Mutex::new(None);
 
 /// File d'attente lock-free/try_lock pour charger un vrai lump .MUS dans le thread audio
 pub static PENDING_DOOM_MUS: Mutex<Option<Vec<u8>>> = Mutex::new(None);
@@ -116,19 +117,58 @@ pub fn next_music_track() {
     queue_doom_music_track("/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD", next);
 }
 
-/// Lance DOOM I nativement sur l'Écran-Titre avec menus complets et sauvegardes persistantes
+/// Lance DOOM nativement sur l'Écran-Titre avec menus complets et sauvegardes persistantes
 pub fn launch_wad(wad_path: &str) -> bool {
     let Some(real_path) = resolve_readable_wad(wad_path) else {
         log::error!("GAIA-DOOM-FPS : Aucun fichier WAD lisible pour '{}'", wad_path);
         return false;
     };
 
-    // Charge immédiatement la vraie musique D_E1M1 (At Doom's Gate)
+    let requested_name = Path::new(&real_path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_uppercase();
+
+    // Vérifie si un DOOM est déjà en cours d'exécution
+    {
+        let mut cur_guard = CURRENT_WAD_NAME.lock().unwrap();
+        if let Some(ref current) = *cur_guard {
+            if current == &requested_name && DOOM_THREAD_STARTED.load(Ordering::SeqCst) {
+                log::info!("GAIA-DOOM-FPS : Reprise de la session '{}' en cours", current);
+                IN_DOOM_MENU.store(false, Ordering::Relaxed);
+                return true;
+            } else if current != &requested_name {
+                log::info!(
+                    "GAIA-DOOM-FPS : Changement d'IWAD demandé ('{}' -> '{}'). Déclenchement du redémarrage à chaud...",
+                    current, requested_name
+                );
+                let autorun_path = if cfg!(target_os = "android") {
+                    "/data/data/org.gaiatv.gaia/files/autorun_wad.txt"
+                } else {
+                    "autorun_wad.txt"
+                };
+                let _ = std::fs::write(autorun_path, &real_path);
+
+                let ipc_path = if cfg!(target_os = "android") {
+                    "/data/data/org.gaiatv.gaia/files/launch_cmd.txt"
+                } else {
+                    "launch_cmd.txt"
+                };
+                let _ = std::fs::write(ipc_path, format!("RELOAD_WAD:{}\n", real_path));
+                return false;
+            }
+        } else {
+            *cur_guard = Some(requested_name.clone());
+        }
+    }
+
+    // Charge immédiatement la vraie musique D_E1M1 ou D_RUNNIN
     IN_DOOM_MENU.store(false, Ordering::Relaxed);
     queue_doom_music_track(&real_path, MUS_TRACK_IDX.load(Ordering::Relaxed));
 
     if DOOM_THREAD_STARTED.load(Ordering::SeqCst) {
-        log::info!("GAIA-DOOM-FPS : Reprise de la partie DOOM I en cours");
+        log::info!("GAIA-DOOM-FPS : Thread DOOM déjà actif, reprise immédiate");
         return true;
     }
     DOOM_THREAD_STARTED.store(true, Ordering::SeqCst);
@@ -402,8 +442,8 @@ impl DoomFpsRenderer {
         let vao = gl.create_vertex_array().expect("doom vao");
         let tex = gl.create_texture().expect("doom tex");
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
 
