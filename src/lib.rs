@@ -1185,6 +1185,15 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
         float sumi_stroke = smoothstep(0.94 + fw, 0.94 - fw, box_d) - smoothstep(0.86 + fw, 0.86 - fw, box_d);
         wad_sculpted = mix(wad_sculpted, vec3(0.005, 0.004, 0.008), sumi_stroke * 0.95);
         wad_sculpted = mix(wad_sculpted, accent * (1.10 + 0.35 * halo), frame_stripe * 0.70);
+
+        // Sceau Hanko vermillon d'estampe nipponne (Coin inférieur droit)
+        vec2 hanko_doom = uv - vec2(0.36, -0.34);
+        float d_hanko_d = sd_box(hanko_doom, vec2(0.060, 0.060));
+        float h_mask_d = 1.0 - smoothstep(-fw, fw, d_hanko_d);
+        float h_cross_d = step(0.010, min(abs(hanko_doom.x), abs(hanko_doom.y)));
+        vec3 hanko_col_d = mix(vec3(0.98, 0.96, 0.92), vec3(0.88, 0.16, 0.10), h_cross_d);
+        wad_sculpted = mix(wad_sculpted, hanko_col_d, h_mask_d * 0.95);
+
         return wad_sculpted;
     }
 
@@ -1199,6 +1208,14 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
     float sumi_fude = smoothstep(0.93 + fw, 0.93 - fw, box_d) - smoothstep(0.85 + fw, 0.85 - fw, box_d);
     base_plate = mix(base_plate, vec3(0.005, 0.004, 0.008), sumi_fude * 0.95);
     base_plate = mix(base_plate, accent * (1.15 + 0.35 * halo), frame_stripe * 0.65);
+
+    // Sceau Hanko vermillon d'estampe nipponne (Coin inférieur droit)
+    vec2 hanko_p = uv - vec2(0.36, -0.34);
+    float d_hanko = sd_box(hanko_p, vec2(0.060, 0.060));
+    float h_mask = 1.0 - smoothstep(-fw, fw, d_hanko);
+    float h_cross = step(0.010, min(abs(hanko_p.x), abs(hanko_p.y)));
+    vec3 hanko_col = mix(vec3(0.98, 0.96, 0.92), vec3(0.88, 0.16, 0.10), h_cross);
+    base_plate = mix(base_plate, hanko_col, h_mask * 0.95);
 
     // Parallaxe 2.5D legere (1 seule evaluation SDF — PowerVR budget)
     vec2 p = uv - view_dir.xz * (0.040 + 0.025 * mesh_top);
