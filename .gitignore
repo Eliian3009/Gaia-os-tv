@@ -8,6 +8,7 @@ src/bin/
 app/build/
 .cargo/
 baseline_s0_*.txt
+check_*.txt
 deploy.ps1
 doomgeneric_src/
 quake_src/

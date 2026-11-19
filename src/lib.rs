@@ -9,6 +9,7 @@ mod audio;
 mod audio_music;
 mod doom_wad;
 mod doom_physics;
+mod doom_bridge;
 mod wad_textures;
 mod second_screen;
 mod affinity;
