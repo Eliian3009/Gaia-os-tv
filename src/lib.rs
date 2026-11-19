@@ -469,7 +469,12 @@ void main() {
         float hover_mask = smoothstep(1.60, 0.20, d_sel);
         float meathook_boost = u_meathook.z * 0.20 * hover_mask;
         float emerge = (0.24 + 0.04 * sin(u_time * 3.8) + meathook_boost) * hover_mask;
-        float drag_tilt = dot(local_xz, u_cursor_vel) * 0.020 * hover_mask;
+        
+        // Micro-inertie Tilt cinétique (Qualité console / Unity) :
+        // Inclinaison dynamique des cubes proportionnelle au mouvement du curseur
+        vec2 vel_clamped = clamp(u_cursor_vel * 0.038, vec2(-0.22), vec2(0.22));
+        float drag_tilt = dot(local_xz, vel_clamped) * (hover_mask * 0.75 + 0.25);
+        float gyro_breathing = 0.015 * sin(u_time * 2.8 + cube_center.x * 1.1) * hover_mask;
 
         float tau = max(u_time - u_shockwave.z, 0.0);
         float r_imp = length(cube_center - u_shockwave.xy);
@@ -478,7 +483,7 @@ void main() {
                        * exp(-0.42 * r_imp - 2.0 * tau)
                        * smoothstep(2.6, 0.0, abs(wave_front));
 
-        pos.y += -0.030 - u_sys_telemetry.z + oil_swell + pitch_roll + emerge + drag_tilt + oil_wake * 0.10;
+        pos.y += -0.030 - u_sys_telemetry.z + oil_swell + pitch_roll + emerge + drag_tilt + gyro_breathing + oil_wake * 0.10;
     }
 
     v_world = pos;
@@ -708,6 +713,19 @@ vec3 render_manga_viscous_oil(vec3 world_pos, vec3 theme_col, float halo, float 
     float is_sel_cube = smoothstep(0.5, 0.0, length(c_pos - u_selected_coords));
     float wet_bounce = exp(-max(d_cube, 0.0) * 2.2) * (0.16 + 0.26 * fresnel);
     oil_col += cube_tint * wet_bounce * (0.85 + 1.15 * is_sel_cube);
+
+    // Ombre portée douce (Soft Drop Shadow) sous chaque cube (Qualité Unity / Console)
+    vec2 shadow_offset = vec2(-0.06, 0.12);
+    float d_shadow = sd_box(rel_c - shadow_offset, vec2(1.36, 1.08));
+    float soft_shadow = smoothstep(0.46, -0.08, d_shadow) * 0.62;
+    oil_col *= (1.0 - soft_shadow);
+
+    // Lueur Bloom volumétrique / Halo néon intense autour du cube actif
+    float d_bloom = length(p - u_selected_coords);
+    float bloom_inner = exp(-d_bloom * 1.35) * 0.75;
+    float bloom_outer = exp(-d_bloom * 0.42) * 0.32;
+    float bloom_pulse = 0.88 + 0.12 * sin(t * 3.5);
+    oil_col += theme_col * (bloom_inner + bloom_outer) * bloom_pulse;
 
     // Ring autour du cube selectionne
     float ring1 = smoothstep(0.028, 0.004, abs(d_cube - 0.07 - 0.018 * sin(t * 2.5)));
@@ -1347,11 +1365,23 @@ void main() {
             vec3 dark_bronze = mix(vec3(0.22, 0.15, 0.08), vec3(0.72, 0.45, 0.18), height_grad);
             vec3 bright_gold = mix(vec3(0.98, 0.78, 0.25), vec3(1.00, 0.96, 0.72), height_grad);
             vec3 procedural_metal = mix(dark_bronze, mix(bright_gold, theme_col, 0.28), halo);
+
             // Couche 4 : Laiton brosse HD
             vec3 brass_tex = texture(u_hd_atlas, vec3(vec2((v_world.x + v_world.z) * 0.35, v_world.y * 0.8), 4.0)).rgb;
             float top_bevel = smoothstep(0.82, 0.94, v_world.y);
-            vec3 metal_col = mix(procedural_metal, brass_tex * (0.85 + 0.45 * halo), 0.52);
-            metal_col += vec3(1.0, 0.94, 0.70) * top_bevel * (0.40 + 0.55 * halo);
+
+            // Reflet métallique Matcap Studio (Or / Cuivre brossé PBR Unity-grade)
+            vec3 view_dir = normalize(vec3(0.0, 15.20, 0.0) - v_world);
+            vec3 geo_norm = normalize(cross(dFdx(v_world), dFdy(v_world)));
+            vec3 r_metal = reflect(-view_dir, geo_norm);
+            float horizon = smoothstep(-0.25, 0.45, r_metal.y);
+            vec3 matcap_gold = mix(vec3(0.42, 0.24, 0.10), vec3(1.00, 0.86, 0.42), horizon);
+            float fresnel_metal = pow(clamp(1.0 - abs(dot(geo_norm, view_dir)), 0.0, 1.0), 3.2);
+            float spec_spot = pow(max(dot(r_metal, normalize(vec3(0.35, 0.92, -0.42))), 0.0), 18.0);
+            matcap_gold += vec3(1.0, 0.98, 0.88) * (spec_spot * 0.95 + fresnel_metal * 0.55);
+
+            vec3 metal_col = mix(procedural_metal, brass_tex * 0.75 + matcap_gold * 0.55, 0.65);
+            metal_col += vec3(1.0, 0.95, 0.75) * top_bevel * (0.45 + 0.65 * halo);
             base = metal_col * (1.0 - 0.65 * oil_coat);
         }
     } else if (mat == 33) {

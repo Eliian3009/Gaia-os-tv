@@ -410,80 +410,108 @@ float get_luma(vec3 c) {
     return dot(c, vec3(0.299, 0.587, 0.114));
 }
 
-// Lissage adaptatif des arêtes (FXAA / Edge-Directed Anti-Aliasing)
-vec3 fxaa_smooth(sampler2D tex, vec2 uv, vec2 tex_size) {
-    vec2 rcp_frame = 1.0 / tex_size;
-    vec3 rgbM  = texture(tex, uv).rgb;
-    vec3 rgbNW = texture(tex, uv + vec2(-0.5, -0.5) * rcp_frame).rgb;
-    vec3 rgbNE = texture(tex, uv + vec2( 0.5, -0.5) * rcp_frame).rgb;
-    vec3 rgbSW = texture(tex, uv + vec2(-0.5,  0.5) * rcp_frame).rgb;
-    vec3 rgbSE = texture(tex, uv + vec2( 0.5,  0.5) * rcp_frame).rgb;
-
-    float lumaM  = get_luma(rgbM);
-    float lumaNW = get_luma(rgbNW);
-    float lumaNE = get_luma(rgbNE);
-    float lumaSW = get_luma(rgbSW);
-    float lumaSE = get_luma(rgbSE);
-
-    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
-    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
-
-    vec2 dir;
-    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
-    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
-
-    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
-    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-    dir = min(vec2(8.0), max(vec2(-8.0), dir * rcpDirMin)) * rcp_frame;
-
-    vec3 rgbA = 0.5 * (
-        texture(tex, uv + dir * (1.0/3.0 - 0.5)).rgb +
-        texture(tex, uv + dir * (2.0/3.0 - 0.5)).rgb);
-    vec3 rgbB = rgbA * 0.5 + 0.25 * (
-        texture(tex, uv + dir * (0.0/3.0 - 0.5)).rgb +
-        texture(tex, uv + dir * (3.0/3.0 - 0.5)).rgb);
-    float lumaB = get_luma(rgbB);
-
-    if (lumaB < lumaMin || lumaB > lumaMax) {
-        return rgbA;
-    }
-    return rgbB;
+// 1. Interpolation cubique continue (C2 Hermite Spline)
+// Supprime instantanément l'aspect "blocs carrés" en générant des transitions fluides
+vec2 hermite_smooth_uv(vec2 uv, vec2 tex_size) {
+    vec2 p = uv * tex_size - 0.5;
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    // Polynôme Quintique de Ken Perlin / Inigo Quilez : C2-continu (dérivée seconde continue)
+    vec2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return (i + w + 0.5) / tex_size;
 }
 
-// Filtre de netteté adaptatif de contraste (CAS - Contrast Adaptive Sharpening)
-vec3 sharpen_detail(sampler2D tex, vec2 uv, vec2 tex_size, vec3 base) {
-    vec2 step = 1.0 / tex_size;
-    vec3 n = texture(tex, uv + vec2( 0.0, -step.y)).rgb;
-    vec3 s = texture(tex, uv + vec2( 0.0,  step.y)).rgb;
-    vec3 w = texture(tex, uv + vec2(-step.x,  0.0)).rgb;
-    vec3 e = texture(tex, uv + vec2( step.x,  0.0)).rgb;
+// 2. Reconstructeur vectoriel d'arêtes diagonales (Smart Vector Edge Smoothing)
+// Élimine le crénelage sur les monstres, armes et murs en interpolant le long des tangentes
+vec3 sample_vector_anti_aliased(sampler2D tex, vec2 uv, vec2 tex_size) {
+    vec2 rcp = 1.0 / tex_size;
+    vec2 suv = hermite_smooth_uv(uv, tex_size);
 
-    vec3 min_c = min(base, min(min(n, s), min(w, e)));
-    vec3 max_c = max(base, max(max(n, s), max(w, e)));
+    vec3 cM  = texture(tex, suv).rgb;
+    vec3 cN  = texture(tex, suv + vec2( 0.0, -rcp.y)).rgb;
+    vec3 cS  = texture(tex, suv + vec2( 0.0,  rcp.y)).rgb;
+    vec3 cW  = texture(tex, suv + vec2(-rcp.x,  0.0)).rgb;
+    vec3 cE  = texture(tex, suv + vec2( rcp.x,  0.0)).rgb;
 
-    vec3 blur = (n + s + w + e) * 0.25;
-    vec3 diff = base - blur;
-    return clamp(base + diff * 0.38, min_c * 0.95, max_c * 1.05);
+    vec3 cNW = texture(tex, suv + vec2(-rcp.x, -rcp.y)).rgb;
+    vec3 cNE = texture(tex, suv + vec2( rcp.x, -rcp.y)).rgb;
+    vec3 cSW = texture(tex, suv + vec2(-rcp.x,  rcp.y)).rgb;
+    vec3 cSE = texture(tex, suv + vec2( rcp.x,  rcp.y)).rgb;
+
+    float lM  = get_luma(cM);
+    float lN  = get_luma(cN);
+    float lS  = get_luma(cS);
+    float lW  = get_luma(cW);
+    float lE  = get_luma(cE);
+
+    float lNW = get_luma(cNW);
+    float lNE = get_luma(cNE);
+    float lSW = get_luma(cSW);
+    float lSE = get_luma(cSE);
+
+    // Détection de gradients diagonaux (Sobel 3x3)
+    float gx = (lNE + 2.0 * lE + lSE) - (lNW + 2.0 * lW + lSW);
+    float gy = (lSW + 2.0 * lS + lSE) - (lNW + 2.0 * lN + lNE);
+    vec2 grad = vec2(gx, gy);
+    float grad_len = length(grad);
+
+    if (grad_len > 0.04) {
+        // Déplacement sous-pixel le long de la tangente de l'arête (anti-marche d'escalier)
+        vec2 tangent = vec2(-grad.y, grad.x) / grad_len * rcp * 0.45;
+        vec3 cT1 = texture(tex, suv + tangent).rgb;
+        vec3 cT2 = texture(tex, suv - tangent).rgb;
+        vec3 smooth_diag = (cT1 + cT2 + 2.0 * cM) * 0.25;
+        return mix(cM, smooth_diag, clamp(grad_len * 2.5, 0.0, 0.85));
+    }
+
+    return cM;
+}
+
+// 3. Accentuation sélective des micro-textures sans recréer de pixels carrés
+vec3 enhance_organic_clarity(vec3 base, sampler2D tex, vec2 uv, vec2 tex_size) {
+    vec2 rcp = 1.0 / tex_size;
+    vec2 suv = hermite_smooth_uv(uv, tex_size);
+    vec3 blur = (
+        texture(tex, suv + vec2( rcp.x, 0.0)).rgb +
+        texture(tex, suv + vec2(-rcp.x, 0.0)).rgb +
+        texture(tex, suv + vec2(0.0,  rcp.y)).rgb +
+        texture(tex, suv + vec2(0.0, -rcp.y)).rgb
+    ) * 0.25;
+
+    vec3 detail = base - blur;
+    // Accentue uniquement les micro-variations douces (texture du métal, sang, cuir)
+    return clamp(base + detail * 0.28, 0.0, 1.0);
 }
 
 void main() {
-    // 1. Échantillonnage anti-crénelage subpixel haute précision
-    vec3 col = fxaa_smooth(u_doom_fb, v_uv, u_tex_size);
+    // 1. Échantillonnage haute définition avec élimination des marches d'escalier
+    vec3 col = sample_vector_anti_aliased(u_doom_fb, v_uv, u_tex_size);
 
-    // 2. Accentuation des détails et des textures (métal, sang, rochers)
-    col = sharpen_detail(u_doom_fb, v_uv, u_tex_size, col);
+    // 2. Clarté organique sans accentuer les blocs
+    col = enhance_organic_clarity(col, u_doom_fb, v_uv, u_tex_size);
 
-    // 3. Rehaussement colorimétrique authentique (Vibrance & Gamma)
+    // 3. Mini-Bloom incandescent sur les tirs, plasmas, yeux rouges et flammes
     float lum = get_luma(col);
-    col = mix(vec3(lum), col, 1.15); // Rehaussement de saturation (15%)
-    col = pow(clamp(col, 0.0, 1.0), vec3(0.93)); // Gamma doux pour déboucher les ombres sombres
+    float bright_threshold = max(0.0, lum - 0.72) / 0.28;
+    vec3 bloom_color = col * bright_threshold * 0.35;
+    col += bloom_color;
 
-    // 4. Légère vignette cinématographique sur les angles de l'écran
+    // 4. Colorimétrie riche (Vibrance + gamma doux pour éclairer les couloirs obscurs)
+    col = mix(vec3(lum), col, 1.18); // Vibrance naturelle +18%
+    col = pow(clamp(col, 0.0, 1.0), vec3(0.92)); // Gamma débouchant les ombres sans délaver les noirs
+
+    // 5. Masque de phosphore Sony BVM ultra-fin (masque optique subpixel qui sublime le pixel-art)
+    // À 1080p, cela crée une texture studio broadcast ultra-précise qui élimine tout aspect baveux
+    float scanline = 0.96 + 0.04 * sin(gl_FragCoord.y * 3.141592);
+    float aperture = 0.97 + 0.03 * sin(gl_FragCoord.x * 2.094395); // 2pi/3 pour RVB subpixel
+    col *= (scanline * aperture);
+
+    // 6. Vignette cinématographique subtile
     vec2 sc = v_uv * 2.0 - 1.0;
-    float vig = 1.0 - dot(sc, sc) * 0.08;
-    col *= clamp(vig, 0.85, 1.0);
+    float vig = 1.0 - dot(sc, sc) * 0.07;
+    col *= clamp(vig, 0.88, 1.0);
 
-    frag_color = vec4(col, 1.0);
+    frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 "#;
 
