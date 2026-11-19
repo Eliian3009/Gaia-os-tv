@@ -404,154 +404,38 @@ precision highp sampler2DArray;
 in vec2 v_uv;
 uniform sampler2D u_doom_fb;
 uniform highp sampler2DArray u_hd_atlas;
-uniform vec2 u_tex_size;     // ex: (640.0, 400.0)
-uniform vec2 u_screen_size;  // ex: (1920.0, 1080.0)
 uniform float u_time;
 out vec4 frag_color;
 
-float get_luma(vec3 c) {
-    return dot(c, vec3(0.299, 0.587, 0.114));
-}
-
-// 1. Reconstructeur de texels xBR-Curved : Transforme les escaliers carrés en courbes vectorielles
-vec3 sample_xbr_smooth(sampler2D tex, vec2 uv, vec2 tex_size) {
-    vec2 p = uv * tex_size;
-    vec2 pos_floor = floor(p);
-    vec2 f = p - pos_floor;
-    vec2 rcp = 1.0 / tex_size;
-
-    // Polynôme quintique de lissage d'arêtes sans flou
-    vec2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    vec2 smooth_uv = (pos_floor + w) * rcp;
-
-    // Échantillonnage en croix pour reconstruction d'arête
-    vec3 cM = texture(tex, smooth_uv).rgb;
-    vec3 cN = texture(tex, smooth_uv + vec2(0.0, -rcp.y)).rgb;
-    vec3 cS = texture(tex, smooth_uv + vec2(0.0,  rcp.y)).rgb;
-    vec3 cW = texture(tex, smooth_uv + vec2(-rcp.x, 0.0)).rgb;
-    vec3 cE = texture(tex, smooth_uv + vec2( rcp.x, 0.0)).rgb;
-
-    float lM = get_luma(cM);
-    float lN = get_luma(cN);
-    float lS = get_luma(cS);
-    float lW = get_luma(cW);
-    float lE = get_luma(cE);
-
-    // Analyse du gradient pour éliminer les escaliers diagonaux
-    vec2 grad = vec2(lE - lW, lS - lN);
-    float g_len = length(grad);
-
-    if (g_len > 0.025) {
-        vec2 dir = vec2(-grad.y, grad.x) / g_len * rcp * 0.65;
-        vec3 sample1 = texture(tex, smooth_uv + dir).rgb;
-        vec3 sample2 = texture(tex, smooth_uv - dir).rgb;
-        vec3 edge_smoothed = (sample1 + sample2 + 2.0 * cM) * 0.25;
-        return mix(cM, edge_smoothed, clamp(g_len * 3.5, 0.0, 0.90));
-    }
-
-    return cM;
-}
-
-// 2. Normal-Mapping & Bump Relief Procédural 3D : confère un vrai relief de surface aux briques et à l'arme
-vec3 apply_dynamic_surface_relief(vec3 base_color, sampler2D tex, vec2 uv, vec2 tex_size) {
-    vec2 step = 1.0 / tex_size;
-    float l_center = get_luma(base_color);
-    float l_right  = get_luma(texture(tex, uv + vec2(step.x, 0.0)).rgb);
-    float l_down   = get_luma(texture(tex, uv + vec2(0.0, step.y)).rgb);
-
-    // Calcul de la fausse normale de surface (Bump Mapping)
-    vec3 normal = normalize(vec3((l_center - l_right) * 3.2, (l_center - l_down) * 3.2, 1.0));
-
-    // Lampe torche / Lumière dynamique venant du joueur (Doomguy flashlight & gun flash)
-    vec3 light_dir = normalize(vec3(0.08, 0.35, 1.0));
-    float diffuse = clamp(dot(normal, light_dir), 0.65, 1.35);
-
-    // Reflet spéculaire métallique (sur le canon du fusil, les armures, les ordinateurs)
-    vec3 view_dir = vec3(0.0, 0.0, 1.0);
-    vec3 half_v = normalize(light_dir + view_dir);
-    float spec = pow(max(dot(normal, half_v), 0.0), 16.0);
-    float is_metal = smoothstep(0.40, 0.85, l_center);
-
-    vec3 lit_color = base_color * diffuse + vec3(1.0, 0.96, 0.90) * spec * is_metal * 0.45;
-    return lit_color;
-}
-
-// 3. Tone Mapping ACES Cinématique Moderne
-vec3 aces_tone_mapping(vec3 x) {
-    float a = 2.51;
-    float b = 0.03;
-    float c = 2.43;
-    float d = 0.59;
-    float e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
-// 4. Détection dynamique de l'environnement (Caustiques de Nukage/Lave animées dans le temps)
-vec3 enhance_atmospheric_fx(vec3 base, vec2 uv, float t) {
-    float nukage = clamp((base.g - max(base.r, base.b) * 1.3) * 3.5, 0.0, 1.0);
-    float lava   = clamp((base.r - max(base.g, base.b) * 1.5) * 2.8, 0.0, 1.0);
-    if (nukage > 0.08) {
-        float caustic = 0.82 + 0.18 * sin((uv.x + uv.y) * 32.0 - t * 4.2);
-        base += vec3(0.12, 0.85, 0.22) * nukage * caustic * 0.45;
-    } else if (lava > 0.08) {
-        float heat = 0.85 + 0.15 * cos((uv.x - uv.y) * 28.0 + t * 3.8);
-        base += vec3(0.85, 0.32, 0.04) * lava * heat * 0.40;
-    }
-
-    // Micro-Occlusion ambiante (SSAO)
-    float ground_shadow = smoothstep(0.40, 0.95, uv.y) * 0.10;
-    base *= (1.0 - ground_shadow);
-    return base;
-}
-
-// 5. Enrichissement HD subtil avec masque de protection HUD & Arme
-vec3 apply_hd_atlas_detail(vec3 base, vec2 uv, sampler2DArray atlas) {
-    // A. Masque de protection de la barre de statut (bas de l'écran en v_uv.y > 0.78)
-    float hud_mask = 1.0 - smoothstep(0.76, 0.81, uv.y);
-
-    // B. Masque de protection de l'arme en main (centre-bas)
-    float dx_gun = abs(uv.x - 0.50);
-    float gun_x = smoothstep(0.10, 0.26, dx_gun);
-    float gun_y = 1.0 - smoothstep(0.45, 0.78, uv.y) * (1.0 - gun_x);
-    float world_mask = clamp(hud_mask * min(mix(1.0, gun_x, 1.0 - smoothstep(0.42, 0.80, uv.y)), gun_y), 0.0, 1.0);
-
-    if (world_mask > 0.02) {
-        // Une seule lecture d'atlas HD sur les murs et sols (PowerVR BXE-4-32 safe)
-        vec2 detail_uv = uv * vec2(14.0, 9.0);
-        vec3 hd_sample = texture(atlas, vec3(detail_uv, 0.0)).rgb;
-        vec3 hd_tinted = base * (0.82 + 0.38 * hd_sample);
-        return mix(base, hd_tinted, 0.22 * world_mask);
-    }
-    return base;
-}
-
 void main() {
-    // 1. Échantillonnage xBR continu : adoucit les contours et vectorise les sprites
-    vec3 col = sample_xbr_smooth(u_doom_fb, v_uv, u_tex_size);
+    vec3 base_col = texture(u_doom_fb, v_uv).rgb;
 
-    // 2. Relief 3D PBR procédural : donne de la profondeur aux textures de murs et d'armes
-    col = apply_dynamic_surface_relief(col, u_doom_fb, v_uv, u_tex_size);
+    // Masque : exclut la barre de statut en bas et atténue sur la zone de l'arme
+    float hud_mask = 1.0 - smoothstep(0.76, 0.81, v_uv.y);
+    float dx_gun = abs(v_uv.x - 0.50);
+    float gun_x = smoothstep(0.10, 0.26, dx_gun);
+    float gun_mask = mix(1.0, gun_x, 1.0 - smoothstep(0.42, 0.80, v_uv.y));
+    float world_mask = clamp(hud_mask * gun_mask, 0.0, 1.0);
 
-    // 3. Caustiques liquides (Nukage / Lave) animées dans le temps
-    col = enhance_atmospheric_fx(col, v_uv, u_time);
+    // Détail HD léger (1 lecture d'atlas)
+    vec2 detail_uv = v_uv * vec2(12.0, 8.0);
+    vec3 hd_sample = texture(u_hd_atlas, vec3(detail_uv, 0.0)).rgb;
+    vec3 col = mix(base_col, base_col * (0.75 + 0.50 * hd_sample), 0.25 * world_mask);
 
-    // 4. Enrichissement HD contrôlé sur les murs/sols avec protection du HUD et du fusil
-    col = apply_hd_atlas_detail(col, v_uv, u_hd_atlas);
+    // Détection Nukage (vert) et Lave (rouge/orange)
+    float nukage = clamp(base_col.g - max(base_col.r, base_col.b) * 0.85, 0.0, 1.0) * step(0.20, base_col.g);
+    float lava   = clamp(base_col.r - max(base_col.g * 0.65, base_col.b * 1.2), 0.0, 1.0) * step(0.30, base_col.r);
 
-    // 5. Bloom incandescent sur les sources d'énergie (plasma, roquettes, flammes, yeux)
-    float lum = get_luma(col);
-    float energy_mask = max(0.0, lum - 0.70) / 0.30;
-    vec3 plasma_glow = col * energy_mask * 0.45;
-    col += plasma_glow;
+    // Caustiques analytiques rapides
+    float w1 = sin(v_uv.x * 46.0 + u_time * 3.4) * cos(v_uv.y * 46.0 - u_time * 2.7);
+    float w2 = sin((v_uv.x + v_uv.y) * 64.0 - u_time * 4.2);
+    float caustic = smoothstep(0.20, 0.92, (w1 + w2) * 0.5 + 0.5);
 
-    // 6. Color grading moderne (Vibrance + tone mapping cinéma ACES)
-    col = mix(vec3(lum), col, 1.20);
-    col = aces_tone_mapping(col * 1.08);
+    vec3 nukage_tint = vec3(0.18, 1.00, 0.38);
+    vec3 lava_tint   = vec3(1.00, 0.36, 0.08);
+    vec3 liquid_tint = mix(nukage_tint, lava_tint, clamp(lava * 2.0, 0.0, 1.0));
 
-    // 7. Vignette cinématographique douce
-    vec2 sc = v_uv * 2.0 - 1.0;
-    float vig = 1.0 - dot(sc, sc) * 0.06;
-    col *= clamp(vig, 0.90, 1.0);
+    col += liquid_tint * caustic * clamp(nukage * 1.7 + lava * 1.4, 0.0, 1.0) * world_mask * 0.38;
 
     frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
@@ -563,9 +447,8 @@ pub struct DoomFpsRenderer {
     tex: glow::Texture,
     tex_w: i32,
     tex_h: i32,
-    tex_size_loc: Option<glow::UniformLocation>,
-    screen_size_loc: Option<glow::UniformLocation>,
     time_loc: Option<glow::UniformLocation>,
+    #[allow(dead_code)]
     hd_atlas_loc: Option<glow::UniformLocation>,
     logged_first: bool,
 }
@@ -591,8 +474,6 @@ impl DoomFpsRenderer {
         if let Some(loc) = gl.get_uniform_location(program, "u_doom_fb") {
             gl.uniform_1_i32(Some(&loc), 0);
         }
-        let tex_size_loc = gl.get_uniform_location(program, "u_tex_size");
-        let screen_size_loc = gl.get_uniform_location(program, "u_screen_size");
         let time_loc = gl.get_uniform_location(program, "u_time");
         let hd_atlas_loc = gl.get_uniform_location(program, "u_hd_atlas");
         if let Some(loc) = &hd_atlas_loc {
@@ -607,7 +488,7 @@ impl DoomFpsRenderer {
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
 
-        Self { program, vao, tex, tex_w: 0, tex_h: 0, tex_size_loc, screen_size_loc, time_loc, hd_atlas_loc, logged_first: false }
+        Self { program, vao, tex, tex_w: 0, tex_h: 0, time_loc, hd_atlas_loc, logged_first: false }
     }
 
     pub unsafe fn draw_frame(&mut self, gl: &glow::Context, time: f32, hd_tex: Option<glow::Texture>) {
@@ -649,12 +530,6 @@ impl DoomFpsRenderer {
             }
 
             gl.use_program(Some(self.program));
-            if let Some(loc) = &self.tex_size_loc {
-                gl.uniform_2_f32(Some(loc), w as f32, h as f32);
-            }
-            if let Some(loc) = &self.screen_size_loc {
-                gl.uniform_2_f32(Some(loc), 1920.0, 1080.0);
-            }
             if let Some(loc) = &self.time_loc {
                 gl.uniform_1_f32(Some(loc), time);
             }
