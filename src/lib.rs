@@ -671,20 +671,22 @@ vec3 render_manga_viscous_oil(vec3 world_pos, vec3 theme_col, float halo, float 
     vec3 v = normalize(vec3(0.0, 15.20, 0.0) - world_pos);
     vec3 r_env = reflect(-v, n);
 
-    // Encre laquée japonaise Urushi calme
+    // Encre noire japonaise Sumi-e avec lavis d'ébène et or laqué Urushi
     vec3 real_oil_tex = texture(u_hd_atlas, vec3(p * 0.10 + n.xz * 0.04, 1.0)).rgb;
-    vec3 oil_col = vec3(0.008, 0.011, 0.017) + real_oil_tex * 0.035;
+    vec3 sumi_black = vec3(0.004, 0.005, 0.009);
+    vec3 sumi_wash  = mix(sumi_black, vec3(0.016, 0.012, 0.024), sin(p.x * 0.22) * cos(p.y * 0.22) * 0.5 + 0.5);
+    vec3 oil_col = sumi_wash + real_oil_tex * 0.030;
 
     float ndotv = clamp(dot(n, v), 0.0, 1.0);
     float fresnel = pow(1.0 - ndotv, 2.8);
 
-    // Irisation subtile sur surface plane
+    // Irisation Anime subtile sur surface d'encre calme
     float film_arg = fresnel * 2.2 + h0 * 1.2 + r_env.x * 0.25;
     vec3 petrol_slick = 0.5 + 0.5 * cos(6.2831 * (film_arg + vec3(0.00, 0.33, 0.67)));
-    vec3 wet_env = mix(vec3(0.05, 0.08, 0.14), petrol_slick * vec3(0.20, 0.28, 0.42), 0.55);
+    vec3 wet_env = mix(vec3(0.04, 0.07, 0.12), petrol_slick * vec3(0.20, 0.28, 0.42), 0.55);
     oil_col += wet_env * (0.14 + fresnel * 0.45);
 
-    // Spéculaire optimisé sans pow excessif (PowerVR BXE-4-32 ultra-rapide)
+    // Spéculaire Anime net (Kyoto Animation highlights)
     vec3 l_key = normalize(vec3(0.35, 1.0, -0.45));
     vec3 l_sel = normalize(vec3(u_selected_coords.x - p.x, 2.6, u_selected_coords.y - p.y));
     vec3 h_key = normalize(l_key + v);
@@ -700,7 +702,7 @@ vec3 render_manga_viscous_oil(vec3 world_pos, vec3 theme_col, float halo, float 
     oil_col += vec3(0.92, 0.96, 1.00) * spec_glint;
     oil_col += mix(theme_col, vec3(1.0, 0.96, 0.88), 0.40) * spec_sel;
 
-    // Reflet doux des cubes
+    // Reflet doux des cubes dans l'encre noire
     int c_row = int(clamp(floor(c_pos.y / 3.15 + 2.0), 0.0, 3.0));
     vec3 cube_tint = row_theme_color(c_row);
     float is_sel_cube = smoothstep(0.5, 0.0, length(c_pos - u_selected_coords));
@@ -708,13 +710,19 @@ vec3 render_manga_viscous_oil(vec3 world_pos, vec3 theme_col, float halo, float 
     float wet_bounce = exp(-max(d_cube, 0.0) * 2.4) * (0.12 + 0.20 * fresnel);
     oil_col += cube_tint * wet_bounce * (0.55 + 0.75 * is_sel_cube);
 
-    // Rail lumineux de rangée
+    // Cercle d'encre calligraphique Zen (Ensō) autour du cube sélectionné
+    float enso_ang = atan(rel_c.y, rel_c.x);
+    float enso_width = 0.028 + 0.016 * sin(enso_ang * 2.0 + 0.8);
+    float enso_brush = smoothstep(enso_width, 0.004, abs(d_cube - 0.075));
+    oil_col += mix(vec3(0.01, 0.008, 0.015), theme_col * 1.35, 0.85) * enso_brush * (0.45 + 0.95 * is_sel_cube);
+
+    // Rail lumineux de rangée style estampes nipponnes
     float d_row_line = abs(p.y - u_selected_coords.y);
     float row_link = smoothstep(0.055, 0.010, d_row_line) * smoothstep(11.4, 9.2, abs(p.x));
     oil_col += theme_col * (row_link * 0.22 + halo * pulse * 0.14);
 
     float black_collar = smoothstep(0.10, -0.02, d_cube);
-    oil_col = mix(oil_col, vec3(0.004, 0.006, 0.010), black_collar * 0.85);
+    oil_col = mix(oil_col, vec3(0.002, 0.003, 0.006), black_collar * 0.90);
 
     // QR code (si actif)
     float qr_val = eval_real_iso_qr_code(p, u_selected_coords, u_meathook.w);
@@ -1237,27 +1245,40 @@ vec3 apply_manga_anime_master_filter(vec3 color, vec3 world_pos, float mat_id, v
     float depth_edge  = length(fwidth(world_pos));
     float mat_edge    = fwidth(mat_id);
 
-    // Contours d'encre Sumi-e d'animation japonaise nets et raffinés
-    float sumi_outline = smoothstep(0.68, 1.35, normal_edge * 1.2 + depth_edge * 1.5 + mat_edge * 2.0);
-    color = mix(color, vec3(0.015, 0.010, 0.025), sumi_outline * 0.42);
+    // 1. Contours d'encre noire Sumi-e calligraphiques (style pinceau Fude japonais)
+    float brush_mod = 1.0 + 0.16 * sin(world_pos.x * 12.0 + world_pos.z * 12.0);
+    float sumi_outline = smoothstep(0.52 * brush_mod, 1.10 * brush_mod, normal_edge * 1.35 + depth_edge * 1.60 + mat_edge * 2.2);
+    vec3 nippon_black_ink = vec3(0.005, 0.004, 0.008); // Encre de Chine noire d'ébène authentique
+    color = mix(color, nippon_black_ink, sumi_outline * 0.85);
 
-    // Rehaussement de Vibrance Pop-Anime Japonais (+24%)
+    // 2. Trames d'imprimerie Manga traditionnelles (Screentone / Kakeami nippon)
+    // Insère des hachures et points d'encre dans les zones d'ombres des cubes
     float lum = dot(color, vec3(0.299, 0.587, 0.114));
-    color = mix(vec3(lum), color, 1.24);
+    float cube_geom_mask = step(30.5, mat_id); // Cubes 3D et logos 2.5D
+    vec2 screen_p = gl_FragCoord.xy * 0.38;
+    float screentone_dot = sin(screen_p.x + screen_p.y) * cos(screen_p.x - screen_p.y);
+    float screentone_pattern = step(0.15, screentone_dot);
+    float shadow_hatch = smoothstep(0.42, 0.10, lum) * cube_geom_mask;
+    color = mix(color, nippon_black_ink, shadow_hatch * screentone_pattern * 0.52);
 
-    // Adoucissement anti-aliasing soyeux
+    // 3. Micro-grain de papier de riz artisanal japonais Washi (Estampe Ukiyo-e)
+    float washi_grain = sin(world_pos.x * 85.0) * cos(world_pos.z * 85.0) * 0.028;
+    color = clamp(color + washi_grain * (1.0 - sumi_outline), 0.0, 1.0);
+
+    // 4. Rehaussement de Vibrance Pop-Anime Japonais (+32% contre l'encre noire)
+    color = mix(vec3(lum), color, 1.32);
+
+    // 5. Adoucissement des arêtes et biseau d'encre
     float soft_edge = smoothstep(0.48, 1.15, normal_edge * 1.1 + depth_edge * 1.6 + mat_edge * 2.2);
-    vec3 bevel_tint = mix(color * 0.42, theme_col * 0.28, 0.40);
-    color = mix(color, bevel_tint, clamp(soft_edge * 0.38, 0.0, 0.70));
+    vec3 bevel_tint = mix(nippon_black_ink, theme_col * 0.35, 0.35);
+    color = mix(color, bevel_tint, clamp(soft_edge * 0.42, 0.0, 0.75));
 
-    // Rehaussement de netteté subpixel haute fréquence (Crisp Detail 1080p issu de la technologie DOOM)
-    // Confère un micro-relief tranchant et cristallin aux logos 3D, biseau diamant or et facettes de verre
-    float cube_geom_mask = step(30.5, mat_id); // Actif sur verre givré, or impérial, marbre et logos 2.5D
+    // 6. Rehaussement de netteté subpixel haute fréquence (Crisp Detail 1080p)
     float edge_delta = length(fwidth(color));
-    vec3 crisp_detail = color + (color - vec3(lum)) * 0.24 + edge_delta * 0.20 * vec3(1.0, 0.96, 0.88);
-    color = mix(color, clamp(crisp_detail, 0.0, 1.0), 0.72 * cube_geom_mask);
+    vec3 crisp_detail = color + (color - vec3(lum)) * 0.22 + edge_delta * 0.18 * vec3(1.0, 0.96, 0.88);
+    color = mix(color, clamp(crisp_detail, 0.0, 1.0), 0.70 * cube_geom_mask);
 
-    // Aura de pétales / sparkles luminescents Anime Sakura autour du cube sélectionné
+    // 7. Aura de pétales luminescents Anime Sakura autour du cube sélectionné
     vec2 rel_sel = world_pos.xz - u_selected_coords;
     float r_sel = length(rel_sel);
     if (r_sel > 1.35 && r_sel < 2.45 && mat_id == 30.0) {
@@ -1367,25 +1388,28 @@ void main() {
         } else {
             float oil_coat = smoothstep(0.22, 0.0, v_world.y);
             float height_grad = clamp(v_world.y / 0.94, 0.0, 1.0);
-            vec3 dark_bronze = mix(vec3(0.22, 0.15, 0.08), vec3(0.72, 0.45, 0.18), height_grad);
-            vec3 bright_gold = mix(vec3(0.98, 0.78, 0.25), vec3(1.00, 0.96, 0.72), height_grad);
-            vec3 procedural_metal = mix(dark_bronze, mix(bright_gold, theme_col, 0.28), halo);
+            vec3 dark_bronze = mix(vec3(0.18, 0.12, 0.06), vec3(0.68, 0.40, 0.15), height_grad);
+            vec3 bright_gold = mix(vec3(1.00, 0.80, 0.22), vec3(1.00, 0.97, 0.75), height_grad);
 
             // Couche 4 : Laiton brosse HD
             vec3 brass_tex = texture(u_hd_atlas, vec3(vec2((v_world.x + v_world.z) * 0.35, v_world.y * 0.8), 4.0)).rgb;
             float top_bevel = smoothstep(0.82, 0.94, v_world.y);
 
-            // Reflet métallique Matcap Studio (Or / Cuivre brossé PBR Unity-grade)
+            // Cel-Shading Anime 3 bandes franches (Ombre Kage / Chukan-shoku or / Éclat Hikari net)
             vec3 view_dir = normalize(vec3(0.0, 15.20, 0.0) - v_world);
             vec3 geo_norm = normalize(cross(dFdx(v_world), dFdy(v_world)));
-            vec3 r_metal = reflect(-view_dir, geo_norm);
-            float horizon = smoothstep(-0.25, 0.45, r_metal.y);
-            vec3 matcap_gold = mix(vec3(0.42, 0.24, 0.10), vec3(1.00, 0.86, 0.42), horizon);
-            float fresnel_metal = pow(clamp(1.0 - abs(dot(geo_norm, view_dir)), 0.0, 1.0), 3.2);
-            float spec_spot = pow(max(dot(r_metal, normalize(vec3(0.35, 0.92, -0.42))), 0.0), 18.0);
-            matcap_gold += vec3(1.0, 0.98, 0.88) * (spec_spot * 0.95 + fresnel_metal * 0.55);
+            float l_dot = dot(geo_norm, normalize(vec3(0.35, 1.0, -0.45)));
+            float cel_kage = step(0.12, l_dot);
+            float cel_hikari = step(0.68, l_dot);
+            vec3 cel_gold = mix(dark_bronze * 0.55, bright_gold, cel_kage);
+            cel_gold = mix(cel_gold, vec3(1.00, 0.98, 0.88), cel_hikari * 0.60);
 
-            vec3 metal_col = mix(procedural_metal, brass_tex * 0.75 + matcap_gold * 0.55, 0.65);
+            // Pastille spéculaire Anime nette (Anime Highlight Kyoto Animation / Trigger)
+            vec3 r_metal = reflect(-view_dir, geo_norm);
+            float spec_spot = step(0.92, dot(r_metal, normalize(vec3(0.35, 0.92, -0.42))));
+            cel_gold += vec3(1.0, 1.0, 0.95) * spec_spot * 0.70;
+
+            vec3 metal_col = mix(cel_gold, brass_tex * 0.55 + cel_gold * 0.65, 0.45);
             metal_col += vec3(1.0, 0.95, 0.75) * top_bevel * (0.45 + 0.65 * halo);
             base = metal_col * (1.0 - 0.65 * oil_coat);
         }
