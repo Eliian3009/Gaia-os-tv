@@ -400,10 +400,13 @@ void main() {
 
 const DOOM_FS: &str = r#"#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 in vec2 v_uv;
 uniform sampler2D u_doom_fb;
+uniform highp sampler2DArray u_hd_atlas;
 uniform vec2 u_tex_size;     // ex: (640.0, 400.0)
 uniform vec2 u_screen_size;  // ex: (1920.0, 1080.0)
+uniform float u_time;
 out vec4 frag_color;
 
 float get_luma(vec3 c) {
@@ -467,13 +470,13 @@ vec3 apply_dynamic_surface_relief(vec3 base_color, sampler2D tex, vec2 uv, vec2 
     vec3 view_dir = vec3(0.0, 0.0, 1.0);
     vec3 half_v = normalize(light_dir + view_dir);
     float spec = pow(max(dot(normal, half_v), 0.0), 16.0);
-    float is_metal = smoothstep(0.40, 0.85, l_center); // Le métal et les highlights réagissent au speculaire
+    float is_metal = smoothstep(0.40, 0.85, l_center);
 
     vec3 lit_color = base_color * diffuse + vec3(1.0, 0.96, 0.90) * spec * is_metal * 0.45;
     return lit_color;
 }
 
-// 3. Tone Mapping ACES Cinématique Moderne (Plage dynamique étendue & contrastes profonds)
+// 3. Tone Mapping ACES Cinématique Moderne
 vec3 aces_tone_mapping(vec3 x) {
     float a = 2.51;
     float b = 0.03;
@@ -483,24 +486,42 @@ vec3 aces_tone_mapping(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-// 4. Détection dynamique de l'environnement (Caustiques de Nukage/Lave et Flash d'Arme)
-vec3 enhance_atmospheric_fx(vec3 base, vec2 uv) {
-    // A. Éclairage volumétrique caustique sur les liquides (bave verte acide nukage / lave rouge)
-    float is_nukage = clamp((base.g - max(base.r, base.b) * 1.3) * 3.5, 0.0, 1.0);
-    float is_lava   = clamp((base.r - max(base.g, base.b) * 1.5) * 2.8, 0.0, 1.0);
-    if (is_nukage > 0.1) {
-        float caustic = 0.88 + 0.12 * sin((uv.x + uv.y) * 24.0);
-        base += vec3(0.08, 0.45, 0.12) * is_nukage * caustic;
-    } else if (is_lava > 0.1) {
-        float heat = 0.90 + 0.10 * cos((uv.x - uv.y) * 18.0);
-        base += vec3(0.55, 0.18, 0.02) * is_lava * heat;
+// 4. Détection dynamique de l'environnement (Caustiques de Nukage/Lave animées dans le temps)
+vec3 enhance_atmospheric_fx(vec3 base, vec2 uv, float t) {
+    float nukage = clamp((base.g - max(base.r, base.b) * 1.3) * 3.5, 0.0, 1.0);
+    float lava   = clamp((base.r - max(base.g, base.b) * 1.5) * 2.8, 0.0, 1.0);
+    if (nukage > 0.08) {
+        float caustic = 0.82 + 0.18 * sin((uv.x + uv.y) * 32.0 - t * 4.2);
+        base += vec3(0.12, 0.85, 0.22) * nukage * caustic * 0.45;
+    } else if (lava > 0.08) {
+        float heat = 0.85 + 0.15 * cos((uv.x - uv.y) * 28.0 + t * 3.8);
+        base += vec3(0.85, 0.32, 0.04) * lava * heat * 0.40;
     }
 
-    // B. Micro-Occlusion ambiante (SSAO) dans les recoins sombres
-    float corner_d = length(uv - vec2(0.5, 0.5));
-    float ground_shadow = smoothstep(0.40, 0.95, uv.y) * 0.12;
+    // Micro-Occlusion ambiante (SSAO)
+    float ground_shadow = smoothstep(0.40, 0.95, uv.y) * 0.10;
     base *= (1.0 - ground_shadow);
+    return base;
+}
 
+// 5. Enrichissement HD subtil avec masque de protection HUD & Arme
+vec3 apply_hd_atlas_detail(vec3 base, vec2 uv, sampler2DArray atlas) {
+    // A. Masque de protection de la barre de statut (bas de l'écran en v_uv.y > 0.78)
+    float hud_mask = 1.0 - smoothstep(0.76, 0.81, uv.y);
+
+    // B. Masque de protection de l'arme en main (centre-bas)
+    float dx_gun = abs(uv.x - 0.50);
+    float gun_x = smoothstep(0.10, 0.26, dx_gun);
+    float gun_y = 1.0 - smoothstep(0.45, 0.78, uv.y) * (1.0 - gun_x);
+    float world_mask = clamp(hud_mask * min(mix(1.0, gun_x, 1.0 - smoothstep(0.42, 0.80, uv.y)), gun_y), 0.0, 1.0);
+
+    if (world_mask > 0.02) {
+        // Une seule lecture d'atlas HD sur les murs et sols (PowerVR BXE-4-32 safe)
+        vec2 detail_uv = uv * vec2(14.0, 9.0);
+        vec3 hd_sample = texture(atlas, vec3(detail_uv, 0.0)).rgb;
+        vec3 hd_tinted = base * (0.82 + 0.38 * hd_sample);
+        return mix(base, hd_tinted, 0.22 * world_mask);
+    }
     return base;
 }
 
@@ -511,20 +532,23 @@ void main() {
     // 2. Relief 3D PBR procédural : donne de la profondeur aux textures de murs et d'armes
     col = apply_dynamic_surface_relief(col, u_doom_fb, v_uv, u_tex_size);
 
-    // 3. Atmosphère radioactive, caustiques liquides et occlusion ambiante
-    col = enhance_atmospheric_fx(col, v_uv);
+    // 3. Caustiques liquides (Nukage / Lave) animées dans le temps
+    col = enhance_atmospheric_fx(col, v_uv, u_time);
 
-    // 4. Bloom incandescent sur les sources d'énergie (plasma, roquettes, flammes, yeux)
+    // 4. Enrichissement HD contrôlé sur les murs/sols avec protection du HUD et du fusil
+    col = apply_hd_atlas_detail(col, v_uv, u_hd_atlas);
+
+    // 5. Bloom incandescent sur les sources d'énergie (plasma, roquettes, flammes, yeux)
     float lum = get_luma(col);
     float energy_mask = max(0.0, lum - 0.70) / 0.30;
     vec3 plasma_glow = col * energy_mask * 0.45;
     col += plasma_glow;
 
-    // 5. Color grading moderne (Vibrance + tone mapping cinéma ACES)
+    // 6. Color grading moderne (Vibrance + tone mapping cinéma ACES)
     col = mix(vec3(lum), col, 1.20);
     col = aces_tone_mapping(col * 1.08);
 
-    // 6. Vignette cinématographique douce (accentue l'immersion sans assombrir le jeu)
+    // 7. Vignette cinématographique douce
     vec2 sc = v_uv * 2.0 - 1.0;
     float vig = 1.0 - dot(sc, sc) * 0.06;
     col *= clamp(vig, 0.90, 1.0);
@@ -541,6 +565,8 @@ pub struct DoomFpsRenderer {
     tex_h: i32,
     tex_size_loc: Option<glow::UniformLocation>,
     screen_size_loc: Option<glow::UniformLocation>,
+    time_loc: Option<glow::UniformLocation>,
+    hd_atlas_loc: Option<glow::UniformLocation>,
     logged_first: bool,
 }
 
@@ -567,6 +593,11 @@ impl DoomFpsRenderer {
         }
         let tex_size_loc = gl.get_uniform_location(program, "u_tex_size");
         let screen_size_loc = gl.get_uniform_location(program, "u_screen_size");
+        let time_loc = gl.get_uniform_location(program, "u_time");
+        let hd_atlas_loc = gl.get_uniform_location(program, "u_hd_atlas");
+        if let Some(loc) = &hd_atlas_loc {
+            gl.uniform_1_i32(Some(loc), 1);
+        }
 
         let vao = gl.create_vertex_array().expect("doom vao");
         let tex = gl.create_texture().expect("doom tex");
@@ -576,10 +607,10 @@ impl DoomFpsRenderer {
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
 
-        Self { program, vao, tex, tex_w: 0, tex_h: 0, tex_size_loc, screen_size_loc, logged_first: false }
+        Self { program, vao, tex, tex_w: 0, tex_h: 0, tex_size_loc, screen_size_loc, time_loc, hd_atlas_loc, logged_first: false }
     }
 
-    pub unsafe fn draw_frame(&mut self, gl: &glow::Context) {
+    pub unsafe fn draw_frame(&mut self, gl: &glow::Context, time: f32, hd_tex: Option<glow::Texture>) {
         let mut w: i32 = 0;
         let mut h: i32 = 0;
         let ptr = dg_get_rgba_buffer(&mut w, &mut h);
@@ -590,7 +621,7 @@ impl DoomFpsRenderer {
 
         if !ptr.is_null() && w > 0 && h > 0 && w <= 2048 && h <= 2048 {
             if !self.logged_first {
-                log::info!("GAIA-DOOM-FPS : Premiere frame DOOM recue ({}x{}) avec Shaders HD FXAA+CAS", w, h);
+                log::info!("GAIA-DOOM-FPS : Premiere frame DOOM recue ({}x{}) avec Shaders HD xBR+PBR+Caustiques", w, h);
                 self.logged_first = true;
             }
             let byte_len = (w as usize) * (h as usize) * 4;
@@ -612,12 +643,20 @@ impl DoomFpsRenderer {
                 );
             }
 
+            if let Some(tex_hd) = hd_tex {
+                gl.active_texture(glow::TEXTURE1);
+                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex_hd));
+            }
+
             gl.use_program(Some(self.program));
             if let Some(loc) = &self.tex_size_loc {
                 gl.uniform_2_f32(Some(loc), w as f32, h as f32);
             }
             if let Some(loc) = &self.screen_size_loc {
                 gl.uniform_2_f32(Some(loc), 1920.0, 1080.0);
+            }
+            if let Some(loc) = &self.time_loc {
+                gl.uniform_1_f32(Some(loc), time);
             }
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);

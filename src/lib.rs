@@ -585,11 +585,12 @@ float sample_char_3x5(int g, int cx, int cy) {
 vec3 row_theme_color(int row) {
     float night_warmth = clamp(u_sys_telemetry.z * 3.5 + u_fx_state.y * 0.55, 0.0, 0.65);
     vec3 c;
-    if (row == 0) c = vec3(1.00, 0.16, 0.24);
-    else if (row == 1) c = vec3(1.00, 0.48, 0.08);
-    else if (row == 2) c = vec3(0.10, 0.92, 0.54);
-    else c = vec3(0.10, 0.78, 1.00);
-    return mix(c, vec3(1.00, 0.52, 0.16), night_warmth);
+    // Palette Manga Anime Japonaise Vibrante (Tokyo Shinjuku Neon / Sakura / Studio Pop)
+    if (row == 0) c = vec3(1.00, 0.22, 0.55);      // Sakura Pink / Tokyo Magenta éclatant
+    else if (row == 1) c = vec3(1.00, 0.64, 0.06); // Or Impérial & Ambre Solaire Flamboyant
+    else if (row == 2) c = vec3(0.06, 1.00, 0.68); // Jade Menthe Luminescent Cyberpunk
+    else c = vec3(0.12, 0.88, 1.00);               // Bleu Azur Électrique Shinjuku
+    return mix(c, vec3(1.00, 0.58, 0.20), night_warmth);
 }
 
 vec2 nearest_cube_center(vec2 p) {
@@ -685,18 +686,19 @@ vec3 render_manga_viscous_oil(vec3 world_pos, vec3 theme_col, float halo, float 
     vec3 v = normalize(vec3(0.0, 15.20, 0.0) - world_pos);
     vec3 r_env = reflect(-v, n);
 
-    // 5. Une seule lecture texture PBR
+    // 5. Encre laquée japonaise Urushi avec irisation Tokyo Neon
+    vec3 anime_ink = mix(vec3(0.014, 0.018, 0.038), vec3(0.042, 0.020, 0.065), sin(p.x * 0.12 + t * 0.35) * 0.5 + 0.5);
     vec3 real_oil_tex = texture(u_hd_atlas, vec3(p * 0.10 + n.xz * 0.12 + vec2(t * 0.01, -t * 0.008), 1.0)).rgb;
-    vec3 oil_col = vec3(0.010, 0.014, 0.022) + real_oil_tex * 0.12;
+    vec3 oil_col = anime_ink + real_oil_tex * 0.14;
 
-    // 6. Irisation petrole (simplifie : 1 pow au lieu de 3)
+    // 6. Irisation néon anime chatoyante
     float ndotv = clamp(dot(n, v), 0.0, 1.0);
-    float fresnel = pow(1.0 - ndotv, 2.8);
-    float film_arg = fresnel * 2.4 + h0 * 1.8;
-    vec3 petrol_slick = 0.5 + 0.5 * cos(6.2831 * (film_arg + vec3(0.00, 0.33, 0.67)));
-    float env_band = smoothstep(0.28, 0.85, sin(r_env.x * 2.4 + r_env.z * 1.6 + t * 0.22));
-    vec3 wet_env = mix(vec3(0.06, 0.10, 0.18), petrol_slick * vec3(0.24, 0.34, 0.50), 0.60);
-    oil_col += wet_env * (env_band * 0.32 + fresnel * 0.65);
+    float fresnel = pow(1.0 - ndotv, 2.5);
+    float film_arg = fresnel * 2.6 + h0 * 2.0;
+    vec3 anime_rainbow = 0.5 + 0.5 * cos(6.2831 * (film_arg + vec3(0.05, 0.38, 0.72)));
+    float env_band = smoothstep(0.24, 0.88, sin(r_env.x * 2.6 + r_env.z * 1.8 + t * 0.30));
+    vec3 wet_env = mix(vec3(0.08, 0.14, 0.26), anime_rainbow * vec3(0.35, 0.45, 0.65), 0.68);
+    oil_col += wet_env * (env_band * 0.40 + fresnel * 0.75);
 
     // 7. Speculaire simplifie (1 seule lumiere au lieu de 2)
     vec3 l_key = normalize(vec3(0.35, 1.0, -0.45));
@@ -1249,18 +1251,28 @@ vec3 apply_manga_anime_master_filter(vec3 color, vec3 world_pos, float mat_id, v
     float depth_edge  = length(fwidth(world_pos));
     float mat_edge    = fwidth(mat_id);
 
-    // Adoucissement anti-aliasing soyeux (évite les marches d'escalier noires)
+    // Contours d'encre Sumi-e d'animation japonaise nets et raffinés
+    float sumi_outline = smoothstep(0.68, 1.35, normal_edge * 1.2 + depth_edge * 1.5 + mat_edge * 2.0);
+    color = mix(color, vec3(0.015, 0.010, 0.025), sumi_outline * 0.42);
+
+    // Rehaussement de Vibrance Pop-Anime Japonais (+24%)
+    float lum = dot(color, vec3(0.299, 0.587, 0.114));
+    color = mix(vec3(lum), color, 1.24);
+
+    // Adoucissement anti-aliasing soyeux
     float soft_edge = smoothstep(0.48, 1.15, normal_edge * 1.1 + depth_edge * 1.6 + mat_edge * 2.2);
     vec3 bevel_tint = mix(color * 0.42, theme_col * 0.28, 0.40);
     color = mix(color, bevel_tint, clamp(soft_edge * 0.38, 0.0, 0.70));
 
+    // Aura de pétales / sparkles luminescents Anime Sakura autour du cube sélectionné
     vec2 rel_sel = world_pos.xz - u_selected_coords;
     float r_sel = length(rel_sel);
-    if (r_sel > 1.38 && r_sel < 2.38 && mat_id == 30.0) {
+    if (r_sel > 1.35 && r_sel < 2.45 && mat_id == 30.0) {
         float angle = atan(rel_sel.y, rel_sel.x);
-        float spikes = sin(angle * 36.0 + floor(u_time * 10.0) * 1.7);
-        float speedline = step(0.88, spikes) * smoothstep(2.38, 1.48, r_sel) * smoothstep(1.32, 1.46, r_sel);
-        color = mix(color, mix(theme_col, vec3(1.0), 0.50), speedline * 0.65);
+        float spikes = sin(angle * 32.0 + u_time * 6.5);
+        float speedline = step(0.85, spikes) * smoothstep(2.45, 1.45, r_sel) * smoothstep(1.30, 1.45, r_sel);
+        vec3 sakura_col = mix(theme_col, vec3(1.0, 0.65, 0.85), 0.55);
+        color = mix(color, sakura_col, speedline * 0.75);
     }
 
     return color;
@@ -2050,7 +2062,8 @@ impl GaiaApp {
         }
 
         if self.in_doom_fps {
-            unsafe { s.doom_fps.draw_frame(&s.gl); }
+            let t_now = self.start_time.elapsed().as_secs_f32();
+            unsafe { s.doom_fps.draw_frame(&s.gl, t_now, Some(s.hd_tex)); }
             let _ = s.egl.swap_buffers(s.egl_display, s.egl_surface);
             if let Some(w) = &self.window { w.request_redraw(); }
             // Cadence geree par VSync materielle EGL (60 Hz)
