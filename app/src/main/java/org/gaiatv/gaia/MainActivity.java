@@ -254,6 +254,28 @@ public class MainActivity extends NativeActivity {
     }
 
     private void launchAndroidTvApp(String candidatesCsv) {
+        // Routage direct RetroArch PS1 pour GTA 1 et GTA 2
+        if (candidatesCsv.contains("gta1") || candidatesCsv.contains("gta2")) {
+            String romPath = candidatesCsv.contains("gta1") ? "/sdcard/ROMs/PS1/gta1.chd" : "/sdcard/ROMs/PS1/gta2.chd";
+            String corePath = "/data/data/com.retroarch.ra32/cores/pcsx_rearmed_libretro_android.so";
+            try {
+                ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                if (am != null) {
+                    am.killBackgroundProcesses("com.retroarch.ra32");
+                }
+                Intent raIntent = new Intent();
+                raIntent.setComponent(new ComponentName("com.retroarch.ra32", "com.retroarch.browser.mainmenu.MainMenuActivity"));
+                raIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                raIntent.putExtra("ROM", romPath);
+                raIntent.putExtra("LIBRETRO", corePath);
+                Log.i(TAG, "GAIA-LAUNCH-RETROARCH -> ROM: " + romPath + ", CORE: " + corePath);
+                startActivity(raIntent);
+                return;
+            } catch (Throwable e) {
+                Log.e(TAG, "GAIA-LAUNCH-RETROARCH-FAIL", e);
+            }
+        }
+
         PackageManager pm = getPackageManager();
         String[] candidates = candidatesCsv.split(",");
 
