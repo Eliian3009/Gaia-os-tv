@@ -1133,8 +1133,8 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
         float wad_layer = float(app_id - 4);
         vec2 p = uv - view_dir.xz * (0.040 + 0.025 * mesh_top);
 
-        // DOOM I est rehaussé vers le haut (p.y négatif) pour accueillir son grand 'I' romain en or en bas (p.y positif)
-        vec2 wad_uv = (app_id == 5)
+        // DOOM I et DOOM II sont rehaussés vers le haut pour accueillir leur grand chiffre romain en or en bas
+        vec2 wad_uv = (app_id == 5 || app_id == 6)
             ? vec2(p.x * 0.48 + 0.5, (p.y + 0.18) * 0.48 + 0.5)
             : (p * 0.50 + 0.5);
 
@@ -1178,6 +1178,26 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
             float emb_i = dot(-(grad_i / glen_i), light_vec);
             vec3 col_i = vec3(1.00, 0.84, 0.18) * (1.10 + emb_i * 0.45) + vec3(1.0, 1.0, 0.92) * clamp(emb_i, 0.0, 1.0) * 0.58;
             wad_sculpted = mix(wad_sculpted, col_i, mask_i);
+        }
+        // Pour DOOM II : Ajout du chiffre romain 'II' d'or pur sculpté majestueux (p.y = +0.38)
+        else if (app_id == 6) {
+            vec2 ip = p - vec2(0.0, 0.38);
+            float d_stem1 = sd_box(ip - vec2(-0.075, 0.0), vec2(0.045, 0.12));
+            float d_stem2 = sd_box(ip - vec2( 0.075, 0.0), vec2(0.045, 0.12));
+            float d_top   = sd_box(ip - vec2(0.0, -0.12), vec2(0.21, 0.038));
+            float d_bot   = sd_box(ip - vec2(0.0,  0.12), vec2(0.21, 0.038));
+            float d_rom2  = min(min(d_stem1, d_stem2), min(d_top, d_bot));
+
+            float aa2 = max(fwidth(d_rom2), 0.0016);
+            float mask_ii = 1.0 - smoothstep(-aa2, aa2, d_rom2);
+            float shadow_ii = smoothstep(0.055, -0.015, d_rom2) * (1.0 - mask_ii) * 0.78;
+            wad_sculpted = mix(wad_sculpted, wad_sculpted * 0.15, shadow_ii);
+
+            vec2 grad_ii = vec2(dFdx(d_rom2), dFdy(d_rom2));
+            float glen_ii = max(length(grad_ii), 0.0001);
+            float emb_ii = dot(-(grad_ii / glen_ii), light_vec);
+            vec3 col_ii = vec3(1.00, 0.84, 0.18) * (1.10 + emb_ii * 0.45) + vec3(1.0, 1.0, 0.92) * clamp(emb_ii, 0.0, 1.0) * 0.58;
+            wad_sculpted = mix(wad_sculpted, col_ii, mask_ii);
         }
 
         // Cadre extérieur
