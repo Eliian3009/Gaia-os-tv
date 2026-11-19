@@ -655,109 +655,68 @@ vec3 render_manga_viscous_oil(vec3 world_pos, vec3 theme_col, float halo, float 
     vec2 p = world_pos.xz;
     float t = u_time;
 
-    // 1. Houle simplifiee : 2 ondes au lieu de 3 (PowerVR budget)
-    vec2 d1 = vec2( 0.34,  0.26);
-    vec2 d2 = vec2(-0.24,  0.48);
+    // Effet de vague neutralisé : surface d'huile calme et lisse avec ménisque doux autour des cubes
+    float h0 = 0.0;
+    vec2 grad = vec2(0.0, 0.0);
 
-    float ph1 = dot(p, d1) + t * 0.55;
-    float ph2 = dot(p, d2) - t * 0.44 + sin(ph1) * 0.55;
-
-    float h0 = sin(ph1) * 0.22 + cos(ph2) * 0.14;
-    vec2 grad = d1 * (cos(ph1) * 0.22) - d2 * (sin(ph2) * 0.14);
-
-    // 2. Onde audio concentrique autour du cube selectionne
-    vec2 rel_sel_oil = p - u_selected_coords;
-    float d_sel_oil = length(rel_sel_oil) + 0.001;
-    float a_env = exp(-d_sel_oil * 0.30) * u_sys_telemetry.y * 0.06;
-    float a_ph = d_sel_oil * 4.6 - t * 4.5;
-    h0 += sin(a_ph) * a_env;
-    grad += (rel_sel_oil / d_sel_oil) * (cos(a_ph) * 4.6 * a_env);
-
-    // 3. Menisque autour des cubes
     vec2 c_pos = nearest_cube_center(p);
     vec2 rel_c = p - c_pos;
     float d_cube = sd_box(rel_c, vec2(1.34, 1.06));
-    float men_exp = exp(-max(d_cube, 0.0) * 3.8);
-    h0 += men_exp * 0.22;
-    grad -= normalize(rel_c + vec2(0.0001)) * (men_exp * 0.55 * step(0.0, d_cube));
+    float men_exp = exp(-max(d_cube, 0.0) * 4.5);
+    h0 += men_exp * 0.06;
+    grad -= normalize(rel_c + vec2(0.0001)) * (men_exp * 0.18 * step(0.0, d_cube));
 
-    // 4. Normale fluide
-    vec3 n = normalize(vec3(-grad.x * 2.6, 1.0, -grad.y * 2.6));
+    // Normale calme et stable
+    vec3 n = normalize(vec3(-grad.x * 1.4, 1.0, -grad.y * 1.4));
     vec3 v = normalize(vec3(0.0, 15.20, 0.0) - world_pos);
     vec3 r_env = reflect(-v, n);
 
-    // 5. Encre laquée japonaise Urushi avec irisation Tokyo Neon
-    vec3 anime_ink = mix(vec3(0.014, 0.018, 0.038), vec3(0.042, 0.020, 0.065), sin(p.x * 0.12 + t * 0.35) * 0.5 + 0.5);
-    vec3 real_oil_tex = texture(u_hd_atlas, vec3(p * 0.10 + n.xz * 0.12 + vec2(t * 0.01, -t * 0.008), 1.0)).rgb;
-    vec3 oil_col = anime_ink + real_oil_tex * 0.14;
+    // Encre laquée japonaise Urushi calme
+    vec3 real_oil_tex = texture(u_hd_atlas, vec3(p * 0.10 + n.xz * 0.04, 1.0)).rgb;
+    vec3 oil_col = vec3(0.008, 0.011, 0.017) + real_oil_tex * 0.035;
 
-    // Caustiques liquides Anime analytiques (technologie DOOM liquide transposée sans coût mémoire)
-    float c_w1 = sin(p.x * 3.2 + t * 2.5) * cos(p.y * 3.2 - t * 1.9);
-    float c_w2 = sin((p.x + p.y) * 4.8 - t * 3.4);
-    float liquid_caustic = smoothstep(0.22, 0.90, (c_w1 + c_w2) * 0.5 + 0.5);
-    vec3 caustic_tint = mix(vec3(0.10, 0.94, 0.72), theme_col, 0.55);
-    oil_col += caustic_tint * liquid_caustic * 0.22;
-
-    // 6. Irisation néon anime chatoyante
     float ndotv = clamp(dot(n, v), 0.0, 1.0);
-    float fresnel = pow(1.0 - ndotv, 2.5);
-    float film_arg = fresnel * 2.6 + h0 * 2.0;
-    vec3 anime_rainbow = 0.5 + 0.5 * cos(6.2831 * (film_arg + vec3(0.05, 0.38, 0.72)));
-    float env_band = smoothstep(0.24, 0.88, sin(r_env.x * 2.6 + r_env.z * 1.8 + t * 0.30));
-    vec3 wet_env = mix(vec3(0.08, 0.14, 0.26), anime_rainbow * vec3(0.35, 0.45, 0.65), 0.68);
-    oil_col += wet_env * (env_band * 0.40 + fresnel * 0.75);
+    float fresnel = pow(1.0 - ndotv, 2.8);
 
-    // 7. Speculaire simplifie (1 seule lumiere au lieu de 2)
+    // Irisation subtile sur surface plane
+    float film_arg = fresnel * 2.2 + h0 * 1.2 + r_env.x * 0.25;
+    vec3 petrol_slick = 0.5 + 0.5 * cos(6.2831 * (film_arg + vec3(0.00, 0.33, 0.67)));
+    vec3 wet_env = mix(vec3(0.05, 0.08, 0.14), petrol_slick * vec3(0.20, 0.28, 0.42), 0.55);
+    oil_col += wet_env * (0.14 + fresnel * 0.45);
+
+    // Spéculaire optimisé sans pow excessif (PowerVR BXE-4-32 ultra-rapide)
     vec3 l_key = normalize(vec3(0.35, 1.0, -0.45));
+    vec3 l_sel = normalize(vec3(u_selected_coords.x - p.x, 2.6, u_selected_coords.y - p.y));
     vec3 h_key = normalize(l_key + v);
-    float ndoth = max(dot(n, h_key), 0.0);
-    float spec_broad = ndoth * ndoth * ndoth * ndoth * 0.25; // pow4 = 2 muls
-    float spec_glint = spec_broad * spec_broad * spec_broad * 0.95; // pow12 approx
-    oil_col += vec3(0.82, 0.90, 1.00) * spec_broad;
-    oil_col += vec3(0.96, 0.98, 1.00) * spec_glint;
+    vec3 h_sel = normalize(l_sel + v);
 
-    // 8. Reflet cube
+    float ndoth_key = max(dot(n, h_key), 0.0);
+    float spec_broad = ndoth_key * ndoth_key * ndoth_key * ndoth_key * 0.20;
+    float spec_glint = spec_broad * spec_broad * spec_broad * 0.85;
+    float ndoth_sel = max(dot(n, h_sel), 0.0);
+    float spec_sel   = ndoth_sel * ndoth_sel * ndoth_sel * ndoth_sel * halo * 0.85;
+
+    oil_col += mix(vec3(0.55, 0.70, 0.92), petrol_slick, 0.35) * spec_broad;
+    oil_col += vec3(0.92, 0.96, 1.00) * spec_glint;
+    oil_col += mix(theme_col, vec3(1.0, 0.96, 0.88), 0.40) * spec_sel;
+
+    // Reflet doux des cubes
     int c_row = int(clamp(floor(c_pos.y / 3.15 + 2.0), 0.0, 3.0));
     vec3 cube_tint = row_theme_color(c_row);
     float is_sel_cube = smoothstep(0.5, 0.0, length(c_pos - u_selected_coords));
-    float wet_bounce = exp(-max(d_cube, 0.0) * 2.2) * (0.16 + 0.26 * fresnel);
-    oil_col += cube_tint * wet_bounce * (0.85 + 1.15 * is_sel_cube);
 
-    // Ombre portée douce (Soft Drop Shadow) sous chaque cube (Qualité Unity / Console)
-    vec2 shadow_offset = vec2(-0.06, 0.12);
-    float d_shadow = sd_box(rel_c - shadow_offset, vec2(1.36, 1.08));
-    float soft_shadow = smoothstep(0.46, -0.08, d_shadow) * 0.62;
-    oil_col *= (1.0 - soft_shadow);
+    float wet_bounce = exp(-max(d_cube, 0.0) * 2.4) * (0.12 + 0.20 * fresnel);
+    oil_col += cube_tint * wet_bounce * (0.55 + 0.75 * is_sel_cube);
 
-    // Lueur Bloom volumétrique / Halo néon intense autour du cube actif
-    float d_bloom = length(p - u_selected_coords);
-    float bloom_inner = exp(-d_bloom * 1.35) * 0.75;
-    float bloom_outer = exp(-d_bloom * 0.42) * 0.32;
-    float bloom_pulse = 0.88 + 0.12 * sin(t * 3.5);
-    oil_col += theme_col * (bloom_inner + bloom_outer) * bloom_pulse;
-
-    // Ring autour du cube selectionne
-    float ring1 = smoothstep(0.028, 0.004, abs(d_cube - 0.07 - 0.018 * sin(t * 2.5)));
-    oil_col += mix(vec3(0.55, 0.70, 0.95), theme_col, is_sel_cube) * ring1 * (0.35 + 0.95 * is_sel_cube);
-
-    // Rail lumineux de rangee
+    // Rail lumineux de rangée
     float d_row_line = abs(p.y - u_selected_coords.y);
     float row_link = smoothstep(0.055, 0.010, d_row_line) * smoothstep(11.4, 9.2, abs(p.x));
-    vec2 trail_start = u_selected_coords - clamp(u_cursor_vel * 0.14, vec2(-4.65, -3.15), vec2(4.65, 3.15));
-    float oil_bridge = smoothstep(0.10, 0.02, sd_segment(p, trail_start, u_selected_coords, 0.042))
-                     * clamp(length(u_cursor_vel) * 0.12, 0.0, 1.0);
-
-    // Sceau Sharingan (early-out si inactif)
-    oil_col += render_manga_sharingan_seal(
-        p, u_selected_coords, u_sys_telemetry.w, u_net_seal.z, u_net_seal.w, theme_col, t
-    );
-
-    oil_col += theme_col * (row_link * 0.40 + oil_bridge * 0.90 + halo * pulse * 0.26);
+    oil_col += theme_col * (row_link * 0.22 + halo * pulse * 0.14);
 
     float black_collar = smoothstep(0.10, -0.02, d_cube);
     oil_col = mix(oil_col, vec3(0.004, 0.006, 0.010), black_collar * 0.85);
 
-    // QR code (early-out si inactif — u_meathook.w = 0 normalement)
+    // QR code (si actif)
     float qr_val = eval_real_iso_qr_code(p, u_selected_coords, u_meathook.w);
     if (qr_val >= 0.0) {
         vec3 qr_col = (qr_val > 0.5) ? vec3(0.02, 0.02, 0.03) : vec3(1.00, 0.95, 0.82);
