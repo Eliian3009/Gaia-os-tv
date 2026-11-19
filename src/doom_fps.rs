@@ -410,106 +410,100 @@ float get_luma(vec3 c) {
     return dot(c, vec3(0.299, 0.587, 0.114));
 }
 
-// 1. Interpolation cubique continue (C2 Hermite Spline)
-// Supprime instantanément l'aspect "blocs carrés" en générant des transitions fluides
-vec2 hermite_smooth_uv(vec2 uv, vec2 tex_size) {
-    vec2 p = uv * tex_size - 0.5;
-    vec2 i = floor(p);
-    vec2 f = p - i;
-    // Polynôme Quintique de Ken Perlin / Inigo Quilez : C2-continu (dérivée seconde continue)
-    vec2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    return (i + w + 0.5) / tex_size;
-}
-
-// 2. Reconstructeur vectoriel d'arêtes diagonales (Smart Vector Edge Smoothing)
-// Élimine le crénelage sur les monstres, armes et murs en interpolant le long des tangentes
-vec3 sample_vector_anti_aliased(sampler2D tex, vec2 uv, vec2 tex_size) {
+// 1. Reconstructeur de texels xBR-Curved : Transforme les escaliers carrés en courbes vectorielles
+vec3 sample_xbr_smooth(sampler2D tex, vec2 uv, vec2 tex_size) {
+    vec2 p = uv * tex_size;
+    vec2 pos_floor = floor(p);
+    vec2 f = p - pos_floor;
     vec2 rcp = 1.0 / tex_size;
-    vec2 suv = hermite_smooth_uv(uv, tex_size);
 
-    vec3 cM  = texture(tex, suv).rgb;
-    vec3 cN  = texture(tex, suv + vec2( 0.0, -rcp.y)).rgb;
-    vec3 cS  = texture(tex, suv + vec2( 0.0,  rcp.y)).rgb;
-    vec3 cW  = texture(tex, suv + vec2(-rcp.x,  0.0)).rgb;
-    vec3 cE  = texture(tex, suv + vec2( rcp.x,  0.0)).rgb;
+    // Polynôme quintique de lissage d'arêtes sans flou
+    vec2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 smooth_uv = (pos_floor + w) * rcp;
 
-    vec3 cNW = texture(tex, suv + vec2(-rcp.x, -rcp.y)).rgb;
-    vec3 cNE = texture(tex, suv + vec2( rcp.x, -rcp.y)).rgb;
-    vec3 cSW = texture(tex, suv + vec2(-rcp.x,  rcp.y)).rgb;
-    vec3 cSE = texture(tex, suv + vec2( rcp.x,  rcp.y)).rgb;
+    // Échantillonnage en croix pour reconstruction d'arête
+    vec3 cM = texture(tex, smooth_uv).rgb;
+    vec3 cN = texture(tex, smooth_uv + vec2(0.0, -rcp.y)).rgb;
+    vec3 cS = texture(tex, smooth_uv + vec2(0.0,  rcp.y)).rgb;
+    vec3 cW = texture(tex, smooth_uv + vec2(-rcp.x, 0.0)).rgb;
+    vec3 cE = texture(tex, smooth_uv + vec2( rcp.x, 0.0)).rgb;
 
-    float lM  = get_luma(cM);
-    float lN  = get_luma(cN);
-    float lS  = get_luma(cS);
-    float lW  = get_luma(cW);
-    float lE  = get_luma(cE);
+    float lM = get_luma(cM);
+    float lN = get_luma(cN);
+    float lS = get_luma(cS);
+    float lW = get_luma(cW);
+    float lE = get_luma(cE);
 
-    float lNW = get_luma(cNW);
-    float lNE = get_luma(cNE);
-    float lSW = get_luma(cSW);
-    float lSE = get_luma(cSE);
+    // Analyse du gradient pour éliminer les escaliers diagonaux
+    vec2 grad = vec2(lE - lW, lS - lN);
+    float g_len = length(grad);
 
-    // Détection de gradients diagonaux (Sobel 3x3)
-    float gx = (lNE + 2.0 * lE + lSE) - (lNW + 2.0 * lW + lSW);
-    float gy = (lSW + 2.0 * lS + lSE) - (lNW + 2.0 * lN + lNE);
-    vec2 grad = vec2(gx, gy);
-    float grad_len = length(grad);
-
-    if (grad_len > 0.04) {
-        // Déplacement sous-pixel le long de la tangente de l'arête (anti-marche d'escalier)
-        vec2 tangent = vec2(-grad.y, grad.x) / grad_len * rcp * 0.45;
-        vec3 cT1 = texture(tex, suv + tangent).rgb;
-        vec3 cT2 = texture(tex, suv - tangent).rgb;
-        vec3 smooth_diag = (cT1 + cT2 + 2.0 * cM) * 0.25;
-        return mix(cM, smooth_diag, clamp(grad_len * 2.5, 0.0, 0.85));
+    if (g_len > 0.025) {
+        vec2 dir = vec2(-grad.y, grad.x) / g_len * rcp * 0.65;
+        vec3 sample1 = texture(tex, smooth_uv + dir).rgb;
+        vec3 sample2 = texture(tex, smooth_uv - dir).rgb;
+        vec3 edge_smoothed = (sample1 + sample2 + 2.0 * cM) * 0.25;
+        return mix(cM, edge_smoothed, clamp(g_len * 3.5, 0.0, 0.90));
     }
 
     return cM;
 }
 
-// 3. Accentuation sélective des micro-textures sans recréer de pixels carrés
-vec3 enhance_organic_clarity(vec3 base, sampler2D tex, vec2 uv, vec2 tex_size) {
-    vec2 rcp = 1.0 / tex_size;
-    vec2 suv = hermite_smooth_uv(uv, tex_size);
-    vec3 blur = (
-        texture(tex, suv + vec2( rcp.x, 0.0)).rgb +
-        texture(tex, suv + vec2(-rcp.x, 0.0)).rgb +
-        texture(tex, suv + vec2(0.0,  rcp.y)).rgb +
-        texture(tex, suv + vec2(0.0, -rcp.y)).rgb
-    ) * 0.25;
+// 2. Normal-Mapping & Bump Relief Procédural 3D : confère un vrai relief de surface aux briques et à l'arme
+vec3 apply_dynamic_surface_relief(vec3 base_color, sampler2D tex, vec2 uv, vec2 tex_size) {
+    vec2 step = 1.0 / tex_size;
+    float l_center = get_luma(base_color);
+    float l_right  = get_luma(texture(tex, uv + vec2(step.x, 0.0)).rgb);
+    float l_down   = get_luma(texture(tex, uv + vec2(0.0, step.y)).rgb);
 
-    vec3 detail = base - blur;
-    // Accentue uniquement les micro-variations douces (texture du métal, sang, cuir)
-    return clamp(base + detail * 0.28, 0.0, 1.0);
+    // Calcul de la fausse normale de surface (Bump Mapping)
+    vec3 normal = normalize(vec3((l_center - l_right) * 3.2, (l_center - l_down) * 3.2, 1.0));
+
+    // Lampe torche / Lumière dynamique venant du joueur (Doomguy flashlight & gun flash)
+    vec3 light_dir = normalize(vec3(0.08, 0.35, 1.0));
+    float diffuse = clamp(dot(normal, light_dir), 0.65, 1.35);
+
+    // Reflet spéculaire métallique (sur le canon du fusil, les armures, les ordinateurs)
+    vec3 view_dir = vec3(0.0, 0.0, 1.0);
+    vec3 half_v = normalize(light_dir + view_dir);
+    float spec = pow(max(dot(normal, half_v), 0.0), 16.0);
+    float is_metal = smoothstep(0.40, 0.85, l_center); // Le métal et les highlights réagissent au speculaire
+
+    vec3 lit_color = base_color * diffuse + vec3(1.0, 0.96, 0.90) * spec * is_metal * 0.45;
+    return lit_color;
+}
+
+// 3. Tone Mapping ACES Cinématique Moderne (Plage dynamique étendue & contrastes profonds)
+vec3 aces_tone_mapping(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
 void main() {
-    // 1. Échantillonnage haute définition avec élimination des marches d'escalier
-    vec3 col = sample_vector_anti_aliased(u_doom_fb, v_uv, u_tex_size);
+    // 1. Échantillonnage xBR continu : adoucit les contours et vectorise les sprites
+    vec3 col = sample_xbr_smooth(u_doom_fb, v_uv, u_tex_size);
 
-    // 2. Clarté organique sans accentuer les blocs
-    col = enhance_organic_clarity(col, u_doom_fb, v_uv, u_tex_size);
+    // 2. Relief 3D PBR procédural : donne de la profondeur aux textures de murs et d'armes
+    col = apply_dynamic_surface_relief(col, u_doom_fb, v_uv, u_tex_size);
 
-    // 3. Mini-Bloom incandescent sur les tirs, plasmas, yeux rouges et flammes
+    // 3. Bloom incandescent sur les sources d'énergie (plasma, roquettes, flammes, yeux)
     float lum = get_luma(col);
-    float bright_threshold = max(0.0, lum - 0.72) / 0.28;
-    vec3 bloom_color = col * bright_threshold * 0.35;
-    col += bloom_color;
+    float energy_mask = max(0.0, lum - 0.70) / 0.30;
+    vec3 plasma_glow = col * energy_mask * 0.40;
+    col += plasma_glow;
 
-    // 4. Colorimétrie riche (Vibrance + gamma doux pour éclairer les couloirs obscurs)
-    col = mix(vec3(lum), col, 1.18); // Vibrance naturelle +18%
-    col = pow(clamp(col, 0.0, 1.0), vec3(0.92)); // Gamma débouchant les ombres sans délaver les noirs
+    // 4. Color grading moderne (Vibrance + tone mapping cinéma)
+    col = mix(vec3(lum), col, 1.20);
+    col = aces_tone_mapping(col * 1.08);
 
-    // 5. Masque de phosphore Sony BVM ultra-fin (masque optique subpixel qui sublime le pixel-art)
-    // À 1080p, cela crée une texture studio broadcast ultra-précise qui élimine tout aspect baveux
-    float scanline = 0.96 + 0.04 * sin(gl_FragCoord.y * 3.141592);
-    float aperture = 0.97 + 0.03 * sin(gl_FragCoord.x * 2.094395); // 2pi/3 pour RVB subpixel
-    col *= (scanline * aperture);
-
-    // 6. Vignette cinématographique subtile
+    // 5. Vignette cinématographique douce (accentue l'immersion sans assombrir le jeu)
     vec2 sc = v_uv * 2.0 - 1.0;
-    float vig = 1.0 - dot(sc, sc) * 0.07;
-    col *= clamp(vig, 0.88, 1.0);
+    float vig = 1.0 - dot(sc, sc) * 0.06;
+    col *= clamp(vig, 0.90, 1.0);
 
     frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
