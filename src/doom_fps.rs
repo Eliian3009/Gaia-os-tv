@@ -399,12 +399,91 @@ void main() {
 "#;
 
 const DOOM_FS: &str = r#"#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 v_uv;
 uniform sampler2D u_doom_fb;
+uniform vec2 u_tex_size;     // ex: (640.0, 400.0)
+uniform vec2 u_screen_size;  // ex: (1920.0, 1080.0)
 out vec4 frag_color;
+
+float get_luma(vec3 c) {
+    return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+// Lissage adaptatif des arêtes (FXAA / Edge-Directed Anti-Aliasing)
+vec3 fxaa_smooth(sampler2D tex, vec2 uv, vec2 tex_size) {
+    vec2 rcp_frame = 1.0 / tex_size;
+    vec3 rgbM  = texture(tex, uv).rgb;
+    vec3 rgbNW = texture(tex, uv + vec2(-0.5, -0.5) * rcp_frame).rgb;
+    vec3 rgbNE = texture(tex, uv + vec2( 0.5, -0.5) * rcp_frame).rgb;
+    vec3 rgbSW = texture(tex, uv + vec2(-0.5,  0.5) * rcp_frame).rgb;
+    vec3 rgbSE = texture(tex, uv + vec2( 0.5,  0.5) * rcp_frame).rgb;
+
+    float lumaM  = get_luma(rgbM);
+    float lumaNW = get_luma(rgbNW);
+    float lumaNE = get_luma(rgbNE);
+    float lumaSW = get_luma(rgbSW);
+    float lumaSE = get_luma(rgbSE);
+
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+
+    vec2 dir;
+    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = min(vec2(8.0), max(vec2(-8.0), dir * rcpDirMin)) * rcp_frame;
+
+    vec3 rgbA = 0.5 * (
+        texture(tex, uv + dir * (1.0/3.0 - 0.5)).rgb +
+        texture(tex, uv + dir * (2.0/3.0 - 0.5)).rgb);
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+        texture(tex, uv + dir * (0.0/3.0 - 0.5)).rgb +
+        texture(tex, uv + dir * (3.0/3.0 - 0.5)).rgb);
+    float lumaB = get_luma(rgbB);
+
+    if (lumaB < lumaMin || lumaB > lumaMax) {
+        return rgbA;
+    }
+    return rgbB;
+}
+
+// Filtre de netteté adaptatif de contraste (CAS - Contrast Adaptive Sharpening)
+vec3 sharpen_detail(sampler2D tex, vec2 uv, vec2 tex_size, vec3 base) {
+    vec2 step = 1.0 / tex_size;
+    vec3 n = texture(tex, uv + vec2( 0.0, -step.y)).rgb;
+    vec3 s = texture(tex, uv + vec2( 0.0,  step.y)).rgb;
+    vec3 w = texture(tex, uv + vec2(-step.x,  0.0)).rgb;
+    vec3 e = texture(tex, uv + vec2( step.x,  0.0)).rgb;
+
+    vec3 min_c = min(base, min(min(n, s), min(w, e)));
+    vec3 max_c = max(base, max(max(n, s), max(w, e)));
+
+    vec3 blur = (n + s + w + e) * 0.25;
+    vec3 diff = base - blur;
+    return clamp(base + diff * 0.38, min_c * 0.95, max_c * 1.05);
+}
+
 void main() {
-    frag_color = vec4(texture(u_doom_fb, v_uv).rgb, 1.0);
+    // 1. Échantillonnage anti-crénelage subpixel haute précision
+    vec3 col = fxaa_smooth(u_doom_fb, v_uv, u_tex_size);
+
+    // 2. Accentuation des détails et des textures (métal, sang, rochers)
+    col = sharpen_detail(u_doom_fb, v_uv, u_tex_size, col);
+
+    // 3. Rehaussement colorimétrique authentique (Vibrance & Gamma)
+    float lum = get_luma(col);
+    col = mix(vec3(lum), col, 1.15); // Rehaussement de saturation (15%)
+    col = pow(clamp(col, 0.0, 1.0), vec3(0.93)); // Gamma doux pour déboucher les ombres sombres
+
+    // 4. Légère vignette cinématographique sur les angles de l'écran
+    vec2 sc = v_uv * 2.0 - 1.0;
+    float vig = 1.0 - dot(sc, sc) * 0.08;
+    col *= clamp(vig, 0.85, 1.0);
+
+    frag_color = vec4(col, 1.0);
 }
 "#;
 
@@ -414,6 +493,8 @@ pub struct DoomFpsRenderer {
     tex: glow::Texture,
     tex_w: i32,
     tex_h: i32,
+    tex_size_loc: Option<glow::UniformLocation>,
+    screen_size_loc: Option<glow::UniformLocation>,
     logged_first: bool,
 }
 
@@ -438,6 +519,8 @@ impl DoomFpsRenderer {
         if let Some(loc) = gl.get_uniform_location(program, "u_doom_fb") {
             gl.uniform_1_i32(Some(&loc), 0);
         }
+        let tex_size_loc = gl.get_uniform_location(program, "u_tex_size");
+        let screen_size_loc = gl.get_uniform_location(program, "u_screen_size");
 
         let vao = gl.create_vertex_array().expect("doom vao");
         let tex = gl.create_texture().expect("doom tex");
@@ -447,7 +530,7 @@ impl DoomFpsRenderer {
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
 
-        Self { program, vao, tex, tex_w: 0, tex_h: 0, logged_first: false }
+        Self { program, vao, tex, tex_w: 0, tex_h: 0, tex_size_loc, screen_size_loc, logged_first: false }
     }
 
     pub unsafe fn draw_frame(&mut self, gl: &glow::Context) {
@@ -455,12 +538,13 @@ impl DoomFpsRenderer {
         let mut h: i32 = 0;
         let ptr = dg_get_rgba_buffer(&mut w, &mut h);
 
+        gl.viewport(0, 0, 1920, 1080);
         gl.disable(glow::DEPTH_TEST);
         gl.clear(glow::COLOR_BUFFER_BIT);
 
         if !ptr.is_null() && w > 0 && h > 0 && w <= 2048 && h <= 2048 {
             if !self.logged_first {
-                log::info!("GAIA-DOOM-FPS : Premiere frame DOOM I recue ({}x{})", w, h);
+                log::info!("GAIA-DOOM-FPS : Premiere frame DOOM recue ({}x{}) avec Shaders HD FXAA+CAS", w, h);
                 self.logged_first = true;
             }
             let byte_len = (w as usize) * (h as usize) * 4;
@@ -483,6 +567,12 @@ impl DoomFpsRenderer {
             }
 
             gl.use_program(Some(self.program));
+            if let Some(loc) = &self.tex_size_loc {
+                gl.uniform_2_f32(Some(loc), w as f32, h as f32);
+            }
+            if let Some(loc) = &self.screen_size_loc {
+                gl.uniform_2_f32(Some(loc), 1920.0, 1080.0);
+            }
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);
         }
