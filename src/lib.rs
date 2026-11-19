@@ -691,6 +691,13 @@ vec3 render_manga_viscous_oil(vec3 world_pos, vec3 theme_col, float halo, float 
     vec3 real_oil_tex = texture(u_hd_atlas, vec3(p * 0.10 + n.xz * 0.12 + vec2(t * 0.01, -t * 0.008), 1.0)).rgb;
     vec3 oil_col = anime_ink + real_oil_tex * 0.14;
 
+    // Caustiques liquides Anime analytiques (technologie DOOM liquide transposée sans coût mémoire)
+    float c_w1 = sin(p.x * 3.2 + t * 2.5) * cos(p.y * 3.2 - t * 1.9);
+    float c_w2 = sin((p.x + p.y) * 4.8 - t * 3.4);
+    float liquid_caustic = smoothstep(0.22, 0.90, (c_w1 + c_w2) * 0.5 + 0.5);
+    vec3 caustic_tint = mix(vec3(0.10, 0.94, 0.72), theme_col, 0.55);
+    oil_col += caustic_tint * liquid_caustic * 0.22;
+
     // 6. Irisation néon anime chatoyante
     float ndotv = clamp(dot(n, v), 0.0, 1.0);
     float fresnel = pow(1.0 - ndotv, 2.5);
@@ -1284,6 +1291,13 @@ vec3 apply_manga_anime_master_filter(vec3 color, vec3 world_pos, float mat_id, v
     vec3 bevel_tint = mix(color * 0.42, theme_col * 0.28, 0.40);
     color = mix(color, bevel_tint, clamp(soft_edge * 0.38, 0.0, 0.70));
 
+    // Rehaussement de netteté subpixel haute fréquence (Crisp Detail 1080p issu de la technologie DOOM)
+    // Confère un micro-relief tranchant et cristallin aux logos 3D, biseau diamant or et facettes de verre
+    float cube_geom_mask = step(30.5, mat_id); // Actif sur verre givré, or impérial, marbre et logos 2.5D
+    float edge_delta = length(fwidth(color));
+    vec3 crisp_detail = color + (color - vec3(lum)) * 0.24 + edge_delta * 0.20 * vec3(1.0, 0.96, 0.88);
+    color = mix(color, clamp(crisp_detail, 0.0, 1.0), 0.72 * cube_geom_mask);
+
     // Aura de pétales / sparkles luminescents Anime Sakura autour du cube sélectionné
     vec2 rel_sel = world_pos.xz - u_selected_coords;
     float r_sel = length(rel_sel);
@@ -1453,8 +1467,16 @@ void main() {
         base *= vec3(0.76, 0.68, 0.52);
     }
 
-    // Phase 1 : HUD Typographique supérieur & inférieur
+    // Phase 1 : HUD Typographique supérieur & inférieur avec protection de masque (World Mask)
     vec2 screen_uv = gl_FragCoord.xy / max(u_resolution, vec2(1.0));
+
+    // Rehaussement Crisp 1080p final sur la scène 3D (exclut les bandeaux HUD pour un rendu ultra-propre)
+    float hud_area = step(screen_uv.y, 0.085) + step(0.915, screen_uv.y);
+    float world_3d_mask = 1.0 - clamp(hud_area, 0.0, 1.0);
+    float final_luma = dot(base, vec3(0.299, 0.587, 0.114));
+    vec3 crisp_world = base + (base - vec3(final_luma)) * (0.16 * world_3d_mask);
+    base = mix(base, clamp(crisp_world, 0.0, 1.0), 0.65 * world_3d_mask);
+
     base = overlay_hud_bars(base, screen_uv, theme_col);
 
     frag_color = vec4(clamp(base, 0.0, 1.0), 1.0);
