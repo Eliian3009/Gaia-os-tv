@@ -1155,7 +1155,22 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
         vec3 wad_sculpted = wad_rgb * (1.0 + wad_emboss * 0.38);
         wad_sculpted += vec3(1.0, 0.95, 0.88) * max(wad_emboss, 0.0) * 0.32;
 
-        // Pour DOOM I : Ajout du chiffre romain 'I' d'or pur majestueux sous le logo DOOM (p.y = +0.38)
+        // Fond Parchemin Washi d'Estampe Japonaise sous le logo DOOM (Contraste Manga éclatant)
+        float wad_alpha = smoothstep(0.02, 0.14, length(wad_rgb));
+        if (app_id == 5 || app_id == 6) {
+            float doom_top_mask = 1.0 - smoothstep(0.02, 0.14, p.y);
+            wad_alpha *= doom_top_mask;
+        } else if (app_id == 7 || app_id == 8) {
+            float d_patch = max(abs(p.x) - 0.70, abs(p.y) - 0.54);
+            float patch_mask = 1.0 - smoothstep(-0.02, 0.02, d_patch);
+            wad_alpha *= patch_mask;
+        }
+        vec3 washi_paper = vec3(0.96, 0.94, 0.88);
+        float washi_grain = sin(uv.x * 40.0 + uv.y * 30.0) * cos(uv.x * 25.0 - uv.y * 42.0) * 0.020;
+        vec3 bg_washi = washi_paper + washi_grain;
+        wad_sculpted = mix(bg_washi, wad_sculpted, wad_alpha);
+
+        // Pour DOOM I : Ajout du chiffre romain 'I' d'or pur majestueux sculpté sur le parchemin Washi
         if (app_id == 5) {
             vec2 ip = p - vec2(0.0, 0.38);
             float d_stem = sd_box(ip, vec2(0.065, 0.12));
@@ -1174,7 +1189,7 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
             vec3 col_i = vec3(1.00, 0.84, 0.18) * (1.10 + emb_i * 0.45) + vec3(1.0, 1.0, 0.92) * clamp(emb_i, 0.0, 1.0) * 0.58;
             wad_sculpted = mix(wad_sculpted, col_i, mask_i);
         }
-        // Pour DOOM II : Ajout du chiffre romain 'II' d'or pur sculpté majestueux (p.y = +0.38)
+        // Pour DOOM II : Ajout du chiffre romain 'II' d'or pur sculpté majestueux sur le parchemin Washi
         else if (app_id == 6) {
             vec2 ip = p - vec2(0.0, 0.38);
             float d_stem1 = sd_box(ip - vec2(-0.075, 0.0), vec2(0.045, 0.12));
@@ -1194,18 +1209,6 @@ vec3 render_manga_logo_25d(int app_id, vec2 uv, vec3 view_dir, float halo, float
             vec3 col_ii = vec3(1.00, 0.84, 0.18) * (1.10 + emb_ii * 0.45) + vec3(1.0, 1.0, 0.92) * clamp(emb_ii, 0.0, 1.0) * 0.58;
             wad_sculpted = mix(wad_sculpted, col_ii, mask_ii);
         }
-
-        // Fond Parchemin Washi d'Estampe Japonaise sous le logo DOOM (Contraste Manga éclatant)
-        float wad_alpha = smoothstep(0.02, 0.14, length(wad_rgb));
-        if (app_id == 7 || app_id == 8) {
-            float d_patch = max(abs(p.x) - 0.70, abs(p.y) - 0.54);
-            float patch_mask = 1.0 - smoothstep(-0.02, 0.02, d_patch);
-            wad_alpha *= patch_mask;
-        }
-        vec3 washi_paper = vec3(0.96, 0.94, 0.88);
-        float washi_grain = sin(uv.x * 40.0 + uv.y * 30.0) * cos(uv.x * 25.0 - uv.y * 42.0) * 0.020;
-        vec3 bg_washi = washi_paper + washi_grain;
-        wad_sculpted = mix(bg_washi, wad_sculpted, wad_alpha);
 
         // Trait de pinceau d'encre noire Sumi-e japonais (Fude) épais et net autour du cadre
         float sumi_stroke = smoothstep(0.94 + fw, 0.94 - fw, box_d) - smoothstep(0.86 + fw, 0.86 - fw, box_d);
