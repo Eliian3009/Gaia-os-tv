@@ -923,14 +923,31 @@ float eval_official_logo_sdf(int app_id, vec2 p, out vec3 brand_col, out float l
         layer_height = is_tnt ? 1.65 : 1.25;
     }
     else if (app_id == 9) {
-        // [9] STEAM LINK : Manette & Bielle Valve Steam stylisée
-        float d_big_circle = abs(length(p - vec2(0.20, -0.16)) - 0.20) - 0.060;
-        float d_arm        = sd_segment(p, vec2(0.20, -0.16), vec2(-0.22, 0.20), 0.070);
-        float d_sml_circle = length(p - vec2(-0.22, 0.20)) - 0.15;
-        float d_pin_hole   = length(p - vec2(-0.22, 0.20)) - 0.065;
-        d = min(min(d_big_circle, d_arm), max(d_sml_circle, -d_pin_hole));
-        brand_col = vec3(0.20, 0.70, 1.00);
-        layer_height = 1.35;
+        // [9] GTA (1997) : Monogramme biseauté officiel Grand Theft Auto en or impérial & cartouche écarlate
+        vec2 gp = p - vec2(-0.34, -0.04);
+        float d_g_arc = abs(length(gp) - 0.16) - 0.052;
+        float d_g_cut = max(-gp.x - 0.02, gp.y - 0.02);
+        float d_g_bar = sd_box(gp - vec2(0.06, 0.0), vec2(0.09, 0.045));
+        float d_g = min(max(d_g_arc, -d_g_cut), d_g_bar);
+
+        vec2 tp = p - vec2(-0.02, -0.04);
+        float d_t_top  = sd_box(tp - vec2(0.0, -0.15), vec2(0.14, 0.050));
+        float d_t_stem = sd_box(tp - vec2(0.0,  0.05), vec2(0.055, 0.15));
+        float d_t = min(d_t_top, d_t_stem);
+
+        vec2 ap = p - vec2(0.31, -0.04);
+        float d_a_l   = sd_segment(ap, vec2(0.0, -0.19), vec2(-0.11, 0.19), 0.050);
+        float d_a_r   = sd_segment(ap, vec2(0.0, -0.19), vec2( 0.11, 0.19), 0.050);
+        float d_a_bar = sd_box(ap - vec2(0.0, 0.04), vec2(0.08, 0.038));
+        float d_a = min(min(d_a_l, d_a_r), d_a_bar);
+
+        float d_gta = min(min(d_g, d_t), d_a);
+        float d_badge = sd_rounded_box(p - vec2(0.0, 0.32), vec2(0.32, 0.065), vec4(0.02));
+
+        d = min(d_gta, d_badge);
+        bool is_badge = (d_badge <= d + 0.015);
+        brand_col = is_badge ? vec3(0.98, 0.18, 0.10) : vec3(1.00, 0.82, 0.14);
+        layer_height = is_badge ? 1.25 : 1.65;
     }
     else if (app_id == 10) {
         // [10] SPOTIFY : Disque vert officiel + 3 ondes acoustiques inclinées authentiques
@@ -983,20 +1000,24 @@ float eval_official_logo_sdf(int app_id, vec2 p, out vec3 brand_col, out float l
         layer_height = (d_num <= d + 0.015) ? 1.55 : 1.35;
     }
     else if (app_id == 14) {
-        // [14] HDMI 2 : Fiche HDMI cyan avec grand chiffre '2' en cyan éclatant gravé
-        vec2 hp = p - vec2(0.0, 0.12);
-        float trap = max(abs(hp.x) - (0.50 - hp.y * 0.18), abs(hp.y) - 0.22);
-        float shell = abs(trap) - 0.055;
-        float pin_rail = sd_box(hp, vec2(0.32, 0.040));
-        // Chiffre 2 grand et ultra-lisible
-        vec2 np = p - vec2(0.0, -0.38);
-        float d_two_arc = abs(length(np - vec2(0.0, -0.05)) - 0.11) - 0.050;
-        float d_two_base= sd_box(np - vec2(0.0, 0.14), vec2(0.13, 0.045));
-        float d_two_diag= sd_segment(np, vec2(0.10, -0.03), vec2(-0.11, 0.12), 0.050);
-        float d_num = min(min(d_two_arc, d_two_base), d_two_diag);
-        d = min(min(shell, pin_rail), d_num);
-        brand_col = (d_num <= d + 0.015) ? vec3(0.15, 0.98, 1.00) : vec3(0.18, 0.82, 1.00);
-        layer_height = (d_num <= d + 0.015) ? 1.55 : 1.35;
+        // [14] GTA 2 (1999) : Cartouche GTA haut + Grand chiffre romain 'II' rouge carmin néon
+        vec2 gp = p - vec2(-0.24, -0.26);
+        float d_g = abs(length(gp) - 0.10) - 0.040;
+        float d_t = min(sd_box(p - vec2(-0.02, -0.34), vec2(0.09, 0.035)), sd_box(p - vec2(-0.02, -0.22), vec2(0.038, 0.09)));
+        float d_a = min(sd_segment(p, vec2(0.20, -0.35), vec2(0.13, -0.16), 0.038), sd_segment(p, vec2(0.20, -0.35), vec2(0.27, -0.16), 0.038));
+        float d_gta = min(min(d_g, d_t), d_a);
+
+        vec2 ip = p - vec2(0.0, 0.16);
+        float col_l = sd_box(ip - vec2(-0.15, 0.0), vec2(0.065, 0.18));
+        float col_r = sd_box(ip - vec2( 0.15, 0.0), vec2(0.065, 0.18));
+        float bar_t = sd_box(ip - vec2(0.0, -0.18), vec2(0.30, 0.042));
+        float bar_b = sd_box(ip - vec2(0.0,  0.18), vec2(0.30, 0.042));
+        float d_rom2 = min(min(col_l, col_r), min(bar_t, bar_b));
+
+        d = min(d_gta, d_rom2);
+        bool is_rom = (d_rom2 <= d + 0.015);
+        brand_col = is_rom ? vec3(0.98, 0.16, 0.08) : vec3(1.00, 0.78, 0.15);
+        layer_height = is_rom ? 1.70 : 1.35;
     }
     else if (app_id == 15) {
         // [15] HDMI 3 : Fiche HDMI ambre avec grand chiffre '3' en ambre solaire gravé
@@ -1311,15 +1332,19 @@ vec3 apply_manga_anime_master_filter(vec3 color, vec3 world_pos, float mat_id, v
     vec3 crisp_detail = color + (color - vec3(lum)) * 0.22 + edge_delta * 0.18 * vec3(1.0, 0.96, 0.88);
     color = mix(color, clamp(crisp_detail, 0.0, 1.0), 0.70 * cube_geom_mask);
 
-    // 7. Aura de pétales luminescents Anime Sakura autour du cube sélectionné
+    // 7. Aura Shōnen Manga Speedlines & Kakeami autour du cube sélectionné
     vec2 rel_sel = world_pos.xz - u_selected_coords;
     float r_sel = length(rel_sel);
-    if (r_sel > 1.35 && r_sel < 2.45 && mat_id == 30.0) {
+    if (r_sel > 1.25 && r_sel < 2.85 && mat_id == 30.0) {
         float angle = atan(rel_sel.y, rel_sel.x);
-        float spikes = sin(angle * 32.0 + u_time * 6.5);
-        float speedline = step(0.85, spikes) * smoothstep(2.45, 1.45, r_sel) * smoothstep(1.30, 1.45, r_sel);
-        vec3 sakura_col = mix(theme_col, vec3(1.0, 0.65, 0.85), 0.55);
-        color = mix(color, sakura_col, speedline * 0.75);
+        float rays1 = sin(angle * 36.0 + u_time * 8.0);
+        float rays2 = cos(angle * 72.0 - u_time * 12.0);
+        float speedlines = step(0.65, rays1 * 0.7 + rays2 * 0.3);
+        float radial_fade = smoothstep(2.85, 1.45, r_sel) * smoothstep(1.25, 1.45, r_sel);
+        float shockwave = smoothstep(0.06, 0.0, abs(r_sel - 1.85 - 0.35 * sin(u_time * 5.0)));
+        vec3 aura_gold = mix(theme_col, vec3(1.00, 0.88, 0.32), 0.65);
+        vec3 speedline_col = (rays2 > 0.0) ? aura_gold : nippon_black_ink;
+        color = mix(color, speedline_col, clamp(speedlines * radial_fade * 0.85 + shockwave * 0.65, 0.0, 1.0));
     }
 
     return color;
@@ -1327,16 +1352,18 @@ vec3 apply_manga_anime_master_filter(vec3 color, vec3 world_pos, float mat_id, v
 
 // Phase 1 : Barres HUD avec lueur or/cyan et lissage subpixel
 vec3 overlay_hud_bars(vec3 base, vec2 screen_uv, vec3 theme_col) {
-    vec3 oil_bar_bg = vec3(0.008, 0.012, 0.020);
+    vec3 oil_bar_bg = vec3(0.008, 0.007, 0.014); // Encre Urushi noire profonde
     float txt_bright = mix(1.0, 0.65, u_fx_state.y);
 
-    // Bandeau supérieur avec liseré or/thème et ombre portée douce
+    // Bandeau supérieur avec liseré double Torii vermillon & or impérial
     if (screen_uv.y > 0.915) {
         float shadow_top = smoothstep(0.915, 0.932, screen_uv.y);
         if (screen_uv.y > 0.930) {
             base = oil_bar_bg;
-            if (screen_uv.y < 0.935) {
-                base = mix(theme_col * 0.95, vec3(1.00, 0.88, 0.45), 0.35);
+            if (screen_uv.y < 0.932) {
+                base = vec3(1.00, 0.86, 0.35); // Liseré or impérial
+            } else if (screen_uv.y < 0.936) {
+                base = vec3(0.88, 0.16, 0.10); // Liseré vermillon Torii
             }
             float tx = (screen_uv.x - 0.03) / 0.94 * 48.0;
             float ty = (0.984 - screen_uv.y) / 0.038 * 5.0;
@@ -1358,13 +1385,15 @@ vec3 overlay_hud_bars(vec3 base, vec2 screen_uv, vec3 theme_col) {
         }
     }
 
-    // Bandeau inférieur avec liseré or/thème et ombre portée douce
+    // Bandeau inférieur avec liseré double Torii vermillon & or impérial
     if (screen_uv.y < 0.075) {
         float shadow_bot = smoothstep(0.075, 0.058, screen_uv.y);
         if (screen_uv.y < 0.058) {
             base = oil_bar_bg;
-            if (screen_uv.y > 0.054) {
-                base = mix(theme_col * 0.65, vec3(0.95, 0.82, 0.40), 0.30);
+            if (screen_uv.y > 0.056) {
+                base = vec3(1.00, 0.86, 0.35); // Liseré or impérial
+            } else if (screen_uv.y > 0.052) {
+                base = vec3(0.88, 0.16, 0.10); // Liseré vermillon Torii
             }
             float tx = (screen_uv.x - 0.04) / 0.92 * 48.0;
             float ty = (0.044 - screen_uv.y) / 0.030 * 5.0;
