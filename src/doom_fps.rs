@@ -408,7 +408,14 @@ uniform float u_time;
 out vec4 frag_color;
 
 void main() {
-    vec3 base_col = texture(u_doom_fb, v_uv).rgb;
+    vec2 tex_size = vec2(textureSize(u_doom_fb, 0));
+    vec2 px = 1.0 / max(tex_size, vec2(640.0, 400.0));
+
+    vec3 c = texture(u_doom_fb, v_uv).rgb;
+    vec3 n_col = texture(u_doom_fb, v_uv + vec2(0.0, -px.y)).rgb;
+    vec3 s_col = texture(u_doom_fb, v_uv + vec2(0.0,  px.y)).rgb;
+    vec3 e_col = texture(u_doom_fb, v_uv + vec2( px.x, 0.0)).rgb;
+    vec3 w_col = texture(u_doom_fb, v_uv + vec2(-px.x, 0.0)).rgb;
 
     // Masque : exclut la barre de statut en bas et atténue sur la zone de l'arme
     float hud_mask = 1.0 - smoothstep(0.76, 0.81, v_uv.y);
@@ -417,24 +424,24 @@ void main() {
     float gun_mask = mix(1.0, gun_x, 1.0 - smoothstep(0.42, 0.80, v_uv.y));
     float world_mask = clamp(hud_mask * gun_mask, 0.0, 1.0);
 
-    // Détail HD léger (1 lecture d'atlas)
+    // Rehaussement de netteté HD sur le monde sans alourdir le CPU
+    vec3 neighbors = (n_col + s_col + e_col + w_col) * 0.25;
+    vec3 crisp_col = clamp(c + (c - neighbors) * (0.45 * world_mask), 0.0, 1.0);
+
+    // Détail HD léger (1 seule lecture d'atlas)
     vec2 detail_uv = v_uv * vec2(12.0, 8.0);
     vec3 hd_sample = texture(u_hd_atlas, vec3(detail_uv, 0.0)).rgb;
-    vec3 col = mix(base_col, base_col * (0.75 + 0.50 * hd_sample), 0.25 * world_mask);
+    vec3 col = mix(crisp_col, crisp_col * (0.72 + 0.56 * hd_sample), 0.30 * world_mask);
 
-    // Détection Nukage (vert) et Lave (rouge/orange)
-    float nukage = clamp(base_col.g - max(base_col.r, base_col.b) * 0.85, 0.0, 1.0) * step(0.20, base_col.g);
-    float lava   = clamp(base_col.r - max(base_col.g * 0.65, base_col.b * 1.2), 0.0, 1.0) * step(0.30, base_col.r);
+    // Caustiques légères sur Nukage (vert) et Lave (rouge/orange)
+    float nukage = clamp(crisp_col.g - max(crisp_col.r, crisp_col.b) * 0.85, 0.0, 1.0) * step(0.20, crisp_col.g);
+    float lava   = clamp(crisp_col.r - max(crisp_col.g * 0.65, crisp_col.b * 1.2), 0.0, 1.0) * step(0.30, crisp_col.r);
 
-    // Caustiques analytiques rapides
     float w1 = sin(v_uv.x * 46.0 + u_time * 3.4) * cos(v_uv.y * 46.0 - u_time * 2.7);
     float w2 = sin((v_uv.x + v_uv.y) * 64.0 - u_time * 4.2);
     float caustic = smoothstep(0.20, 0.92, (w1 + w2) * 0.5 + 0.5);
 
-    vec3 nukage_tint = vec3(0.18, 1.00, 0.38);
-    vec3 lava_tint   = vec3(1.00, 0.36, 0.08);
-    vec3 liquid_tint = mix(nukage_tint, lava_tint, clamp(lava * 2.0, 0.0, 1.0));
-
+    vec3 liquid_tint = mix(vec3(0.18, 1.00, 0.38), vec3(1.00, 0.36, 0.08), clamp(lava * 2.0, 0.0, 1.0));
     col += liquid_tint * caustic * clamp(nukage * 1.7 + lava * 1.4, 0.0, 1.0) * world_mask * 0.38;
 
     frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
