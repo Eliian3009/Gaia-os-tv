@@ -2807,7 +2807,7 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         for r in 0..4 {
             let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
-            batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.07, 0.09, 0.16, 0.56]);
+            batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.05, 0.07, 0.13, 0.68]);
         }
         // Séparateur vertical entre grille mensuelle et liste RDV
         batcher.push_px_quad(x0 + 732.0 * sx, y0 + 22.0 * sy, 1.5 * sx, (cal_rect.h - 44.0) * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
@@ -2840,18 +2840,25 @@ pub unsafe fn render_live_home_ui(
         batcher.flush(gl);
     }
 
-    // E. Pilule Liquid Glass discrète — Cycle Solaire 24h (1682, 24, 138, 34, r=17)
+    // E. Bandeau supérieur raffiné (voile sombre léger + liseré verre) & Pilule Cycle Solaire 24h
     {
-        let bx = 1682.0 * sx;
-        let by = 24.0 * sy;
-        let bw = 138.0 * sx;
-        let bh = 34.0 * sy;
-        let focus = if shell.solar_tour_active { 0.88 } else { 0.22 };
-        let tint = if shell.solar_tour_active { [1.00, 0.80, 0.32] } else { [0.85, 0.92, 1.00] };
-        let bg_a = if shell.solar_tour_active { 0.26 } else { 0.12 };
-        pipe.glass_u.upload(gl, t, focus, tint, bw, bh, 17.0 * sy, vp_w, vp_h);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
-        batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.10, 0.14, 0.22, bg_a]);
+        batcher.push_px_quad(0.0, 0.0, vp_w, 74.0 * sy, vp_w, vp_h, [0.025, 0.045, 0.095, 0.34]);
+        batcher.push_px_quad(0.0, 74.0 * sy, vp_w, 1.5 * sy, vp_w, vp_h, [0.88, 0.94, 1.0, 0.22]);
+        batcher.flush(gl);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+
+        let bx = 1682.0 * sx;
+        let by = 22.0 * sy;
+        let bw = 138.0 * sx;
+        let bh = 38.0 * sy;
+        let focus = if shell.solar_tour_active { 0.92 } else { 0.36 };
+        let tint = if shell.solar_tour_active { [1.00, 0.80, 0.32] } else { [0.88, 0.94, 1.00] };
+        let bg_a = if shell.solar_tour_active { 0.42 } else { 0.30 };
+        pipe.glass_u.upload(gl, t, focus, tint, bw, bh, 19.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.04, 0.07, 0.14, bg_a]);
         batcher.flush(gl);
     }
 
@@ -3071,7 +3078,7 @@ pub unsafe fn render_live_home_ui(
         let grid_x = x0 + 28.0 * sx;
         let grid_y = y0 + 96.0 * sy;
         for (c, wd) in WEEKDAYS.iter().enumerate() {
-            let wd_col = if c == 0 || c == 6 { [0.68, 0.78, 0.94, 0.80] } else { [0.80, 0.86, 0.96, 0.88] };
+            let wd_col = if c == 0 || c == 6 { [0.78, 0.86, 0.98, 0.90] } else { [0.90, 0.94, 1.00, 0.95] };
             fonts.queue_text(wd, grid_x + (c as f32) * cell_w + 18.0 * sx, y0 + 58.0 * sy, 15.0 * sy, vp_w, vp_h, wd_col);
         }
 
@@ -3092,9 +3099,9 @@ pub unsafe fn render_live_home_ui(
             let d_col = if is_today {
                 [1.0, 1.0, 1.0, 1.0]
             } else if is_rdv {
-                [1.0, 0.88, 0.52, 0.98]
+                [1.0, 0.88, 0.52, 0.99]
             } else {
-                [0.88, 0.92, 0.98, 0.88]
+                [0.95, 0.98, 1.00, 0.95]
             };
             fonts.queue_text(dbuf.as_str(), tx, ty, 18.0 * sy, vp_w, vp_h, d_col);
             if is_rdv && !is_today {
@@ -3136,7 +3143,7 @@ pub unsafe fn render_live_home_ui(
             };
             let sep_end = fonts.queue_text(" — ", tm_end, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.85, 0.88, 0.95, 0.85]);
             fonts.queue_text(title_str, sep_end, ry + 10.0 * sy, 15.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-            fonts.queue_text(loc_str, rdv_x0 + 22.0 * sx, ry + 36.0 * sy, 12.5 * sy, vp_w, vp_h, [0.72, 0.76, 0.86, 0.85]);
+            fonts.queue_text(loc_str, rdv_x0 + 22.0 * sx, ry + 36.0 * sy, 12.5 * sy, vp_w, vp_h, [0.86, 0.90, 0.96, 0.92]);
         }
     }
 
@@ -3163,7 +3170,7 @@ pub unsafe fn render_live_home_ui(
                 let _ = write!(b_sub, "Nuit · Lever {:02}:{:02}", sr_h, sr_m);
             }
         }
-        fonts.queue_text(b_sub.as_str(), x0 + 16.0 * sx, y0 + 34.0 * sy, 12.0 * sy, vp_w, vp_h, [0.82, 0.86, 0.95, 0.88]);
+        fonts.queue_text(b_sub.as_str(), x0 + 16.0 * sx, y0 + 34.0 * sy, 12.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.94]);
 
         fonts.queue_text(
             weather.current_temp_text.as_str(),
