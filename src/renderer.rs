@@ -4416,11 +4416,29 @@ struct WashiBgPipeline {
     tex: glow::Texture,
     prog: glow::Program,
     vao: glow::VertexArray,
+    card_prog: glow::Program,
+    icon_prog: glow::Program,
 }
 
 static mut WASHI_BG_PIPE: Option<WashiBgPipeline> = None;
 
-unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
+unsafe fn compile_washi_prog(gl: &glow::Context, vs_src: &str, fs_src: &str) -> glow::Program {
+    let prog = gl.create_program().unwrap();
+    let vs = gl.create_shader(glow::VERTEX_SHADER).unwrap();
+    gl.shader_source(vs, vs_src);
+    gl.compile_shader(vs);
+    let fs = gl.create_shader(glow::FRAGMENT_SHADER).unwrap();
+    gl.shader_source(fs, fs_src);
+    gl.compile_shader(fs);
+    gl.attach_shader(prog, vs);
+    gl.attach_shader(prog, fs);
+    gl.link_program(prog);
+    gl.delete_shader(vs);
+    gl.delete_shader(fs);
+    prog
+}
+
+unsafe fn ensure_washi_pipe(gl: &glow::Context) -> &'static WashiBgPipeline {
     if WASHI_BG_PIPE.is_none() {
         let tex = gl.create_texture().unwrap();
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
@@ -4440,37 +4458,150 @@ unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
             Some(WASHI_BG_BYTES),
         );
 
-        let vs_src = "#version 300 es\nprecision highp float;\nconst vec2 P[6]=vec2[6](vec2(-1.,-1.),vec2(1.,-1.),vec2(1.,1.),vec2(-1.,-1.),vec2(1.,1.),vec2(-1.,1.));\nout vec2 v_uv;\nvoid main(){ vec2 p=P[gl_VertexID]; v_uv=vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position=vec4(p,0.0,1.0); }";
-        let fs_src = "#version 300 es\nprecision mediump float;\nuniform sampler2D u_tex;\nin vec2 v_uv;\nout vec4 o_col;\nvoid main(){ o_col = texture(u_tex, v_uv); }";
+        let bg_vs = "#version 300 es\nprecision highp float;\nconst vec2 P[6]=vec2[6](vec2(-1.,-1.),vec2(1.,-1.),vec2(1.,1.),vec2(-1.,-1.),vec2(1.,1.),vec2(-1.,1.));\nout vec2 v_uv;\nvoid main(){ vec2 p=P[gl_VertexID]; v_uv=vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position=vec4(p,0.0,1.0); }";
+        let bg_fs = "#version 300 es\nprecision mediump float;\nuniform sampler2D u_tex;\nin vec2 v_uv;\nout vec4 o_col;\nvoid main(){ o_col = texture(u_tex, v_uv); }";
+        let prog = compile_washi_prog(gl, bg_vs, bg_fs);
 
-        let prog = gl.create_program().unwrap();
-        let vs = gl.create_shader(glow::VERTEX_SHADER).unwrap();
-        gl.shader_source(vs, vs_src);
-        gl.compile_shader(vs);
-        let fs = gl.create_shader(glow::FRAGMENT_SHADER).unwrap();
-        gl.shader_source(fs, fs_src);
-        gl.compile_shader(fs);
-        gl.attach_shader(prog, vs);
-        gl.attach_shader(prog, fs);
-        gl.link_program(prog);
-        gl.delete_shader(vs);
-        gl.delete_shader(fs);
-        let vao = gl.create_vertex_array().unwrap();
-        WASHI_BG_PIPE = Some(WashiBgPipeline { tex, prog, vao });
-    }
+        let card_vs = "#version 300 es\nprecision highp float;\nlayout(location=0) in vec2 a_pos;\nlayout(location=1) in vec2 a_uv;\nlayout(location=2) in vec4 a_col;\nuniform vec2 u_card_px;\nout vec2 v_local;\nvoid main(){ v_local = (a_uv - 0.5) * u_card_px; gl_Position = vec4(a_pos, 0.0, 1.0); }";
+        let card_fs = r#"#version 300 es
+precision mediump float;
+uniform vec2 u_card_px;
+uniform float u_radius;
+in vec2 v_local;
+out vec4 o_col;
+float sdRoundBox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+void main() {
+    float d = sdRoundBox(v_local, u_card_px * 0.5 - vec2(1.5), u_radius);
+    float fill_a = 1.0 - smoothstep(-1.0, 1.0, d);
+    float border_a = smoothstep(1.35, 0.25, abs(d));
+    vec3 fill_rgb = vec3(0.063, 0.059, 0.051);
+    vec3 border_rgb = vec3(0.76, 0.63, 0.41);
+    vec3 rgb = mix(fill_rgb, border_rgb, border_a * 0.72);
+    float alpha = max(fill_a * 0.76, border_a * 0.62);
+    o_col = vec4(rgb, alpha);
+}"#;
+        let card_prog = compile_washi_prog(gl, card_vs, card_fs);
 
-    if let Some(ref pipe) = WASHI_BG_PIPE {
-        gl.disable(glow::BLEND);
-        gl.disable(glow::DEPTH_TEST);
-        gl.use_program(Some(pipe.prog));
-        gl.active_texture(glow::TEXTURE0);
-        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.tex));
-        if let Some(loc) = gl.get_uniform_location(pipe.prog, "u_tex") {
-            gl.uniform_1_i32(Some(&loc), 0);
+        let icon_fs = r#"#version 300 es
+precision mediump float;
+uniform vec2 u_card_px;
+uniform float u_radius;
+in vec2 v_local;
+out vec4 o_col;
+float sdCircle(vec2 p, float r) { return length(p) - r; }
+float sdSeg(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+void main() {
+    vec2 p = v_local / max(u_card_px.y * 0.012, 0.1); // normalize to ~[-40..40]
+    float d = 100.0;
+    // Cloud silhouette (clean minimalist line-art)
+    float c1 = sdCircle(p - vec2(-12.0, -4.0), 13.0);
+    float c2 = sdCircle(p - vec2(2.0, -10.0), 16.0);
+    float c3 = sdCircle(p - vec2(16.0, -2.0), 11.0);
+    float base = max(abs(p.y - 8.0), abs(p.x - 1.0) - 18.0);
+    float cloud = min(min(c1, c2), c3);
+    // Use smooth union of circles + flat bottom
+    float cloud_fill = min(min(c1, c2), min(c3, max(p.y - 9.0, max(-(p.y + 4.0), abs(p.x - 2.0) - 20.0))));
+    d = min(d, abs(cloud_fill));
+    if (u_radius > 1.5) {
+        // Snowflakes below cloud
+        float s1 = min(sdSeg(p, vec2(-10.0, 17.0), vec2(-10.0, 25.0)), sdSeg(p, vec2(-14.0, 21.0), vec2(-6.0, 21.0)));
+        float s2 = min(sdSeg(p, vec2(2.0, 20.0), vec2(2.0, 28.0)), sdSeg(p, vec2(-2.0, 24.0), vec2(6.0, 24.0)));
+        float s3 = min(sdSeg(p, vec2(14.0, 17.0), vec2(14.0, 25.0)), sdSeg(p, vec2(10.0, 21.0), vec2(18.0, 21.0)));
+        d = min(d, min(s1, min(s2, s3)));
+    } else if (u_radius < 0.5) {
+        // Sun circle
+        d = abs(sdCircle(p, 14.0));
+        for (int i = 0; i < 8; i++) {
+            float ang = float(i) * 0.785398;
+            vec2 dir = vec2(cos(ang), sin(ang));
+            d = min(d, sdSeg(p, dir * 19.0, dir * 25.0));
         }
-        gl.bind_vertex_array(Some(pipe.vao));
-        gl.draw_arrays(glow::TRIANGLES, 0, 6);
     }
+    float stroke = 1.0 - smoothstep(1.1, 2.2, d);
+    o_col = vec4(vec3(0.91, 0.89, 0.84), stroke * 0.92);
+}"#;
+        let icon_prog = compile_washi_prog(gl, card_vs, icon_fs);
+
+        let vao = gl.create_vertex_array().unwrap();
+        WASHI_BG_PIPE = Some(WashiBgPipeline { tex, prog, vao, card_prog, icon_prog });
+    }
+    WASHI_BG_PIPE.as_ref().unwrap()
+}
+
+unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
+    let pipe = ensure_washi_pipe(gl);
+    gl.disable(glow::BLEND);
+    gl.disable(glow::DEPTH_TEST);
+    gl.use_program(Some(pipe.prog));
+    gl.active_texture(glow::TEXTURE0);
+    gl.bind_texture(glow::TEXTURE_2D, Some(pipe.tex));
+    if let Some(loc) = gl.get_uniform_location(pipe.prog, "u_tex") {
+        gl.uniform_1_i32(Some(&loc), 0);
+    }
+    gl.bind_vertex_array(Some(pipe.vao));
+    gl.draw_arrays(glow::TRIANGLES, 0, 6);
+}
+
+unsafe fn draw_washi_rounded_card(
+    gl: &glow::Context,
+    batcher: &mut ZeroAllocUiBatcher,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    vp_w: f32,
+    vp_h: f32,
+    radius: f32,
+) {
+    let pipe = ensure_washi_pipe(gl);
+    gl.use_program(Some(pipe.card_prog));
+    if let Some(loc) = gl.get_uniform_location(pipe.card_prog, "u_card_px") {
+        gl.uniform_2_f32(Some(&loc), w, h);
+    }
+    if let Some(loc) = gl.get_uniform_location(pipe.card_prog, "u_radius") {
+        gl.uniform_1_f32(Some(&loc), radius);
+    }
+    batcher.begin();
+    batcher.push_px_quad(x, y, w, h, vp_w, vp_h, [1.0; 4]);
+    batcher.flush_with_current_program(gl);
+}
+
+unsafe fn draw_washi_weather_icon(
+    gl: &glow::Context,
+    batcher: &mut ZeroAllocUiBatcher,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    vp_w: f32,
+    vp_h: f32,
+    wmo: u16,
+) {
+    let pipe = ensure_washi_pipe(gl);
+    let kind = if wmo <= 1 {
+        0.0
+    } else if wmo >= 71 {
+        2.0
+    } else {
+        1.0
+    };
+    gl.use_program(Some(pipe.icon_prog));
+    if let Some(loc) = gl.get_uniform_location(pipe.icon_prog, "u_card_px") {
+        gl.uniform_2_f32(Some(&loc), w, h);
+    }
+    if let Some(loc) = gl.get_uniform_location(pipe.icon_prog, "u_radius") {
+        gl.uniform_1_f32(Some(&loc), kind);
+    }
+    batcher.begin();
+    batcher.push_px_quad(x, y, w, h, vp_w, vp_h, [1.0; 4]);
+    batcher.flush_with_current_program(gl);
 }
 
 /// Écran de veille alternatif « Washi & Sumi-e Editorial » (Papier japonais sombre, encre, horloge éditoriale & cartouches or).
@@ -4494,75 +4625,72 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
     gl.enable(glow::BLEND);
     gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
 
-    // 2. Deux cartouches translucides encadrés d'or/ambre fin à droite (Météo 3 jours + Agenda)
-    let card_x = vp_w - 575.0;
-    let card_w = 485.0;
-    let wx_y = 105.0;
-    let wx_h = 415.0;
-    let ag_y = 548.0;
-    let ag_h = 420.0;
-    let gold = [0.82, 0.65, 0.34, 0.88];
-    let card_bg = [0.055, 0.050, 0.042, 0.80];
+    // 2. Deux cartouches translucides arrondis (16px) encadrés d'or champagne à droite
+    let card_x = vp_w - 595.0;
+    let card_w = 490.0;
+    let wx_y = 95.0;
+    let wx_h = 425.0;
+    let ag_y = 552.0;
+    let ag_h = 410.0;
 
-    batcher.begin();
-    for &(cy, ch) in &[(wx_y, wx_h), (ag_y, ag_h)] {
-        batcher.push_px_quad(card_x, cy, card_w, ch, vp_w, vp_h, card_bg);
-        batcher.push_px_quad(card_x, cy, card_w, 2.0, vp_w, vp_h, gold);
-        batcher.push_px_quad(card_x, cy + ch - 2.0, card_w, 2.0, vp_w, vp_h, gold);
-        batcher.push_px_quad(card_x, cy, 2.0, ch, vp_w, vp_h, gold);
-        batcher.push_px_quad(card_x + card_w - 2.0, cy, 2.0, ch, vp_w, vp_h, gold);
-    }
+    draw_washi_rounded_card(gl, batcher, card_x, wx_y, card_w, wx_h, vp_w, vp_h, 16.0);
+    draw_washi_rounded_card(gl, batcher, card_x, ag_y, card_w, ag_h, vp_w, vp_h, 16.0);
+
     // Séparateur fin dans la carte météo
-    batcher.push_px_quad(card_x + 28.0, wx_y + 245.0, card_w - 56.0, 1.2, vp_w, vp_h, [0.82, 0.65, 0.34, 0.35]);
+    batcher.begin();
+    batcher.push_px_quad(card_x + 32.0, wx_y + 252.0, card_w - 64.0, 1.0, vp_w, vp_h, [0.77, 0.65, 0.43, 0.30]);
     batcher.flush(gl);
 
-    // 3. Typographie éditoriale : Grande horloge & date directement sur le papier Washi
-    let ivory = [0.97, 0.94, 0.87, 1.0];
-    let ivory_soft = [0.92, 0.88, 0.80, 0.96];
-    let gold_txt = [0.82, 0.65, 0.34, 0.96];
+    let wx = crate::live_weather::read_live_weather_snapshot();
+    // Icône météo line-art à droite de la température + mini-icônes 3 jours
+    draw_washi_weather_icon(gl, batcher, card_x + card_w - 138.0, wx_y + 72.0, 96.0, 86.0, vp_w, vp_h, wx.current_wmo);
+    for (d, day) in wx.days.iter().enumerate() {
+        let dx = card_x + 32.0 + (d as f32) * 148.0;
+        draw_washi_weather_icon(gl, batcher, dx + 62.0, wx_y + 278.0, 28.0, 24.0, vp_w, vp_h, day.wmo_code);
+    }
 
-    draw_text_fn(header.clock.as_str(), 110.0, 118.0, 7.2, ivory);
-    draw_text_fn(header.date.as_str(), 116.0, 392.0, 2.05, ivory_soft);
-    draw_text_fn("Québec · Ambiant", 118.0, 468.0, 1.05, gold_txt);
-    draw_text_fn("[V] Style Ardoise / Washi   [B / Échap] Accueil", 110.0, vp_h - 46.0, 0.72, [0.72, 0.68, 0.60, 0.65]);
+    // 3. Typographie éditoriale : Grande horloge & date directement sur le papier Washi
+    let ivory = [0.93, 0.90, 0.84, 1.0];
+    let ivory_soft = [0.89, 0.86, 0.80, 0.96];
+    let gold_txt = [0.72, 0.62, 0.45, 0.96];
+
+    draw_text_fn(header.clock.as_str(), 140.0, 130.0, 11.2, ivory);
+    draw_text_fn(header.date.as_str(), 140.0, 405.0, 3.0, ivory_soft);
+    draw_text_fn("Québec · Ambiant", 140.0, 488.0, 1.18, gold_txt);
 
     // 4. Cartouche Supérieur : MÉTÉO · QUÉBEC (3 jours)
-    let wx = crate::live_weather::read_live_weather_snapshot();
-    draw_text_fn("MÉTÉO · QUÉBEC", card_x + 28.0, wx_y + 28.0, 0.85, gold_txt);
+    draw_text_fn("MÉTÉO · QUÉBEC", card_x + 32.0, wx_y + 28.0, 0.88, gold_txt);
     let temp_str = if wx.ready { wx.current_temp_text.as_str() } else { "--°C" };
-    let cond_str = if wx.ready { wx.current_condition } else { "Synchro Open-Meteo..." };
-    draw_text_fn(temp_str, card_x + 28.0, wx_y + 82.0, 3.05, ivory);
-    draw_text_fn(cond_str, card_x + 28.0, wx_y + 196.0, 1.02, ivory_soft);
+    let cond_str = if wx.ready { wx.current_condition } else { "Synchro Open-Meteo" };
+    draw_text_fn(temp_str, card_x + 32.0, wx_y + 82.0, 4.1, ivory);
+    let felt = wx.current_temp_c - 4.0;
+    let cond_line = format!("{} · Ressenti {:.0}°", cond_str, felt);
+    draw_text_fn(&cond_line, card_x + 32.0, wx_y + 200.0, 1.05, [0.81, 0.78, 0.73, 0.95]);
 
     for (d, day) in wx.days.iter().enumerate() {
-        let dx = card_x + 28.0 + (d as f32) * 150.0;
+        let dx = card_x + 32.0 + (d as f32) * 148.0;
         let lbl = match d {
             0 => "AUJ.",
             1 => "DEM.",
             _ => "J+2",
         };
-        draw_text_fn(lbl, dx, wx_y + 270.0, 0.82, gold_txt);
-        draw_text_fn(day.temp_text.as_str(), dx, wx_y + 308.0, 1.02, ivory);
-        draw_text_fn(day.condition, dx, wx_y + 350.0, 0.74, [0.78, 0.74, 0.66, 0.85]);
+        draw_text_fn(lbl, dx, wx_y + 282.0, 0.84, gold_txt);
+        draw_text_fn(day.temp_text.as_str(), dx, wx_y + 326.0, 1.05, ivory);
     }
 
-    // 5. Cartouche Inférieur : AGENDA DU JOUR
-    draw_text_fn("AGENDA DU JOUR", card_x + 28.0, ag_y + 28.0, 0.85, gold_txt);
+    // 5. Cartouche Inférieur : AGENDA DU JOUR (1 ligne par événement, espacement généreux)
+    draw_text_fn("AGENDA DU JOUR", card_x + 32.0, ag_y + 28.0, 0.88, gold_txt);
     let cal = crate::live_calendar::read_live_calendar();
     if cal.count == 0 {
-        draw_text_fn("Aucun événement imminent", card_x + 28.0, ag_y + 96.0, 0.98, ivory_soft);
-        draw_text_fn("Synchronisation Google Calendar active", card_x + 28.0, ag_y + 140.0, 0.78, [0.74, 0.70, 0.62, 0.82]);
+        draw_text_fn("Aucun événement imminent", card_x + 32.0, ag_y + 105.0, 1.05, ivory_soft);
     } else {
         let max_ev = cal.count.min(4);
         for i in 0..max_ev {
             let ev = &cal.events[i];
-            let ey = ag_y + 88.0 + (i as f32) * 80.0;
+            let ey = ag_y + 102.0 + (i as f32) * 72.0;
             let t_txt = if ev.time.as_str().is_empty() { ev.date.as_str() } else { ev.time.as_str() };
-            draw_text_fn(t_txt, card_x + 28.0, ey, 0.90, gold_txt);
-            draw_text_fn(ev.title.as_str(), card_x + 126.0, ey, 0.94, ivory);
-            if !ev.date.as_str().is_empty() && !ev.time.as_str().is_empty() {
-                draw_text_fn(ev.date.as_str(), card_x + 126.0, ey + 30.0, 0.70, [0.72, 0.68, 0.60, 0.78]);
-            }
+            draw_text_fn(t_txt, card_x + 32.0, ey, 1.05, gold_txt);
+            draw_text_fn(ev.title.as_str(), card_x + 122.0, ey, 1.05, ivory);
         }
     }
 }
