@@ -269,10 +269,22 @@ impl AppDesktop {
                         let _ = sock.send_to(&wled, "192.168.2.16:21324");
                     }
                     println!("💡 [PC AMBILIGHT] Profil activé : {} (RGB {:?}) -> UDP 21324", name, rgb);
+                    self.state.future.notifications.push(
+                        "Ambilight (Phase 9)",
+                        name,
+                        [rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0],
+                        2.8,
+                    );
                 } else if act == "gaia_settings" {
                     let _ = std::process::Command::new("cmd")
                         .args(["/C", "start", "", "ms-settings:display"])
                         .spawn();
+                    self.state.future.notifications.push(
+                        "Paramètres (Phase 7)",
+                        "Affichage Windows ouvert",
+                        [0.38, 0.78, 0.98],
+                        2.8,
+                    );
                 } else {
                     println!("⚙️ [PC SYSTEM] Action : {}", act);
                 }

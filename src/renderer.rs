@@ -2677,7 +2677,8 @@ pub unsafe fn render_live_home_ui(
 
     pipe.poll_now_playing_if_needed();
 
-    let w_snap = crate::live_weather::read_live_weather_snapshot(); let (_, _, w_cloud_01) = if w_snap.ready { crate::renderer::wmo_to_weather_fx(w_snap.current_wmo) } else { (0.0, 0.0, 0.0) }; let atmo = crate::day_cycle::compute_real_day_atmosphere(-5, w_cloud_01);
+    let w_snap = crate::live_weather::read_live_weather_snapshot(); let (_, _, w_cloud_01) = if w_snap.ready { crate::renderer::wmo_to_weather_fx(w_snap.current_wmo) } else { (0.0, 0.0, 0.0) }; let mut atmo = crate::day_cycle::compute_real_day_atmosphere(-5, w_cloud_01);
+    atmo.exposure = (atmo.exposure * shell.future.settings.color_profile.exposure_bias()).clamp(0.45, 1.35);
     let weather = crate::live_weather::read_live_weather_snapshot();
     let (weather_rain, weather_snow, weather_cloud) = if weather.ready {
         crate::renderer::wmo_to_weather_fx(weather.current_wmo)
@@ -4010,7 +4011,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         country: "Japon",
 
-        map_rel: [0.86, 0.62],
+        map_rel: [0.888, 0.302],
 
         time_str: "23:54",
 
@@ -4030,7 +4031,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         country: "Canada",
 
-        map_rel: [0.24, 0.68],
+        map_rel: [0.302, 0.240],
 
         time_str: "09:54",
 
@@ -4050,7 +4051,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         country: "France",
 
-        map_rel: [0.49, 0.72],
+        map_rel: [0.507, 0.229],
 
         time_str: "15:54",
 
@@ -4070,7 +4071,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         country: "USA",
 
-        map_rel: [0.27, 0.64],
+        map_rel: [0.294, 0.274],
 
         time_str: "09:54",
 
@@ -4090,7 +4091,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         country: "Japon",
 
-        map_rel: [0.84, 0.60],
+        map_rel: [0.877, 0.306],
 
         time_str: "23:54",
 
@@ -4110,7 +4111,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         country: "Suisse",
 
-        map_rel: [0.51, 0.70],
+        map_rel: [0.517, 0.243],
 
         time_str: "15:54",
 

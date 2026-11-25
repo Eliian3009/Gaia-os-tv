@@ -478,4 +478,116 @@ mod tests {
         assert_eq!(s.routine, ActiveRoutine::AlerteGelQuebec);
         assert!(s.notifications.active_toast().is_some());
     }
+
+    #[test]
+    fn test_color_profile_next_and_exposure_bias() {
+        let p = ColorProfile::Standard;
+        assert!((p.exposure_bias() - 1.00).abs() < 1e-6);
+
+        let p = p.next();
+        assert_eq!(p, ColorProfile::CinemaNocturne);
+        assert!((p.exposure_bias() - 0.88).abs() < 1e-6);
+
+        let p = p.next();
+        assert_eq!(p, ColorProfile::JeuAllm);
+        assert!((p.exposure_bias() - 1.06).abs() < 1e-6);
+
+        let p = p.next();
+        assert_eq!(p, ColorProfile::JourLumineux);
+        assert!((p.exposure_bias() - 1.14).abs() < 1e-6);
+
+        let p = p.next();
+        assert_eq!(p, ColorProfile::Standard);
+    }
+
+    #[test]
+    fn test_notification_queue_fifo_and_ttl() {
+        let mut q = NotificationQueue::default();
+        assert!(q.active_toast().is_none());
+
+        q.push("T1", "B1", [1.0, 0.0, 0.0], 1.0);
+        q.push("T2", "B2", [0.0, 1.0, 0.0], 1.0);
+        q.push("T3", "B3", [0.0, 0.0, 1.0], 1.0);
+        q.push("T4", "B4", [1.0, 1.0, 0.0], 1.0);
+        q.push("T5", "B5", [0.0, 1.0, 1.0], 2.5);
+
+        // Décalage FIFO sur 4 slots : la plus récente à l'index 0, T1 évincée
+        assert_eq!(q.items[0].title.as_str(), "T5");
+        assert_eq!(q.items[1].title.as_str(), "T4");
+        assert_eq!(q.items[2].title.as_str(), "T3");
+        assert_eq!(q.items[3].title.as_str(), "T2");
+        assert_eq!(q.active_toast().unwrap().title.as_str(), "T5");
+
+        // Expiration TTL des anciennes notifications (1.0s), T5 (2.5s) reste active
+        q.tick(1.2);
+        assert!(q.items[0].active);
+        assert!(!q.items[1].active);
+        assert!(!q.items[2].active);
+        assert!(!q.items[3].active);
+        assert_eq!(q.active_toast().unwrap().title.as_str(), "T5");
+
+        // Expiration complète de T5
+        q.tick(1.5);
+        assert!(!q.items[0].active);
+        assert!(q.active_toast().is_none());
+    }
+
+    #[test]
+    fn test_cec_earc_clamp_and_toggle_mute() {
+        let mut cec = CecEarcState::default();
+        assert_eq!(cec.volume_pct, 42);
+        assert!(!cec.muted);
+
+        cec.adjust_volume(100);
+        assert_eq!(cec.volume_pct, 100);
+        assert!(!cec.muted);
+        assert!((cec.osd_timer_sec - 2.4).abs() < 1e-6);
+
+        cec.adjust_volume(-127);
+        assert_eq!(cec.volume_pct, 0);
+        assert!(cec.muted);
+
+        cec.adjust_volume(15);
+        assert_eq!(cec.volume_pct, 15);
+        assert!(!cec.muted);
+
+        cec.osd_timer_sec = 0.0;
+        cec.toggle_mute();
+        assert!(cec.muted);
+        assert!((cec.osd_timer_sec - 2.4).abs() < 1e-6);
+
+        cec.toggle_mute();
+        assert!(!cec.muted);
+    }
+
+    #[test]
+    fn test_tick_jeu_allm_and_fps_smoothing() {
+        let mut s = GaiaFutureState::default();
+
+        // Routine JeuAllm déclenchée par le dossier Jeux
+        s.tick(0.016, 20.0, true);
+        assert_eq!(s.routine, ActiveRoutine::JeuAllm);
+
+        // Routine JeuAllm déclenchée par le profil colorimétrique
+        s.settings.color_profile = ColorProfile::JeuAllm;
+        s.tick(0.016, 20.0, false);
+        assert_eq!(s.routine, ActiveRoutine::JeuAllm);
+
+        // Lissage FPS nominal (~50 FPS sur fenêtre >= 0.5 s)
+        let mut s_fps = GaiaFutureState::default();
+        for _ in 0..25 {
+            s_fps.tick(0.02, 20.0, false);
+        }
+        assert!((s_fps.diag.frametime_ms - 20.0).abs() < 0.1);
+        assert!((s_fps.diag.fps - 50.0).abs() < 0.2);
+        assert!(!s_fps.diag.degrad_active);
+
+        // Lissage FPS dégradé (< 48 FPS => degrad_active = true)
+        for _ in 0..20 {
+            s_fps.tick(0.03, 20.0, false);
+        }
+        assert!((s_fps.diag.frametime_ms - 30.0).abs() < 0.1);
+        assert!((s_fps.diag.fps - (1.0 / 0.03)).abs() < 0.2);
+        assert!(s_fps.diag.degrad_active);
+    }
 }
