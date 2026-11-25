@@ -372,12 +372,7 @@ void main() {
     bool used_real_photo = false;
     if (u_has_tex > 0.5) {
         vec2 uv_flipped = vec2(v_uv.x, 1.0 - v_uv.y);
-        // Ondes de Gerstner subtiles sur la surface du lac (tiers inférieur sous le Torii)
-        float lake_mask = smoothstep(0.42, 0.20, v_uv.y);
-        float gw1 = sin(v_uv.x * 42.0 + u_time * 1.15 + v_uv.y * 18.0) * 0.0012;
-        float gw2 = cos(v_uv.x * 78.0 - u_time * 1.65 + v_uv.y * 32.0) * 0.0007;
-        vec2 gerstner_off = vec2(gw1 + gw2, (gw1 - gw2) * 1.6) * lake_mask;
-        vec2 uv = clamp((uv_flipped - 0.5) * 0.96 + 0.5 + vec2(u_cam.x, -u_cam.y) * 0.025 + gerstner_off, 0.001, 0.999);
+        vec2 uv = clamp((uv_flipped - 0.5) * 0.96 + 0.5 + vec2(u_cam.x, -u_cam.y) * 0.025, 0.001, 0.999);
         vec3 a = texture(u_bg_a, uv).rgb;
         vec3 b = texture(u_bg_b, uv).rgb;
         col = mix(a, b, u_weight);
@@ -386,23 +381,10 @@ void main() {
         } else {
             used_real_photo = true;
             // Les 13 photos diurnes portent déjà l'éclairage horaire et le Torii réel :
-            // modulation atmosphérique douce sans double-assombrissement ni raccord diurne.
+            // modulation atmosphérique douce sans double-assombrissement ni artefacts sur le lac.
             vec3 sun_tint = mix(vec3(0.92, 0.94, 1.00), vec3(1.04, 1.01, 0.97), clamp(u_insolation, 0.0, 1.0));
             float photo_exp = mix(0.86, 1.06, clamp(u_exposure, 0.45, 1.25));
             col = col * sun_tint * photo_exp;
-            // Caustiques subtiles et reflets stellaires sur les rides de Gerstner du lac
-            float caust_wave = sin(v_uv.x * 54.0 + u_time * 1.4) * cos(v_uv.y * 42.0 - u_time * 1.1);
-            float caust = smoothstep(0.55, 0.98, caust_wave) * lake_mask * 0.045;
-            col += mix(vec3(0.45, 0.65, 0.95), vec3(1.0, 0.82, 0.55), u_insolation) * caust;
-            // Lucioles crépusculaires / nocturnes autour du lac & des pins
-            if (u_insolation < 0.25) {
-                float t_ff = mod(u_time, 120.0);
-                vec2 ff_grid = fract(v_uv * vec2(18.0, 10.0) + vec2(sin(t_ff * 0.4 + v_uv.y * 8.0) * 0.15, t_ff * 0.03));
-                float ff_d = length(ff_grid - 0.5);
-                float ff_glow = exp(-ff_d * ff_d * 90.0) * smoothstep(0.10, 0.50, v_uv.y) * smoothstep(0.70, 0.35, v_uv.y);
-                float ff_pulse = 0.5 + 0.5 * sin(t_ff * 2.5 + v_uv.x * 40.0);
-                col += vec3(1.0, 0.82, 0.35) * ff_glow * ff_pulse * (1.0 - u_insolation * 4.0) * 0.28;
-            }
         }
     } else {
         col = eval_procedural_landscape(v_uv);
