@@ -482,7 +482,7 @@ impl ApplicationHandler for AppDesktop {
                                         self.state.on_back();
                                     }
                                 }
-                            } else if lx >= 1580.0 && lx <= 1816.0 && ly >= 20.0 && ly <= 64.0 {
+                            } else if lx >= 1682.0 && lx <= 1820.0 && ly >= 24.0 && ly <= 58.0 {
                                 self.state.trigger_solar_tour();
                             } else {
                                 for (i, tile) in BENTO_TILES.iter().enumerate() {
