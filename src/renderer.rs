@@ -3383,9 +3383,14 @@ pub unsafe fn render_live_home_ui(
             let tx = tabs_x0 + (f as f32) * (tab_w + tab_gx);
             let f_acc = ModuleFamily::ALL[f].accent_rgb();
             let is_f = f == fam_idx;
-            pipe.glass_u.upload_sun(gl, if is_f { 0.85 } else { 0.15 }, f_acc, if is_f { 0.72 } else { 0.34 }, tab_w, tab_h, 12.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
+            pipe.glass_u.upload_sun(gl, if is_f { 0.85 } else { 0.15 }, f_acc, if is_f { 0.78 } else { 0.38 }, tab_w, tab_h, 12.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
             batcher.begin();
-            batcher.push_px_quad(tx, tabs_y, tab_w, tab_h, vp_w, vp_h, [f_acc[0], f_acc[1], f_acc[2], if is_f { 0.55 } else { 0.16 }]);
+            let tab_bg = if is_f {
+                [f_acc[0] * 0.85, f_acc[1] * 0.85, f_acc[2] * 0.85, 0.88]
+            } else {
+                [0.06, 0.08, 0.14, 0.86]
+            };
+            batcher.push_px_quad(tx, tabs_y, tab_w, tab_h, vp_w, vp_h, tab_bg);
             batcher.flush_with_current_program(gl);
         }
 
@@ -3408,12 +3413,17 @@ pub unsafe fn render_live_home_ui(
         }
 
         fonts.begin();
-        fonts.queue_text("GAIA-TV OS  ·  90 MODULES (6 FAMILLES × 15)", px0 + 36.0 * sx, py0 + 20.0 * sy, 22.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("GAIA-TV OS  ·  90 MODULES (6 FAMILLES x 15)", px0 + 36.0 * sx, py0 + 20.0 * sy, 22.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         fonts.queue_text("[PageUp/Down] Famille   [OK/Clic] Activer   [M/Éch] Fermer", px0 + pw - 520.0 * sx, py0 + 24.0 * sy, 14.5 * sy, vp_w, vp_h, [0.85, 0.92, 1.0, 0.90]);
         for f in 0..6 {
             let tx = tabs_x0 + (f as f32) * (tab_w + tab_gx);
             let lbl = ModuleFamily::ALL[f].label();
-            let col = if f == fam_idx { [1.0, 1.0, 1.0, 1.0] } else { [0.78, 0.85, 0.95, 0.85] };
+            let f_acc = ModuleFamily::ALL[f].accent_rgb();
+            let col = if f == fam_idx {
+                [0.04, 0.06, 0.10, 0.98]
+            } else {
+                [f_acc[0] * 0.45 + 0.55, f_acc[1] * 0.45 + 0.55, f_acc[2] * 0.45 + 0.55, 0.96]
+            };
             fonts.queue_text(lbl, tx + 14.0 * sx, tabs_y + 9.0 * sy, 13.5 * sy, vp_w, vp_h, col);
         }
         for (i, m) in mods.iter().enumerate() {
@@ -3750,17 +3760,17 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
                 fonts.queue_text(app.subtitle, x + 102.0 * sx, y + 74.0 * sy, 13.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.92, 0.85]);
 
                 if i == sel {
-                    fonts.queue_text(">> [OK] LANCER <<", x + 102.0 * sx, y + ch - 26.0 * sy, 13.5 * sy, vp_w, vp_h, [app.accent_rgb[0], app.accent_rgb[1], app.accent_rgb[2], 0.98]);
+                    fonts.queue_text(">> [OK] LANCER <<", x + 102.0 * sx, y + ch - 26.0 * sy, 13.5 * sy, vp_w, vp_h, [app.accent_rgb[0] * 0.45 + 0.55, app.accent_rgb[1] * 0.45 + 0.55, app.accent_rgb[2] * 0.45 + 0.55, 1.0]);
                 } else {
                     let status = match i {
                         0 => "4K Dolby Vision",
-                        1 => "Lecteur 4K 60 FPS",
-                        2 => "Client Média P2P",
-                        3 => "Serveur Local 10G",
+                        1 => "YouTube 4K 60 FPS",
+                        2 => "Cinéma & Addons 4K",
+                        3 => "Client Média P2P",
                         4 => "Audio Hi-Res Flac",
-                        _ => "Bibliothèque 4K",
+                        _ => "Serveur Local 10G",
                     };
-                    fonts.queue_text(status, x + 102.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.48, 0.58, 0.70, 0.82]);
+                    fonts.queue_text(status, x + 102.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.72, 0.80, 0.90, 0.92]);
                 }
             }
             fonts.flush(gl);
@@ -3867,18 +3877,21 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
                     "RPG"
                 } else if game.category.contains("COURSE") {
                     "CAR"
+                } else if game.category.contains("16B") {
+                    "16B"
                 } else {
                     "32B"
                 };
 
-                fonts.queue_text(tag, x + cw - 52.0 * sx, y + 19.0 * sy, 12.0 * sy, vp_w, vp_h, [accent[0], accent[1], accent[2], 0.98]);
+                let hi_acc = [accent[0] * 0.45 + 0.55, accent[1] * 0.45 + 0.55, accent[2] * 0.45 + 0.55, 1.0];
+                fonts.queue_text(tag, x + cw - 52.0 * sx, y + 19.0 * sy, 12.0 * sy, vp_w, vp_h, hi_acc);
                 fonts.queue_text(game.category, x + 70.0 * sx, y + 14.0 * sy, 11.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.76, 0.92]);
                 fonts.queue_text(game.title, x + 70.0 * sx, y + 36.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
                 let sys_label = if game.is_wad { "PrBoom+ · 60 FPS" } else { game.system };
-                fonts.queue_text(sys_label, x + 70.0 * sx, y + 60.0 * sy, 12.5 * sy, vp_w, vp_h, [0.75, 0.82, 0.92, 0.85]);
+                fonts.queue_text(sys_label, x + 70.0 * sx, y + 60.0 * sy, 12.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.94, 0.90]);
 
                 if idx == sel {
-                    fonts.queue_text(">> JOUER [OK] <<", x + 70.0 * sx, y + ch - 22.0 * sy, 11.5 * sy, vp_w, vp_h, [accent[0], accent[1], accent[2], 0.98]);
+                    fonts.queue_text(">> JOUER [OK] <<", x + 70.0 * sx, y + ch - 22.0 * sy, 11.5 * sy, vp_w, vp_h, hi_acc);
                 }
             }
             fonts.flush(gl);
@@ -3961,21 +3974,21 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
 
                 if i == sel {
                     let prompt = match i {
-                        4 => ">> [OK] EXPLORER LE GLOBE <<",
+                        3 => ">> [OK] EXPLORER LE GLOBE <<",
                         5 => ">> [OK] EXPLORATEUR <<",
                         _ => ">> [OK] CONFIGURER <<",
                     };
-                    fonts.queue_text(prompt, x + 98.0 * sx, y + ch - 26.0 * sy, 13.0 * sy, vp_w, vp_h, [m.accent_rgb[0], m.accent_rgb[1], m.accent_rgb[2], 0.98]);
+                    fonts.queue_text(prompt, x + 98.0 * sx, y + ch - 26.0 * sy, 13.0 * sy, vp_w, vp_h, [m.accent_rgb[0] * 0.45 + 0.55, m.accent_rgb[1] * 0.45 + 0.55, m.accent_rgb[2] * 0.45 + 0.55, 1.0]);
                 } else {
                     let status = match i {
-                        0 => "4K HDR DCI-P3",
-                        1 => "UDP 60 Hz · LED",
-                        2 => "CPU, RAM & PowerVR",
-                        3 => "HTTP Port 8080",
-                        4 => "24 Capitales · J2000",
+                        0 => "UDP 60 Hz · LED",
+                        1 => "Carte NASA 2K & Météo",
+                        2 => "HTTP Port 8080",
+                        3 => "24 Capitales · J2000",
+                        4 => "8 Phases Diurnes",
                         _ => "Quota 11 Go",
                     };
-                    fonts.queue_text(status, x + 98.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.48, 0.58, 0.70, 0.85]);
+                    fonts.queue_text(status, x + 98.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.72, 0.80, 0.90, 0.92]);
                 }
             }
             fonts.flush(gl);
@@ -4420,7 +4433,7 @@ struct WashiBgPipeline {
     icon_prog: glow::Program,
 }
 
-static mut WASHI_BG_PIPE: Option<WashiBgPipeline> = None;
+static WASHI_BG_PIPE: std::sync::OnceLock<WashiBgPipeline> = std::sync::OnceLock::new();
 
 unsafe fn compile_washi_prog(gl: &glow::Context, vs_src: &str, fs_src: &str) -> glow::Program {
     let prog = gl.create_program().unwrap();
@@ -4439,7 +4452,7 @@ unsafe fn compile_washi_prog(gl: &glow::Context, vs_src: &str, fs_src: &str) -> 
 }
 
 unsafe fn ensure_washi_pipe(gl: &glow::Context) -> &'static WashiBgPipeline {
-    if WASHI_BG_PIPE.is_none() {
+    WASHI_BG_PIPE.get_or_init(|| {
         let tex = gl.create_texture().unwrap();
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
@@ -4530,9 +4543,8 @@ void main() {
         let icon_prog = compile_washi_prog(gl, card_vs, icon_fs);
 
         let vao = gl.create_vertex_array().unwrap();
-        WASHI_BG_PIPE = Some(WashiBgPipeline { tex, prog, vao, card_prog, icon_prog });
-    }
-    WASHI_BG_PIPE.as_ref().unwrap()
+        WashiBgPipeline { tex, prog, vao, card_prog, icon_prog }
+    })
 }
 
 unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {

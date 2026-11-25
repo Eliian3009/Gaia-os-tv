@@ -1799,7 +1799,7 @@ pub unsafe fn render_solar_hud<FText>(
     if vis_cnt > 0 {
         batcher.begin();
         for city in &vis_cities[..vis_cnt] {
-            let alpha = ((city.facing.clamp(0.20, 0.70) - 0.20) / 0.50).clamp(0.0, 1.0);
+            let alpha = (((city.facing.clamp(0.20, 0.70) - 0.20) / 0.50).clamp(0.0, 1.0)).max(0.55);
             if city.is_sel {
                 let s = 16.0 * sy;
                 let th = 1.6 * sy;
@@ -1825,7 +1825,7 @@ pub unsafe fn render_solar_hud<FText>(
         let mut placed_cnt = 0usize;
         for idx in 0..vis_cnt {
             let city = &vis_cities[idx];
-            let alpha = ((city.facing.clamp(0.20, 0.70) - 0.20) / 0.50).clamp(0.0, 1.0);
+            let alpha = (((city.facing.clamp(0.20, 0.70) - 0.20) / 0.50).clamp(0.0, 1.0)).max(0.55);
             let mut tx = city.sx + 8.0 * sx;
             let mut ty = city.sy - 8.0 * sy;
             let candidates = [

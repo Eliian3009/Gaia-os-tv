@@ -128,7 +128,7 @@ pub const PRODUCTIVITY_15: [ModuleSpec; 15] = [
     ModuleSpec { id: 68, family: ModuleFamily::Productivity, name: "Liste de Courses :8080",   desc: "Cochable D-Pad & téléphone",       tag: "SHOP",   kind: ModuleKind::Action },
     ModuleSpec { id: 69, family: ModuleFamily::Productivity, name: "Trafic & Déneigement QC",  desc: "Axes routiers & alertes hiver",    tag: "TRAFIC", kind: ModuleKind::Toggle },
     ModuleSpec { id: 70, family: ModuleFamily::Productivity, name: "Qualité Air & Indice UV",  desc: "AQI, humidex & refroidissement",   tag: "AQI",    kind: ModuleKind::Toggle },
-    ModuleSpec { id: 71, family: ModuleFamily::Productivity, name: "Planning Corvées Famille", desc: "Tâches hebdo cochables au D-Pad",  tag: "TÂCHE",  kind: ModuleKind::Action },
+    ModuleSpec { id: 71, family: ModuleFamily::Productivity, name: "Planning Corvées Famille", desc: "Tâches hebdo cochables au D-Pad",  tag: "TACHE",  kind: ModuleKind::Action },
     ModuleSpec { id: 72, family: ModuleFamily::Productivity, name: "Comptes à Rebours",        desc: "Jours avant vacances & RDV clés",  tag: "J-XX",   kind: ModuleKind::Toggle },
     ModuleSpec { id: 73, family: ModuleFamily::Productivity, name: "Convertisseur °C/CAD/po",  desc: "Calcul & unités rapides",          tag: "CALC",   kind: ModuleKind::Action },
     ModuleSpec { id: 74, family: ModuleFamily::Productivity, name: "Tableau Blanc Mobile",     desc: "Croquis reçu depuis téléphone",    tag: "DRAW",   kind: ModuleKind::Action },

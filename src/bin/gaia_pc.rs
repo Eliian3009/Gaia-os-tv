@@ -438,7 +438,19 @@ impl ApplicationHandler for AppDesktop {
                         let lx = (position.x as f32 / size.width as f32) * 1920.0;
                         let ly = (position.y as f32 / size.height as f32) * 1080.0;
                         self.cursor_px = [lx, ly];
-                        if self.state.view_mode == ViewMode::HomeGrid {
+                        if self.state.qr_modal_open {
+                            // Ne pas modifier l'arrière-plan quand la modale QR est ouverte
+                        } else if self.state.modules90.open {
+                            let (gx0, gy0, cw, ch, gx, gy) = (336.0, 320.0, 404.0, 98.0, 18.0, 14.0);
+                            for i in 0..15usize {
+                                let x = gx0 + ((i % 3) as f32) * (cw + gx);
+                                let y = gy0 + ((i / 3) as f32) * (ch + gy);
+                                if lx >= x && lx <= x + cw && ly >= y && ly <= y + ch {
+                                    self.state.modules90.selected_idx = i;
+                                    break;
+                                }
+                            }
+                        } else if self.state.view_mode == ViewMode::HomeGrid {
                             if self.state.folders.is_open() {
                                 if let Some(idx) = hit_test_modal_card(self.state.folders.active_folder, self.state.folders.selected_idx, lx, ly) {
                                     self.state.folders.selected_idx = idx;
@@ -452,7 +464,7 @@ impl ApplicationHandler for AppDesktop {
                                     }
                                 }
                             }
-                        } else if !self.state.detail_view.open {
+                        } else if !self.state.detail_view.open && !self.state.washi_screensaver {
                             for idx in 0..4usize {
                                 let cy = 110.0 + (idx as f32) * 214.0;
                                 if lx >= 1340.0 && lx <= 1856.0 && ly >= cy && ly <= cy + 192.0 {
@@ -488,7 +500,9 @@ impl ApplicationHandler for AppDesktop {
                     MouseButton::Left => {
                         let [lx, ly] = self.cursor_px;
                         if self.state.view_mode == ViewMode::HomeGrid {
-                            if self.state.modules90.open {
+                            if self.state.qr_modal_open {
+                                self.state.qr_modal_open = false;
+                            } else if self.state.modules90.open {
                                 let pw = 1320.0;
                                 let ph = 700.0;
                                 let px0 = (1920.0 - pw) * 0.5;
@@ -563,6 +577,8 @@ impl ApplicationHandler for AppDesktop {
                             }
                         } else if self.state.solar.active || (self.state.selected_note == 6 && self.state.detail_view.open) {
                             self.state.solar.step_country(1);
+                        } else if self.state.washi_screensaver {
+                            self.state.view_mode = ViewMode::HomeGrid;
                         } else {
                             self.handle_confirm();
                         }
@@ -582,6 +598,15 @@ impl ApplicationHandler for AppDesktop {
                     },
                 ..
             } => {
+                if self.state.qr_modal_open {
+                    match key_code {
+                        KeyCode::Escape | KeyCode::Backspace | KeyCode::KeyQ | KeyCode::Enter | KeyCode::Space => {
+                            self.state.qr_modal_open = false;
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
                 if self.state.modules90.open {
                     match key_code {
                         KeyCode::Escape | KeyCode::Backspace | KeyCode::KeyM => self.state.modules90.open = false,
@@ -677,6 +702,11 @@ impl ApplicationHandler for AppDesktop {
                         self.state.toggle_qr_modal();
                     }
                     KeyCode::KeyM => {
+                        if self.state.view_mode != ViewMode::HomeGrid {
+                            self.state.view_mode = ViewMode::HomeGrid;
+                            self.state.detail_view.open = false;
+                            self.state.solar.active = false;
+                        }
                         self.state.modules90.toggle_open();
                     }
                     KeyCode::KeyV => {
@@ -695,14 +725,41 @@ impl ApplicationHandler for AppDesktop {
                 self.frame_counter += 1;
 
                 match self.web_remote.take_command() {
-                    RemoteCommand::NavUp => self.state.nav_up(),
-                    RemoteCommand::NavDown => self.state.nav_down(),
-                    RemoteCommand::NavLeft | RemoteCommand::NavPrev => self.state.nav_left(),
-                    RemoteCommand::NavRight | RemoteCommand::NavNext => self.state.nav_right(),
-                    RemoteCommand::NavSelect => self.handle_confirm(),
+                    RemoteCommand::NavUp => {
+                        if self.state.modules90.open { self.state.modules90.move_grid(0, -1); }
+                        else if !self.state.qr_modal_open { self.state.nav_up(); }
+                    }
+                    RemoteCommand::NavDown => {
+                        if self.state.modules90.open { self.state.modules90.move_grid(0, 1); }
+                        else if !self.state.qr_modal_open { self.state.nav_down(); }
+                    }
+                    RemoteCommand::NavLeft | RemoteCommand::NavPrev => {
+                        if self.state.modules90.open { self.state.modules90.move_grid(-1, 0); }
+                        else if !self.state.qr_modal_open { self.state.nav_left(); }
+                    }
+                    RemoteCommand::NavRight | RemoteCommand::NavNext => {
+                        if self.state.modules90.open { self.state.modules90.move_grid(1, 0); }
+                        else if !self.state.qr_modal_open { self.state.nav_right(); }
+                    }
+                    RemoteCommand::NavSelect => {
+                        if self.state.qr_modal_open {
+                            self.state.qr_modal_open = false;
+                        } else if self.state.modules90.open {
+                            let fam = self.state.modules90.selected_family;
+                            let idx = self.state.modules90.selected_idx.min(14);
+                            let spec = gaia::modules_90::family_modules(fam)[idx];
+                            let (title, msg) = self.state.modules90.execute_module(spec.id);
+                            let col = gaia::modules_90::ModuleFamily::ALL[fam % 6].accent_rgb();
+                            self.state.future.notifications.push(title, msg, col, 3.0);
+                        } else {
+                            self.handle_confirm();
+                        }
+                    }
                     RemoteCommand::NavBack => {
                         if self.state.qr_modal_open {
                             self.state.qr_modal_open = false;
+                        } else if self.state.modules90.open {
+                            self.state.modules90.open = false;
                         } else {
                             self.state.on_back();
                         }
@@ -719,8 +776,11 @@ impl ApplicationHandler for AppDesktop {
                         self.state.modules90.open = true;
                     }
                     RemoteCommand::OpenSolarGlobe => {
+                        self.state.folders.close();
                         self.state.view_mode = ViewMode::ChalkboardScreensaver;
                         self.state.selected_note = 6;
+                        self.state.detail_view.open = true;
+                        self.state.solar.active = true;
                     }
                     RemoteCommand::OpenGameHub => {
                         self.state.view_mode = ViewMode::HomeGrid;
