@@ -1,0 +1,655 @@
+//! GAIA-TV OS — Architecture Unifiée Salon Sumi-e & Ardoise Zen (8 Tuiles Objectif)
+//! - Colonne Gauche (3 tuiles) : Vidéos, Jeux, TV Inputs
+//! - Colonne Centre (2 tuiles) : Google Calendar (julien.dlh@gmail.com), Météo Québec (3-day)
+//! - Colonne Droite (3 tuiles) : GAIA OS, Settings, Photos / Veille Zen
+//! 0 allocation dynamique dans la boucle de rendu, 0 discard dans les shaders.
+
+use std::time::Instant;
+pub use crate::hud_data::read_local_time;
+use crate::spatial_os::LaunchTarget;
+use crate::folders::{ActiveFolderKind, FolderNavigationState};
+use crate::calendar_weather::CalendarWeatherState;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMode {
+    HomeGrid,
+    ChalkboardScreensaver,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileKind {
+    Calendar = 0,
+    Weather = 1,
+    Videos = 2,
+    Games = 3,
+    TvInputs = 4,
+    Gaia = 5,
+    Settings = 6,
+    Photos = 7,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TileDef {
+    pub kind: TileKind,
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub uv_center: [f32; 2],
+    pub uv_size: [f32; 2],
+    pub launch: LaunchTarget,
+}
+
+pub const HOME_TILES: [TileDef; 8] = [
+    TileDef {
+        kind: TileKind::Calendar,
+        title: "AGENDA",
+        subtitle: "julien.dlh@gmail.com",
+        uv_center: [0.5000, 0.6750],
+        uv_size: [0.4875, 0.4315],
+        launch: LaunchTarget::SystemAction("toggle_calendar_detail"),
+    },
+    TileDef {
+        kind: TileKind::Weather,
+        title: "METEO",
+        subtitle: "Québec · 3-day",
+        uv_center: [0.5000, 0.2500],
+        uv_size: [0.4875, 0.3481],
+        launch: LaunchTarget::SystemAction("toggle_weather_detail"),
+    },
+    TileDef {
+        kind: TileKind::Videos,
+        title: "VIDEOS",
+        subtitle: "Netflix · Prime · Disney+",
+        uv_center: [0.1349, 0.7667],
+        uv_size: [0.2031, 0.2481],
+        launch: LaunchTarget::SystemAction("open_folder_video"),
+    },
+    TileDef {
+        kind: TileKind::Games,
+        title: "JEUX",
+        subtitle: "36 Titres · DOOM · Rétro",
+        uv_center: [0.1349, 0.4833],
+        uv_size: [0.2031, 0.2481],
+        launch: LaunchTarget::SystemAction("open_folder_games"),
+    },
+    TileDef {
+        kind: TileKind::TvInputs,
+        title: "TV INPUTS",
+        subtitle: "HDMI 1   ·   HDMI 2",
+        uv_center: [0.1349, 0.2000],
+        uv_size: [0.2031, 0.2481],
+        launch: LaunchTarget::TvSource("HDMI1"),
+    },
+    TileDef {
+        kind: TileKind::Gaia,
+        title: "GAIA",
+        subtitle: "OS modules",
+        uv_center: [0.8651, 0.7667],
+        uv_size: [0.2031, 0.2481],
+        launch: LaunchTarget::SystemAction("open_folder_gaia"),
+    },
+    TileDef {
+        kind: TileKind::Settings,
+        title: "SETTINGS",
+        subtitle: "Paramètres TV",
+        uv_center: [0.8651, 0.4833],
+        uv_size: [0.2031, 0.2481],
+        launch: LaunchTarget::AndroidApp("com.android.tv.settings"),
+    },
+    TileDef {
+        kind: TileKind::Photos,
+        title: "PHOTOS / VEILLE",
+        subtitle: "Tableau Zen",
+        uv_center: [0.8651, 0.2000],
+        uv_size: [0.2031, 0.2481],
+        launch: LaunchTarget::SystemAction("enter_screensaver"),
+    },
+];
+
+pub const SCREENSAVER_NOTES: [&str; 7] = [
+    "• Evening Mindfulness — Détente du soir & recentrage",
+    "• Mindful Breathing 18:30 — Respiration rythmée & cohérence cardiaque",
+    "• Kyoto Temples 20:00 — Visite sonore méditative des sanctuaires",
+    "• Zen Garden Walk 21:00 — Balade crépusculaire & poésie japonaise",
+    "• Horloge Craie — 20:47 Québec · Cycle astronomique",
+    "• Météo Craie — 18°C · Ciel Boréal Dégagé",
+    "• Carte du Monde Craie — Fuseaux horaires & méridiens",
+];
+
+pub const SCREENSAVER_DETAILS: [&str; 7] = [
+    "DETAILS : Respiration lente 4s-6s, éclairage chaud et réduction de luminance pour préparer le repos.",
+    "DETAILS : Exercice de cohérence cardiaque 5 minutes. Inspirez par le nez, expirez lentement par la bouche.",
+    "DETAILS : Immersion sonore au son des cloches de temple et du vent dans les bambous de Sagano.",
+    "DETAILS : Méditation visuelle guidée à travers les érables rouges du jardin sec Ryoan-ji.",
+    "DETAILS : Heure locale Québec UTC-5. Déclinaison solaire calculée en temps réel selon les éphémérides.",
+    "DETAILS : Prévisions Québec 3 jours : Aujourd'hui 18°C éclaircies, Demain 16°C pluie, Après-demain 15°C.",
+    "DETAILS : Carte du monde craie : Québec (UTC-5), Londres (UTC+0), Paris (UTC+1), Tokyo (UTC+9).",
+];
+
+#[derive(Clone, Copy, Debug)]
+pub struct ChalkboardDetailView {
+    pub open: bool,
+    pub selected_note: usize,
+}
+
+impl Default for ChalkboardDetailView {
+    fn default() -> Self {
+        Self {
+            open: false,
+            selected_note: 0,
+        }
+    }
+}
+
+impl ChalkboardDetailView {
+    pub fn on_key(&mut self, key_code: i32, state: &mut AppShellState) -> bool {
+        if state.view_mode != ViewMode::ChalkboardScreensaver {
+            self.open = false;
+            return false;
+        }
+
+        self.selected_note = state.selected_note % SCREENSAVER_NOTES.len();
+
+        match key_code {
+            23 | 66 | 96 => {
+                self.open = !self.open;
+                true
+            }
+            4 | 97 | 111 => {
+                if self.open {
+                    self.open = false;
+                } else {
+                    state.view_mode = ViewMode::HomeGrid;
+                }
+                true
+            }
+            19 => {
+                state.nav_up();
+                self.selected_note = state.selected_note % SCREENSAVER_NOTES.len();
+                true
+            }
+            20 => {
+                state.nav_down();
+                self.selected_note = state.selected_note % SCREENSAVER_NOTES.len();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn lines(&self) -> [&'static str; 3] {
+        let items = &crate::renderer::WORLD_TELEMETRY_ITEMS;
+        let idx = self.selected_note % items.len();
+        let item = &items[idx];
+        [
+            "FICHE DETAILLEE · TELEMETRIE MONDIALE",
+            item.headline,
+            item.detail,
+        ]
+    }
+}
+
+pub const LEFT_BUF_CAP: usize = 48;
+
+#[derive(Clone, Copy)]
+pub struct FixedText48 {
+    pub buf: [u8; LEFT_BUF_CAP],
+    pub len: usize,
+}
+
+impl Default for FixedText48 {
+    fn default() -> Self {
+        Self::from_str("")
+    }
+}
+
+impl FixedText48 {
+    pub const fn from_str(s: &str) -> Self {
+        let mut buf = [0u8; LEFT_BUF_CAP];
+        let bytes = s.as_bytes();
+        let n = if bytes.len() < LEFT_BUF_CAP {
+            bytes.len()
+        } else {
+            LEFT_BUF_CAP
+        };
+        let mut i = 0;
+        while i < n {
+            buf[i] = bytes[i];
+            i += 1;
+        }
+        Self { buf, len: n }
+    }
+
+    pub fn set_str(&mut self, s: &str) {
+        self.buf.fill(0);
+        let bytes = s.as_bytes();
+        let n = bytes.len().min(LEFT_BUF_CAP);
+        self.buf[..n].copy_from_slice(&bytes[..n]);
+        self.len = n;
+    }
+
+    #[inline]
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct ChalkLeftHeaderBuf {
+    pub clock: FixedText48,
+    pub date: FixedText48,
+    pub weather: FixedText48,
+}
+
+impl Default for ChalkLeftHeaderBuf {
+    fn default() -> Self {
+        Self {
+            clock: FixedText48::from_str("20:00"),
+            date: FixedText48::from_str("Dimanche 22 Novembre"),
+            weather: FixedText48::from_str("QUÉBEC · 4°C · NUAGEUX"),
+        }
+    }
+}
+
+impl ChalkLeftHeaderBuf {
+    pub fn update_from_epoch_seconds(&mut self, epoch_sec: i64) {
+        const SECS_PER_MIN: i64 = 60;
+        const SECS_PER_HOUR: i64 = 3600;
+        const SECS_PER_DAY: i64 = 86400;
+
+        let local_sec = epoch_sec - (5 * SECS_PER_HOUR);
+        let days = local_sec.div_euclid(SECS_PER_DAY);
+        let mut day_sec = local_sec % SECS_PER_DAY;
+        if day_sec < 0 {
+            day_sec += SECS_PER_DAY;
+        }
+        let h = (day_sec / SECS_PER_HOUR) as u8;
+        let m = ((day_sec % SECS_PER_HOUR) / SECS_PER_MIN) as u8;
+
+        let mut h_buf = [0u8; 5];
+        h_buf[0] = b'0' + (h / 10);
+        h_buf[1] = b'0' + (h % 10);
+        h_buf[2] = b':';
+        h_buf[3] = b'0' + (m / 10);
+        h_buf[4] = b'0' + (m % 10);
+        if let Ok(s) = core::str::from_utf8(&h_buf[..5]) {
+            self.clock.set_str(s);
+        }
+
+        // Calcul civil Hinnant pour le calendrier grégorien (0 allocation sur la pile)
+        let z = days + 719468;
+        let era = (if z >= 0 { z } else { z - 146096 }) / 146097;
+        let doe = (z - era * 146097) as u32;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let mut _y = (yoe as i64) + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = (doy - (153 * mp + 2) / 5 + 1) as u8;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
+        if m <= 2 { _y += 1; }
+        let w = ((days + 3) % 7).rem_euclid(7) as usize; // 0=Lundi .. 6=Dimanche
+
+        const DAYS_FR: [&str; 7] = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+        const MONTHS_FR: [&str; 12] = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+
+        let d_name = DAYS_FR[w];
+        let m_name = MONTHS_FR[((m - 1) as usize).min(11)];
+
+        let mut d_buf = [0u8; 48];
+        let mut pos = 0usize;
+        let copy_slice = |buf: &mut [u8; 48], pos: &mut usize, src: &[u8]| {
+            let rem = 48 - *pos;
+            let n = src.len().min(rem);
+            buf[*pos..*pos + n].copy_from_slice(&src[..n]);
+            *pos += n;
+        };
+        copy_slice(&mut d_buf, &mut pos, d_name.as_bytes());
+        copy_slice(&mut d_buf, &mut pos, b" ");
+        if d >= 10 {
+            copy_slice(&mut d_buf, &mut pos, &[b'0' + (d / 10), b'0' + (d % 10)]);
+        } else {
+            copy_slice(&mut d_buf, &mut pos, &[b'0' + d]);
+        }
+        copy_slice(&mut d_buf, &mut pos, b" ");
+        copy_slice(&mut d_buf, &mut pos, m_name.as_bytes());
+
+        if let Ok(s) = core::str::from_utf8(&d_buf[..pos]) {
+            self.date.set_str(s);
+        }
+    }
+
+    pub fn sync_datetime_if_changed(&mut self) {
+        if let Ok(duration) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            self.update_from_epoch_seconds(duration.as_secs() as i64);
+        }
+    }
+}
+
+pub struct AppShellState {
+    pub view_mode: ViewMode,
+    pub selected_tile: usize,
+    pub selected_note: usize,
+    pub focus_energy: f32,
+    pub last_activity: Instant,
+    pub last_back_press: Instant,
+    pub last_confirm_press: Instant,
+    pub idle_timeout_secs: f32,
+    pub pending_launch: LaunchTarget,
+    pub detail_view: ChalkboardDetailView,
+    pub left_header: ChalkLeftHeaderBuf,
+    pub folders: FolderNavigationState,
+    pub calendar_weather: CalendarWeatherState,
+    pub card_anim: [f32; 7],
+    pub parallax: [f32; 2],
+    pub parallax_spring: crate::spring2d::Spring2D,
+    pub hdmi_focus_secs: f32,
+    pub safe_inset: f32,
+    pub child_mode: bool,
+    pub dpad_history: [u8; 4],
+    pub solar: crate::solar_globe::SolarGlobeState,
+    pub solar_hud: crate::solar_globe::SolarHudBannerBuf,
+}
+
+impl Default for AppShellState {
+    fn default() -> Self {
+        Self {
+            view_mode: ViewMode::HomeGrid,
+            selected_tile: 0, // Vidéos (Bento 0) sélectionné par défaut pour un accès média direct immédiat
+            selected_note: 0,
+            focus_energy: 1.0,
+            last_activity: Instant::now(),
+            last_back_press: Instant::now(),
+            last_confirm_press: Instant::now(),
+            idle_timeout_secs: 120.0,
+            pending_launch: LaunchTarget::None,
+            detail_view: ChalkboardDetailView::default(),
+            left_header: ChalkLeftHeaderBuf::default(),
+            folders: FolderNavigationState::default(),
+            calendar_weather: CalendarWeatherState::default(),
+            card_anim: [0.0; 7],
+            parallax: [0.0, 0.0],
+            parallax_spring: crate::spring2d::Spring2D::new(0.0, 0.0),
+            hdmi_focus_secs: 0.0,
+            safe_inset: 0.04, // Marge de sécurité 4% anti-overscan TV
+            child_mode: false,
+            dpad_history: [0; 4],
+            solar: crate::solar_globe::SolarGlobeState::default(),
+            solar_hud: crate::solar_globe::SolarHudBannerBuf::new(),
+        }
+    }
+}
+
+impl AppShellState {
+    pub fn tick(&mut self, dt: f32) {
+        self.solar.tick(dt);
+        let dt_c = dt.clamp(0.001, 0.05);
+        self.folders.tick(dt_c);
+        self.focus_energy = (self.focus_energy + (1.0 - self.focus_energy) * 8.0 * dt).clamp(0.0, 1.0);
+        for i in 0..7 {
+            let target = if self.view_mode == ViewMode::HomeGrid && self.selected_tile == i { 1.0 } else { 0.0 };
+            self.card_anim[i] += (target - self.card_anim[i]) * (12.0 * dt_c).min(1.0);
+        }
+
+        let cur_rect = crate::bento_layout::BENTO_TILES[self.selected_tile.min(6)].rect;
+        let target_uv = [cur_rect.cx() / 1920.0, cur_rect.cy() / 1080.0];
+        let target_p = [target_uv[0] - 0.5, target_uv[1] - 0.5];
+        self.parallax_spring.step(target_p, 12.0, dt_c);
+        self.parallax = self.parallax_spring.pos;
+
+        let on_hdmi_tile = self.view_mode == ViewMode::HomeGrid
+            && !self.folders.is_open()
+            && self.selected_tile == 2;
+        if on_hdmi_tile {
+            let prev = self.hdmi_focus_secs;
+            self.hdmi_focus_secs += dt_c;
+            if prev < 1.2 && self.hdmi_focus_secs >= 1.2 {
+                crate::ipc_ram::send_abstract_ipc("PIP:ON");
+            }
+        } else if self.hdmi_focus_secs > 0.0 {
+            if self.hdmi_focus_secs >= 1.2 {
+                crate::ipc_ram::send_abstract_ipc("PIP:OFF");
+            }
+            self.hdmi_focus_secs = 0.0;
+        }
+
+        if self.view_mode == ViewMode::HomeGrid && !self.folders.is_open() {
+            if self.last_activity.elapsed().as_secs_f32() >= self.idle_timeout_secs {
+                self.view_mode = ViewMode::ChalkboardScreensaver;
+                self.detail_view.open = false;
+                self.focus_energy = 1.0;
+            }
+        }
+    }
+
+    pub fn notify_activity(&mut self) {
+        self.last_activity = Instant::now();
+    }
+
+    /// 6. Mode Enfant / Verrouillage Rapide : Séquence D-Pad secrète (Haut, Haut, Bas, Droite)
+    pub fn record_dpad(&mut self, code: u8) -> bool {
+        self.dpad_history[0] = self.dpad_history[1];
+        self.dpad_history[1] = self.dpad_history[2];
+        self.dpad_history[2] = self.dpad_history[3];
+        self.dpad_history[3] = code;
+
+        // Détection de la combinaison secrète : [Haut=19, Haut=19, Bas=20, Droite=22]
+        if self.dpad_history == [19, 19, 20, 22] {
+            self.child_mode = !self.child_mode;
+            self.dpad_history = [0; 4];
+            log::info!("GAIA-CHILD-MODE-TOGGLE : Mode Enfant = {}", self.child_mode);
+            return true;
+        }
+        false
+    }
+
+    pub fn nav_left(&mut self) {
+        self.notify_activity();
+        self.record_dpad(21);
+        if self.folders.is_open() {
+            self.folders.move_grid(-1, 0);
+            return;
+        }
+
+        if self.view_mode == ViewMode::HomeGrid {
+            self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Left);
+            self.focus_energy = 0.4;
+        } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
+            self.solar.apply_stick_or_dpad(-1.0, 0.0, 0.0, 0.033);
+        } else {
+            if self.detail_view.open {
+                self.detail_view.open = false;
+            } else if self.selected_note < 4 {
+                self.selected_note = 6; // Méditation -> Carte du Monde
+            } else if self.selected_note == 6 {
+                self.selected_note = 4; // Carte du Monde -> Horloge Craie
+            } else {
+                self.view_mode = ViewMode::HomeGrid;
+            }
+        }
+    }
+
+    pub fn nav_right(&mut self) {
+        self.notify_activity();
+        self.record_dpad(22);
+        if self.folders.is_open() {
+            self.folders.move_grid(1, 0);
+            return;
+        }
+
+        if self.view_mode == ViewMode::HomeGrid {
+            self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Right);
+            self.focus_energy = 0.4;
+        } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
+            self.solar.apply_stick_or_dpad(1.0, 0.0, 0.0, 0.033);
+        } else {
+            if self.detail_view.open {
+                self.detail_view.open = false;
+            } else if self.selected_note == 4 || self.selected_note == 5 {
+                self.selected_note = 6; // Horloge/Météo -> Carte du Monde
+            } else if self.selected_note == 6 {
+                self.selected_note = 0; // Carte du Monde -> Notes Méditation
+            }
+        }
+    }
+
+    pub fn nav_up(&mut self) {
+        self.notify_activity();
+        self.record_dpad(19);
+        if self.folders.is_open() {
+            self.folders.move_grid(0, -1);
+            return;
+        }
+
+        if self.view_mode == ViewMode::HomeGrid {
+            self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Up);
+            self.focus_energy = 0.4;
+        } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
+            self.solar.apply_stick_or_dpad(0.0, 1.0, 0.0, 0.033);
+        } else {
+            self.selected_note = if self.selected_note == 0 { 6 } else { self.selected_note - 1 };
+            self.detail_view.selected_note = self.selected_note;
+        }
+    }
+
+    pub fn nav_down(&mut self) {
+        self.notify_activity();
+        self.record_dpad(20);
+        if self.folders.is_open() {
+            self.folders.move_grid(0, 1);
+            return;
+        }
+
+        if self.view_mode == ViewMode::HomeGrid {
+            self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Down);
+            self.focus_energy = 0.4;
+        } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
+            self.solar.apply_stick_or_dpad(0.0, -1.0, 0.0, 0.033);
+        } else {
+            self.selected_note = (self.selected_note + 1) % 7;
+            self.detail_view.selected_note = self.selected_note;
+        }
+    }
+
+    pub fn on_confirm(&mut self) -> LaunchTarget {
+        let now = Instant::now();
+        if now.duration_since(self.last_confirm_press).as_millis() < 220 {
+            return LaunchTarget::None;
+        }
+        self.last_confirm_press = now;
+        self.notify_activity();
+
+        if self.folders.is_open() {
+            let target = self.folders.current_launch_target();
+            self.folders.close();
+            self.pending_launch = target;
+            if let LaunchTarget::SystemAction(act) = target {
+                if act == "gaia_globe" || act == "start_globe" {
+                    self.view_mode = ViewMode::ChalkboardScreensaver;
+                    self.detail_view.open = true;
+                    self.selected_note = 6;
+                    self.solar.active = true;
+                }
+            }
+            return target;
+        }
+
+        if self.view_mode == ViewMode::ChalkboardScreensaver {
+            self.detail_view.selected_note = self.selected_note % SCREENSAVER_NOTES.len();
+            self.detail_view.open = !self.detail_view.open;
+            if self.selected_note == 6 {
+                self.solar.active = self.detail_view.open;
+            }
+            self.focus_energy = 1.0;
+            return LaunchTarget::None;
+        }
+
+        match self.selected_tile {
+            0 => {
+                // Videos : Dossier Vidéos (Bento 0)
+                self.folders.open(ActiveFolderKind::Video);
+                self.focus_energy = 1.0;
+                LaunchTarget::None
+            }
+            1 => {
+                // Games : Dossier Jeux 36 Titres (Bento 1)
+                self.folders.open(ActiveFolderKind::Games);
+                self.focus_energy = 1.0;
+                LaunchTarget::None
+            }
+            2 => {
+                // Sources TV : Dossier Sélecteur HDMI 1/2/3 (Bento 2)
+                self.folders.open(ActiveFolderKind::TvInputs);
+                self.focus_energy = 1.0;
+                LaunchTarget::None
+            }
+            3 => {
+                // Calendar : Vue Détaillée Agenda Google (Bento 3)
+                self.folders.open(ActiveFolderKind::CalendarDetail);
+                self.focus_energy = 1.0;
+                LaunchTarget::None
+            }
+            4 => {
+                // Météo Québec : Vue Détaillée Éphéméride & Météo (Bento 4)
+                self.folders.open(ActiveFolderKind::WeatherDetail);
+                self.focus_energy = 1.0;
+                LaunchTarget::None
+            }
+            5 => {
+                // GAIA Modules : Smart Home & Wake-on-LAN PC (Bento 5)
+                #[cfg(target_os = "android")]
+                crate::wol::wake_target_pc();
+                self.folders.open(ActiveFolderKind::Gaia);
+                self.focus_energy = 1.0;
+                LaunchTarget::None
+            }
+            6 => {
+                // Paramètres Android TV (Bento 6)
+                self.pending_launch = LaunchTarget::AndroidApp("com.android.tv.settings");
+                self.pending_launch
+            }
+            _ => LaunchTarget::None,
+        }
+    }
+
+    pub fn on_back(&mut self) {
+        let now = Instant::now();
+        if now.duration_since(self.last_back_press).as_millis() < 350 {
+            return;
+        }
+        self.last_back_press = now;
+        self.notify_activity();
+
+        if self.folders.is_open() {
+            self.folders.close();
+            self.focus_energy = 1.0;
+            return;
+        }
+
+        if self.view_mode == ViewMode::ChalkboardScreensaver {
+            if self.detail_view.open {
+                self.detail_view.open = false;
+                self.solar.active = false;
+            } else {
+                self.view_mode = ViewMode::HomeGrid;
+            }
+        } else {
+            self.view_mode = ViewMode::ChalkboardScreensaver;
+            self.detail_view.open = false;
+        }
+        self.focus_energy = 1.0;
+    }
+
+    pub fn current_focus_uv(&self) -> [f32; 2] {
+        if self.view_mode == ViewMode::ChalkboardScreensaver {
+            match self.selected_note {
+                0 => [0.7138, 0.7954],
+                1 => [0.6690, 0.6991],
+                2 => [0.6297, 0.6028],
+                3 => [0.6104, 0.4074],
+                _ => [0.7138, 0.7954],
+            }
+        } else {
+            let r = crate::bento_layout::BENTO_TILES[self.selected_tile.min(crate::bento_layout::BENTO_TILES.len() - 1)].rect;
+        [r.cx() / 1920.0, r.cy() / 1080.0]
+        }
+    }
+}

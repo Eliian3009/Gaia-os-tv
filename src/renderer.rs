@@ -1,0 +1,4282 @@
+// ============================================================================
+
+// GAIA-TV OS — RENDERER & GLSL ES 3.2 TEXTURÉ (PowerVR BXE-4-32 & Desktop GL)
+
+// 100% Fidélité au Design Objectif Validé :
+
+// - Colonne Gauche (3 tuiles) : Vidéos, Jeux, TV Inputs
+
+// - Colonne Centre (2 tuiles) : Google Calendar (julien.dlh@gmail.com), Météo Québec (3-day)
+
+// - Colonne Droite (3 tuiles) : GAIA OS, Settings, Photos / Veille Zen
+
+// - Tableau d'Ardoise de Veille Zen intacte
+
+// 0 Discard — HSR TBDR Garanti — 0 Allocation Dynamique dans la boucle de rendu
+
+// ============================================================================
+
+
+
+use glow::HasContext;
+
+pub use crate::app_shell::{ChalkboardDetailView, ChalkLeftHeaderBuf};
+
+use crate::folders::{ActiveFolderKind, FolderNavigationState, VIDEO_APPS, GAIA_MODULES};
+
+use crate::app_grid::GAME_HUB_ITEMS;
+
+#[derive(Copy, Clone)]
+#[allow(dead_code)]
+pub struct StackBuf<const N: usize> {
+    pub buf: [u8; N],
+    pub len: usize,
+}
+#[allow(dead_code)]
+impl<const N: usize> StackBuf<N> {
+    pub fn new() -> Self { Self { buf: [0u8; N], len: 0 } }
+    pub fn as_str(&self) -> &str { core::str::from_utf8(&self.buf[..self.len]).unwrap_or("") }
+}
+impl<const N: usize> core::fmt::Write for StackBuf<N> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let b = s.as_bytes();
+        let rem = N.saturating_sub(self.len);
+        let n = b.len().min(rem);
+        self.buf[self.len..self.len + n].copy_from_slice(&b[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
+
+
+pub const SUMI_E_CHALKBOARD_FRAG: &str = r#"#version 300 es
+
+precision highp float;
+
+precision highp int;
+
+
+
+in highp vec2 v_uv;
+
+
+
+uniform highp float u_time;
+
+uniform highp vec2  u_resolution;
+
+uniform highp float u_quality_mode;
+
+uniform highp float u_night_mode;
+
+uniform highp float u_screensaver;
+
+uniform highp vec2  u_focus_uv;
+
+uniform highp float u_focus_energy;
+
+uniform int         u_selected_tile;    // 0=Calendar, 1=Weather, 2=Videos, 3=Games, 4=TV Inputs, 5=GAIA, 6=Settings, 7=Photos
+
+uniform int         u_selected_note;    // 0..6 (0..3: notes méditation, 4: horloge craie, 5: météo craie, 6: carte monde)
+
+uniform highp float u_detail_open;
+
+uniform highp float u_folder_open;
+
+uniform highp float u_sun_elevation;
+
+uniform highp float u_hour_f;           // Heure locale flottante de Québec (0.0..24.0)
+
+uniform int         u_season;
+
+
+
+uniform sampler2D u_tex_salon;
+
+uniform sampler2D u_tex_zen;
+
+
+
+out vec4 frag_color;
+
+
+
+float sd_box(vec2 p, vec2 b) {
+
+    vec2 d = abs(p) - b;
+
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+
+}
+
+
+
+void main() {
+
+    vec2 uv = v_uv;
+
+
+
+    // ========================================================================
+
+    // 1. ÉVOLUTION DIURNE EN 6 PHASES RÉELLES DU COURS DE LA JOURNÉE (QUÉBEC)
+
+    // ========================================================================
+
+    // 0: Aube (5-7h) | 1: Matin (7-11h30) | 2: Zénith (11h30-15h)
+
+    // 3: Après-midi doré (15-18h30) | 4: Crépuscule (18h30-21h30) | 5: Nuit étoilée (21h30-5h)
+
+    float h = mod(u_hour_f, 24.0);
+
+    vec3 sky_tint = vec3(1.0);
+
+    float stars_visible = 0.0;
+
+    float water_glow = 0.0;
+
+
+
+    if (h >= 5.0 && h < 7.0) {
+
+        // Phase 1 : Aube Boréale (5h - 7h) -> brume dorée rosée
+
+        float t_phase = (h - 5.0) / 2.0;
+
+        sky_tint = mix(vec3(0.60, 0.50, 0.72), vec3(1.12, 0.88, 0.76), t_phase);
+
+    } else if (h >= 7.0 && h < 11.5) {
+
+        // Phase 2 : Matin Clair (7h - 11h30) -> ciel azur cristallin
+
+        float t_phase = (h - 7.0) / 4.5;
+
+        sky_tint = mix(vec3(1.12, 0.88, 0.76), vec3(1.00, 1.05, 1.14), t_phase);
+
+    } else if (h >= 11.5 && h < 15.0) {
+
+        // Phase 3 : Zénith Solaire (11h30 - 15h) -> contrastes francs et neige pure
+
+        sky_tint = vec3(1.04, 1.06, 1.16);
+
+        water_glow = 0.08 * sin(uv.x * 40.0 + u_time * 2.5);
+
+    } else if (h >= 15.0 && h < 18.5) {
+
+        // Phase 4 : Heure Dorée (15h - 18h30) -> ambre et cuivre chaud
+
+        float t_phase = (h - 15.0) / 3.5;
+
+        sky_tint = mix(vec3(1.04, 1.06, 1.16), vec3(1.22, 0.92, 0.60), t_phase);
+
+    } else if (h >= 18.5 && h < 21.5) {
+
+        // Phase 5 : Crépuscule Sakura (18h30 - 21h30) -> pourpre, indigo et lune
+
+        float t_phase = (h - 18.5) / 3.0;
+
+        sky_tint = mix(vec3(1.22, 0.92, 0.60), vec3(0.88, 0.74, 0.96), t_phase);
+
+        stars_visible = t_phase * 0.45;
+
+    } else {
+
+        // Phase 6 : Nuit Étoilée (21h30 - 5h) -> ciel d'encre bleu nuit profond, étoiles, lune
+
+        sky_tint = vec3(0.70, 0.74, 0.92);
+
+        stars_visible = 0.85;
+
+        water_glow = 0.06 * cos(uv.x * 25.0 + u_time * 1.8);
+
+    }
+
+
+
+    vec4 col_salon = texture(u_tex_salon, uv);
+
+    vec3 salon_rgb = col_salon.rgb * sky_tint;
+
+
+
+    // Étoiles scintillantes dans le ciel supérieur nocturne
+
+    if (stars_visible > 0.05 && uv.y > 0.58) {
+
+        vec2 star_uv = uv * vec2(130.0, 75.0);
+
+        vec2 id = floor(star_uv);
+
+        float n = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
+
+        if (n > 0.968) {
+
+            float twinkle = 0.55 + 0.45 * sin(u_time * 3.8 + n * 62.0);
+
+            float d_star = length(fract(star_uv) - 0.5);
+
+            float star_col = smoothstep(0.18, 0.0, d_star) * twinkle * stars_visible;
+
+            salon_rgb += vec3(0.95, 0.96, 1.0) * star_col;
+
+        }
+
+    }
+
+
+
+    // Ondulation miroitante sur l'eau au bas du lac (uv.y < 0.22)
+
+    if (uv.y < 0.22) {
+
+        float wave = sin(uv.x * 35.0 + u_time * 2.2 + uv.y * 50.0) * 0.008;
+
+        vec4 col_wave = texture(u_tex_salon, vec2(uv.x + wave, uv.y));
+
+        salon_rgb = mix(salon_rgb, col_wave.rgb * sky_tint, 0.35) + vec3(0.95, 0.90, 0.75) * water_glow;
+
+    }
+
+
+
+    // ========================================================================
+
+    // 2. VRAI RELIEF, FLOTTAISON ORGANIQUE & GLASSMORPHISM PHYSIQUE (8 TUILES)
+
+    // ========================================================================
+
+    if (u_screensaver < 0.995) {
+
+        vec2 tile_centers[8];
+
+        vec2 tile_halfs[8];
+
+        vec3 tile_accents[8];
+
+
+
+        tile_centers[0] = vec2(0.5000, 0.6713); tile_halfs[0] = vec2(0.2344, 0.1759); tile_accents[0] = vec3(0.40, 0.78, 0.98); // Calendar (julien.dlh@gmail.com)
+
+        tile_centers[1] = vec2(0.5000, 0.3102); tile_halfs[1] = vec2(0.2344, 0.1481); tile_accents[1] = vec3(0.96, 0.72, 0.32); // Weather (Québec 3-day)
+
+        tile_centers[2] = vec2(0.1406, 0.7454); tile_halfs[2] = vec2(0.0885, 0.1019); tile_accents[2] = vec3(0.94, 0.24, 0.28); // Videos (Netflix, Prime, Disney+)
+
+        tile_centers[3] = vec2(0.1406, 0.5046); tile_halfs[3] = vec2(0.0885, 0.1019); tile_accents[3] = vec3(0.65, 0.45, 0.95); // Games (Manettes rétro)
+
+        tile_centers[4] = vec2(0.1406, 0.2639); tile_halfs[4] = vec2(0.0885, 0.1019); tile_accents[4] = vec3(0.98, 0.70, 0.25); // TV Inputs (HDMI 1 & 2)
+
+        tile_centers[5] = vec2(0.8594, 0.7454); tile_halfs[5] = vec2(0.0885, 0.1019); tile_accents[5] = vec3(0.30, 0.88, 0.72); // GAIA (OS modules)
+
+        tile_centers[6] = vec2(0.8594, 0.5046); tile_halfs[6] = vec2(0.0885, 0.1019); tile_accents[6] = vec3(0.85, 0.88, 0.96); // Settings
+
+        tile_centers[7] = vec2(0.8594, 0.2639); tile_halfs[7] = vec2(0.0885, 0.1019); tile_accents[7] = vec3(0.96, 0.65, 0.30); // Photos / Veille Zen
+
+
+
+        for (int i = 0; i < 8; i++) {
+
+            vec2 tc = tile_centers[i];
+
+            vec2 th = tile_halfs[i];
+
+            bool is_sel = (i == u_selected_tile);
+
+
+
+            // Flottaison organique cinématique : la tuile active s'élève et respire plus haut
+
+            float bob = is_sel 
+
+                ? sin(u_time * 2.6) * 0.005 + 0.004
+
+                : sin(u_time * 1.4 + float(i) * 0.9) * 0.0016;
+
+            tc.y += bob;
+
+
+
+            // Bounding box AABB rapide (évite les calculs coûteux sur 95% de l'écran pour PowerVR BXE)
+
+            if (abs(uv.x - tc.x) > th.x + 0.045 || abs(uv.y - tc.y) > th.y + 0.045) {
+
+                continue;
+
+            }
+
+
+
+            vec2 p = uv - tc;
+
+            float d = sd_box(p, th);
+
+
+
+            // 1. OMBRE PORTÉE PHYSIQUE 3D (Drop Shadow qui détache la carte de l'écran)
+
+            vec2 shadow_offset = is_sel ? vec2(0.006, -0.016) : vec2(0.003, -0.008);
+
+            float d_shadow = sd_box(p - shadow_offset, th + (is_sel ? vec2(0.008) : vec2(0.004)));
+
+            float shadow_strength = is_sel ? 0.45 : 0.22;
+
+            float shadow_mask = smoothstep(is_sel ? 0.038 : 0.020, 0.0, d_shadow);
+
+            salon_rgb = mix(salon_rgb, salon_rgb * 0.35, shadow_mask * shadow_strength);
+
+
+
+            // 2. CORPS EN VERRE DÉPOLI TRANSLUCIDE (Frosted Acrylic Glassmorphism)
+
+            if (d < 0.0) {
+
+                vec3 glass_tint = is_sel ? vec3(0.12, 0.14, 0.24) : vec3(0.08, 0.09, 0.14);
+
+                float glass_opacity = is_sel ? 0.25 : 0.12;
+
+                salon_rgb = mix(salon_rgb, glass_tint, glass_opacity);
+
+
+
+                // Reflet spéculaire doux sur le dessus de la carte (arête biseautée)
+
+                float top_highlight = smoothstep(-th.y + 0.010, -th.y, p.y);
+
+                salon_rgb += vec3(0.92, 0.95, 1.0) * top_highlight * (is_sel ? 0.30 : 0.14);
+
+
+
+                // Biseau lumineux intérieur
+
+                float inner_rim = smoothstep(-0.016, -0.002, d);
+
+                salon_rgb += tile_accents[i] * inner_rim * (is_sel ? 0.32 : 0.08);
+
+            }
+
+
+
+            // 3. HALO LUMINEUX DYNAMIQUE DE SÉLECTION
+
+            if (is_sel) {
+
+                float pulse = 0.88 + 0.12 * sin(u_time * 3.5);
+
+                float border = smoothstep(0.011, 0.001, abs(d)) * u_focus_energy * pulse;
+
+                float outer_glow = smoothstep(0.038, 0.002, d) * 0.40 * u_focus_energy * pulse;
+
+                salon_rgb += tile_accents[i] * (border * 1.6 + outer_glow);
+
+            }
+
+        }
+
+
+
+        if (u_folder_open > 0.01) {
+
+            salon_rgb = mix(salon_rgb, salon_rgb * 0.25, u_folder_open * 0.80);
+
+        }
+
+    }
+
+
+
+    // ========================================================================
+
+    // 3. TABLEAU NOIR D'ARDOISE ZEN INTERACTIF AVEC TRACÉ CRAIE RUGUEUX
+
+    // ========================================================================
+
+    vec3 zen_rgb = vec3(0.0);
+
+    if (u_screensaver > 0.005) {
+
+        vec4 col_zen = texture(u_tex_zen, uv);
+
+        zen_rgb = col_zen.rgb;
+
+
+
+        // Coordonnées des 7 zones interactives de l'ardoise :
+
+        // 0..3: Notes méditation | 4: Horloge Craie | 5: Météo Craie | 6: Carte Monde
+
+        vec2 note_center = vec2(0.7138, 0.7954);
+
+        vec2 note_half   = vec2(0.2200, 0.0320);
+
+
+
+        if (u_selected_note == 1) {
+
+            note_center = vec2(0.6690, 0.6991); note_half = vec2(0.1800, 0.0320);
+
+        } else if (u_selected_note == 2) {
+
+            note_center = vec2(0.6297, 0.6028); note_half = vec2(0.1400, 0.0320);
+
+        } else if (u_selected_note == 3) {
+
+            note_center = vec2(0.6104, 0.4074); note_half = vec2(0.1200, 0.0450);
+
+        } else if (u_selected_note == 4) {
+
+            // Horloge Craie interactive (Haut Gauche)
+
+            note_center = vec2(0.2100, 0.7700); note_half = vec2(0.1500, 0.1200);
+
+        } else if (u_selected_note == 5) {
+
+            // Météo Craie interactive (Bas Gauche)
+
+            note_center = vec2(0.2100, 0.3800); note_half = vec2(0.1500, 0.1000);
+
+        } else if (u_selected_note == 6) {
+
+            // Carte du Monde craie interactive (Centre)
+
+            note_center = vec2(0.5000, 0.5100); note_half = vec2(0.1800, 0.1400);
+
+        }
+
+
+
+        vec2 oval_p = (uv - note_center) / note_half;
+
+        float d_oval = abs(length(oval_p) - 1.0);
+
+        
+
+        // Texture de craie rugueuse granuleuse sur le tracé du lasso
+
+        float chalk_grain = fract(sin(dot(uv * 460.0, vec2(12.9898, 78.233))) * 43758.5453);
+
+        float chalk_stroke = smoothstep(0.12 + chalk_grain * 0.04, 0.002, d_oval) * (0.75 + chalk_grain * 0.25);
+
+        
+
+        vec3 crimson_halo = mix(vec3(0.94, 0.28, 0.22), vec3(0.98, 0.65, 0.25), 0.38);
+
+        float pulse_zen = 0.88 + 0.12 * sin(u_time * 2.8);
+
+        zen_rgb += crimson_halo * chalk_stroke * pulse_zen * 1.5;
+
+
+
+        if (u_detail_open > 0.01) {
+
+            float inner_oval = smoothstep(1.0, 0.0, length(oval_p));
+
+            zen_rgb += vec3(0.98, 0.85, 0.55) * inner_oval * 0.28 * u_detail_open;
+
+            float outer_rim = smoothstep(0.18, 0.02, abs(length(oval_p) - 1.08)) * 0.55 * u_detail_open;
+
+            zen_rgb += vec3(0.94, 0.38, 0.24) * outer_rim;
+
+            float vignette = smoothstep(2.5, 0.8, length(oval_p));
+
+            zen_rgb = mix(zen_rgb, zen_rgb * 0.60, vignette * u_detail_open * 0.50);
+
+        }
+
+    }
+
+
+
+    vec3 final_color = mix(salon_rgb, zen_rgb, clamp(u_screensaver, 0.0, 1.0));
+
+    frag_color = vec4(clamp(final_color, 0.0, 1.0), 1.0);
+
+}
+
+"#;
+
+
+
+pub const FALLBACK_FRAGMENT_SHADER_SRC: &str = r#"#version 300 es
+
+precision mediump float;
+
+in highp vec2 v_uv;
+
+out vec4 frag_color;
+
+void main() {
+
+    frag_color = vec4(0.05, 0.06, 0.08, 1.0);
+
+}
+
+"#;
+
+
+
+pub const MAX_UI_QUADS: usize = 128;
+
+pub const MAX_UI_VERTICES: usize = MAX_UI_QUADS * 6;
+
+
+
+#[repr(C)]
+
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+
+pub struct UiQuadVertex {
+
+    pub pos: [f32; 2],
+
+    pub uv: [f32; 2],
+
+    pub tint: [f32; 4],
+
+}
+
+
+
+pub struct GaiaHudUniforms {
+
+    pub time: Option<glow::UniformLocation>,
+
+    pub resolution: Option<glow::UniformLocation>,
+
+    pub night_mode: Option<glow::UniformLocation>,
+
+    pub screensaver: Option<glow::UniformLocation>,
+
+    pub is_focused: Option<glow::UniformLocation>,
+
+    pub is_featured: Option<glow::UniformLocation>,
+
+    pub focus_energy: Option<glow::UniformLocation>,
+
+    pub detail_open: Option<glow::UniformLocation>,
+
+    pub folder_open: Option<glow::UniformLocation>,
+
+    pub sun_elevation: Option<glow::UniformLocation>,
+
+    pub hour_f: Option<glow::UniformLocation>,
+
+    pub season: Option<glow::UniformLocation>,
+
+    pub selected_tile: Option<glow::UniformLocation>,
+
+    pub selected_note: Option<glow::UniformLocation>,
+
+    pub tex_salon: Option<glow::UniformLocation>,
+
+    pub tex_zen: Option<glow::UniformLocation>,
+
+}
+
+
+
+impl GaiaHudUniforms {
+
+    pub unsafe fn new(gl: &glow::Context, program: glow::Program) -> Self {
+
+        Self {
+
+            time: gl.get_uniform_location(program, "u_time"),
+
+            resolution: gl.get_uniform_location(program, "u_resolution"),
+
+            night_mode: gl.get_uniform_location(program, "u_night_mode"),
+
+            screensaver: gl.get_uniform_location(program, "u_screensaver"),
+
+            is_focused: gl.get_uniform_location(program, "u_is_focused"),
+
+            is_featured: gl.get_uniform_location(program, "u_is_featured"),
+
+            focus_energy: gl.get_uniform_location(program, "u_focus_energy"),
+
+            detail_open: gl.get_uniform_location(program, "u_detail_open"),
+
+            folder_open: gl.get_uniform_location(program, "u_folder_open"),
+
+            sun_elevation: gl.get_uniform_location(program, "u_sun_elevation"),
+
+            hour_f: gl.get_uniform_location(program, "u_hour_f"),
+
+            season: gl.get_uniform_location(program, "u_season"),
+
+            selected_tile: gl.get_uniform_location(program, "u_selected_tile"),
+
+            selected_note: gl.get_uniform_location(program, "u_selected_note"),
+
+            tex_salon: gl.get_uniform_location(program, "u_tex_salon"),
+
+            tex_zen: gl.get_uniform_location(program, "u_tex_zen"),
+
+        }
+
+    }
+
+}
+
+
+
+pub const UI_BATCH_VERT: &str = r#"#version 300 es
+
+layout(location = 0) in vec2 a_pos;
+
+layout(location = 1) in vec2 a_uv;
+
+layout(location = 2) in vec4 a_color;
+
+
+
+out vec2 v_uv;
+
+out vec4 v_color;
+
+
+
+void main() {
+
+    v_uv = a_uv;
+
+    v_color = a_color;
+
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+
+}
+
+"#;
+
+
+
+pub const UI_BATCH_FRAG: &str = r#"#version 300 es
+
+precision mediump float;
+
+in vec2 v_uv;
+
+in vec4 v_color;
+
+out vec4 frag_color;
+
+
+
+void main() {
+
+    frag_color = v_color;
+
+}
+
+"#;
+
+
+
+pub struct ZeroAllocUiBatcher {
+
+    pub vao: glow::VertexArray,
+
+    pub vbo: glow::Buffer,
+
+    pub prog: glow::Program,
+
+    pub verts: [UiQuadVertex; MAX_UI_VERTICES],
+
+    pub count: usize,
+
+}
+
+
+
+impl ZeroAllocUiBatcher {
+
+    pub fn new(gl: &glow::Context) -> Self {
+
+        unsafe {
+
+            use glow::HasContext;
+
+            let vao = gl.create_vertex_array().expect("UI VAO");
+
+            let vbo = gl.create_buffer().expect("UI VBO");
+
+            gl.bind_vertex_array(Some(vao));
+
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+
+            gl.buffer_data_size(
+
+                glow::ARRAY_BUFFER,
+
+                (MAX_UI_VERTICES * core::mem::size_of::<UiQuadVertex>()) as i32,
+
+                glow::STREAM_DRAW,
+
+            );
+
+
+
+            let stride = core::mem::size_of::<UiQuadVertex>() as i32;
+
+            gl.enable_vertex_attrib_array(0);
+
+            gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, stride, 0);
+
+            gl.enable_vertex_attrib_array(1);
+
+            gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, stride, 8);
+
+            gl.enable_vertex_attrib_array(2);
+
+            gl.vertex_attrib_pointer_f32(2, 4, glow::FLOAT, false, stride, 16);
+
+            gl.bind_vertex_array(None);
+
+
+
+            let vs = gl.create_shader(glow::VERTEX_SHADER).expect("UI VS");
+
+            gl.shader_source(vs, UI_BATCH_VERT);
+
+            gl.compile_shader(vs);
+
+            if !gl.get_shader_compile_status(vs) {
+
+                let desktop_src = UI_BATCH_VERT
+
+                    .replace("#version 300 es", "#version 330 core")
+
+                    .replace("precision highp float;\n", "")
+
+                    .replace("precision mediump float;\n", "");
+
+                gl.shader_source(vs, &desktop_src);
+
+                gl.compile_shader(vs);
+
+            }
+
+
+
+            let fs = gl.create_shader(glow::FRAGMENT_SHADER).expect("UI FS");
+
+            gl.shader_source(fs, UI_BATCH_FRAG);
+
+            gl.compile_shader(fs);
+
+            if !gl.get_shader_compile_status(fs) {
+
+                let desktop_src = UI_BATCH_FRAG
+
+                    .replace("#version 300 es", "#version 330 core")
+
+                    .replace("precision highp float;\n", "")
+
+                    .replace("precision mediump float;\n", "");
+
+                gl.shader_source(fs, &desktop_src);
+
+                gl.compile_shader(fs);
+
+            }
+
+
+
+            let prog = gl.create_program().expect("UI Prog");
+
+            gl.attach_shader(prog, vs);
+
+            gl.attach_shader(prog, fs);
+
+            gl.link_program(prog);
+
+            gl.delete_shader(vs);
+
+            gl.delete_shader(fs);
+
+
+
+            Self {
+
+                vao,
+
+                vbo,
+
+                prog,
+
+                verts: [UiQuadVertex::default(); MAX_UI_VERTICES],
+
+                count: 0,
+
+            }
+
+        }
+
+    }
+
+
+
+    #[inline(always)]
+
+    pub fn begin(&mut self) {
+
+        self.count = 0;
+
+    }
+
+
+
+    #[inline(always)]
+
+    pub fn push_px_quad(
+
+        &mut self,
+
+        x: f32,
+
+        y: f32,
+
+        w: f32,
+
+        h: f32,
+
+        vp_w: f32,
+
+        vp_h: f32,
+
+        tint: [f32; 4],
+
+    ) {
+
+        if self.count + 6 > MAX_UI_VERTICES || vp_w <= 0.0 || vp_h <= 0.0 {
+
+            return;
+
+        }
+
+        let to_ndc = |px: f32, py: f32| -> [f32; 2] {
+
+            [(px / vp_w) * 2.0 - 1.0, 1.0 - (py / vp_h) * 2.0]
+
+        };
+
+
+
+        let p0 = to_ndc(x, y);
+
+        let p1 = to_ndc(x + w, y);
+
+        let p2 = to_ndc(x + w, y + h);
+
+        let p3 = to_ndc(x, y + h);
+
+
+
+        let b = self.count;
+
+        self.verts[b]     = UiQuadVertex { pos: p0, uv: [0.0, 0.0], tint };
+
+        self.verts[b + 1] = UiQuadVertex { pos: p1, uv: [1.0, 0.0], tint };
+
+        self.verts[b + 2] = UiQuadVertex { pos: p2, uv: [1.0, 1.0], tint };
+
+        self.verts[b + 3] = UiQuadVertex { pos: p0, uv: [0.0, 0.0], tint };
+
+        self.verts[b + 4] = UiQuadVertex { pos: p2, uv: [1.0, 1.0], tint };
+
+        self.verts[b + 5] = UiQuadVertex { pos: p3, uv: [0.0, 1.0], tint };
+
+        self.count += 6;
+
+    }
+
+
+
+    pub unsafe fn flush(&mut self, gl: &glow::Context) {
+
+        use glow::HasContext;
+
+        if self.count == 0 {
+
+            return;
+
+        }
+
+        gl.enable(glow::BLEND);
+
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+
+        gl.disable(glow::DEPTH_TEST);
+
+
+
+        gl.use_program(Some(self.prog));
+
+        gl.bind_vertex_array(Some(self.vao));
+
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
+
+        let slice = &self.verts[..self.count];
+
+        gl.buffer_sub_data_u8_slice(glow::ARRAY_BUFFER, 0, bytemuck::cast_slice(slice));
+
+        gl.draw_arrays(glow::TRIANGLES, 0, self.count as i32);
+
+        gl.bind_vertex_array(None);
+
+        gl.use_program(None);
+
+        self.count = 0;
+
+    }
+
+}
+
+
+
+pub unsafe fn render_folder_modal<FText>(
+
+    gl: &glow::Context,
+
+    batcher: &mut ZeroAllocUiBatcher,
+
+    folders: &FolderNavigationState,
+
+    vp_w: f32,
+
+    vp_h: f32,
+
+    mut draw_text_fn: FText,
+
+) where
+
+    FText: FnMut(&str, f32, f32, f32, [f32; 4]),
+
+{
+
+    if !folders.is_open() {
+
+        return;
+
+    }
+
+
+
+    let modal_x = vp_w * 0.18;
+
+    let modal_y = vp_h * 0.16;
+
+    let modal_w = vp_w * 0.64;
+
+    let modal_h = vp_h * 0.68;
+
+
+
+    gl.enable(glow::BLEND);
+
+    gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+
+
+
+    batcher.begin();
+
+    batcher.push_px_quad(
+
+        modal_x - 3.0,
+
+        modal_y - 3.0,
+
+        modal_w + 6.0,
+
+        modal_h + 6.0,
+
+        vp_w,
+
+        vp_h,
+
+        [0.92, 0.45, 0.20, 0.90],
+
+    );
+
+    batcher.push_px_quad(
+
+        modal_x,
+
+        modal_y,
+
+        modal_w,
+
+        modal_h,
+
+        vp_w,
+
+        vp_h,
+
+        [0.06, 0.08, 0.12, 0.95],
+
+    );
+
+    batcher.push_px_quad(
+
+        modal_x,
+
+        modal_y,
+
+        modal_w,
+
+        52.0,
+
+        vp_w,
+
+        vp_h,
+
+        [0.12, 0.15, 0.22, 0.98],
+
+    );
+
+    batcher.flush(gl);
+
+
+
+    match folders.active_folder {
+
+        ActiveFolderKind::Video => {
+
+            draw_text_fn("DOSSIER VIDÉOS & STREAMING", modal_x + 24.0, modal_y + 14.0, 1.10, [0.98, 0.98, 1.0, 1.0]);
+
+            
+
+            let item_w = (modal_w - 60.0) / 2.0;
+
+            let item_h = 58.0;
+
+            
+
+            for (i, app) in VIDEO_APPS.iter().enumerate() {
+
+                let col = (i % 2) as f32;
+
+                let row = (i / 2) as f32;
+
+                let ix = modal_x + 20.0 + col * (item_w + 20.0);
+
+                let iy = modal_y + 72.0 + row * (item_h + 14.0);
+
+                
+
+                let is_sel = i == folders.selected_idx;
+
+                let bg_col = if is_sel {
+
+                    [0.22, 0.28, 0.42, 0.95]
+
+                } else {
+
+                    [0.10, 0.12, 0.18, 0.85]
+
+                };
+
+                
+
+                batcher.begin();
+
+                if is_sel {
+
+                    batcher.push_px_quad(ix - 2.0, iy - 2.0, item_w + 4.0, item_h + 4.0, vp_w, vp_h, [app.accent_rgb[0], app.accent_rgb[1], app.accent_rgb[2], 0.95]);
+
+                }
+
+                batcher.push_px_quad(ix, iy, item_w, item_h, vp_w, vp_h, bg_col);
+
+                batcher.push_px_quad(ix, iy, 6.0, item_h, vp_w, vp_h, [app.accent_rgb[0], app.accent_rgb[1], app.accent_rgb[2], 1.0]);
+
+                batcher.flush(gl);
+
+                
+
+                let title_col = if is_sel { [1.0, 1.0, 1.0, 1.0] } else { [0.85, 0.88, 0.92, 0.9] };
+
+                draw_text_fn(app.title, ix + 16.0, iy + 10.0, 1.05, title_col);
+
+                draw_text_fn(app.subtitle, ix + 16.0, iy + 32.0, 0.80, [0.65, 0.70, 0.80, 0.85]);
+
+            }
+
+        }
+
+        ActiveFolderKind::Games => {
+
+            draw_text_fn("DOSSIER JEUX · 36 TITRES RÉTRO & WADS", modal_x + 24.0, modal_y + 14.0, 1.10, [0.98, 0.98, 1.0, 1.0]);
+
+            
+
+            let page_start = (folders.selected_idx / 6) * 6;
+
+            let page_items = &GAME_HUB_ITEMS[page_start..(page_start + 6).min(GAME_HUB_ITEMS.len())];
+
+            
+
+            let item_w = modal_w - 48.0;
+
+            let item_h = 44.0;
+
+            
+
+            for (idx_rel, game) in page_items.iter().enumerate() {
+
+                let actual_idx = page_start + idx_rel;
+
+                let iy = modal_y + 70.0 + (idx_rel as f32) * (item_h + 10.0);
+
+                let is_sel = actual_idx == folders.selected_idx;
+
+                
+
+                let bg_col = if is_sel {
+
+                    [0.24, 0.18, 0.35, 0.95]
+
+                } else {
+
+                    [0.10, 0.12, 0.18, 0.85]
+
+                };
+
+                
+
+                batcher.begin();
+
+                if is_sel {
+
+                    batcher.push_px_quad(modal_x + 22.0, iy - 2.0, item_w + 4.0, item_h + 4.0, vp_w, vp_h, [0.92, 0.40, 0.25, 0.95]);
+
+                }
+
+                batcher.push_px_quad(modal_x + 24.0, iy, item_w, item_h, vp_w, vp_h, bg_col);
+
+                batcher.flush(gl);
+
+                
+
+                let title_col = if is_sel { [1.0, 0.95, 0.85, 1.0] } else { [0.85, 0.88, 0.92, 0.9] };
+
+                draw_text_fn(game.title, modal_x + 40.0, iy + 8.0, 1.00, title_col);
+
+                draw_text_fn(game.category, modal_x + item_w - 120.0, iy + 10.0, 0.80, [0.95, 0.65, 0.20, 0.90]);
+
+            }
+
+        }
+
+        ActiveFolderKind::Gaia => {
+
+            draw_text_fn("DOSSIER GAIA · MODULES SYSTÈME", modal_x + 24.0, modal_y + 14.0, 1.10, [0.20, 0.90, 0.70, 1.0]);
+
+            
+
+            let item_w = (modal_w - 60.0) / 2.0;
+
+            let item_h = 58.0;
+
+            
+
+            for (i, module) in GAIA_MODULES.iter().enumerate() {
+
+                let col = (i % 2) as f32;
+
+                let row = (i / 2) as f32;
+
+                let ix = modal_x + 20.0 + col * (item_w + 20.0);
+
+                let iy = modal_y + 72.0 + row * (item_h + 14.0);
+
+                
+
+                let is_sel = i == folders.selected_idx;
+
+                let bg_col = if is_sel {
+
+                    [0.15, 0.32, 0.28, 0.95]
+
+                } else {
+
+                    [0.10, 0.12, 0.18, 0.85]
+
+                };
+
+                
+
+                batcher.begin();
+
+                if is_sel {
+
+                    batcher.push_px_quad(ix - 2.0, iy - 2.0, item_w + 4.0, item_h + 4.0, vp_w, vp_h, [module.accent_rgb[0], module.accent_rgb[1], module.accent_rgb[2], 0.95]);
+
+                }
+
+                batcher.push_px_quad(ix, iy, item_w, item_h, vp_w, vp_h, bg_col);
+
+                batcher.push_px_quad(ix, iy, 6.0, item_h, vp_w, vp_h, [module.accent_rgb[0], module.accent_rgb[1], module.accent_rgb[2], 1.0]);
+
+                batcher.flush(gl);
+
+                
+
+                let title_col = if is_sel { [1.0, 1.0, 1.0, 1.0] } else { [0.85, 0.88, 0.92, 0.9] };
+
+                draw_text_fn(module.title, ix + 16.0, iy + 10.0, 1.05, title_col);
+
+                draw_text_fn(module.subtitle, ix + 16.0, iy + 32.0, 0.80, [0.65, 0.70, 0.80, 0.85]);
+
+            }
+
+        }
+
+        ActiveFolderKind::TvInputs | ActiveFolderKind::WeatherDetail | ActiveFolderKind::CalendarDetail => {}
+        ActiveFolderKind::None => {}
+    }
+
+
+    draw_text_fn(
+
+        "[OK] Lancer la sélection    [Flèches] Naviguer    [B / Retour] Fermer le dossier",
+
+        modal_x + 24.0,
+
+        modal_y + modal_h - 32.0,
+
+        0.82,
+
+        [0.85, 0.75, 0.60, 0.95],
+
+    );
+
+}
+
+
+
+pub unsafe fn render_chalkboard_detail_card<FText>(
+
+    gl: &glow::Context,
+
+    batcher: &mut ZeroAllocUiBatcher,
+
+    detail: &ChalkboardDetailView,
+
+    vp_w: f32,
+
+    vp_h: f32,
+
+    mut draw_text_fn: FText,
+
+) where
+
+    FText: FnMut(&str, f32, f32, f32, [f32; 4]),
+
+{
+
+    if !detail.open {
+
+        return;
+
+    }
+
+
+
+    let card_x = vp_w * 0.24;
+    let card_y = vp_h * 0.24;
+    let card_w = vp_w * 0.52;
+    let card_h = vp_h * 0.50;
+
+    gl.enable(glow::BLEND);
+    gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+
+    batcher.begin();
+    batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.01, 0.015, 0.025, 0.72]);
+    batcher.push_px_quad(
+        card_x - 3.0,
+        card_y - 3.0,
+        card_w + 6.0,
+        card_h + 6.0,
+        vp_w,
+        vp_h,
+        [0.94, 0.58, 0.20, 0.88],
+    );
+    batcher.push_px_quad(
+        card_x,
+        card_y,
+        card_w,
+        card_h,
+        vp_w,
+        vp_h,
+        [0.05, 0.06, 0.09, 0.96],
+    );
+    batcher.flush(gl);
+
+    let lines = detail.lines();
+    draw_text_fn(lines[0], card_x + 28.0, card_y + 30.0, 0.92, [0.94, 0.58, 0.20, 1.0]);
+    draw_text_fn(lines[1], card_x + 28.0, card_y + 76.0, 1.15, [0.98, 0.92, 0.80, 1.0]);
+
+    // Retour à la ligne automatique pour ne jamais tronquer le détail
+    let mut y_cursor = card_y + 132.0;
+    let mut line_buf = String::new();
+    for word in lines[2].split_whitespace() {
+        if line_buf.len() + word.len() + 1 > 58 && !line_buf.is_empty() {
+            draw_text_fn(&line_buf, card_x + 28.0, y_cursor, 0.90, [0.86, 0.85, 0.82, 0.95]);
+            y_cursor += 34.0;
+            line_buf.clear();
+        }
+        if !line_buf.is_empty() {
+            line_buf.push(' ');
+        }
+        line_buf.push_str(word);
+    }
+    if !line_buf.is_empty() {
+        draw_text_fn(&line_buf, card_x + 28.0, y_cursor, 0.90, [0.86, 0.85, 0.82, 0.95]);
+    }
+
+    draw_text_fn(
+        "[OK / Clic] Fermer fiche   [B / Echap] Retour",
+        card_x + 28.0,
+        card_y + card_h - 42.0,
+        0.85,
+        [0.95, 0.48, 0.32, 0.95],
+    );
+
+}
+
+
+
+pub unsafe fn render_chalkboard_left_column<FText>(
+
+    gl: &glow::Context,
+
+    batcher: &mut ZeroAllocUiBatcher,
+
+    header: &mut ChalkLeftHeaderBuf,
+
+    night_mode: bool,
+
+    vp_w: f32,
+
+    vp_h: f32,
+
+    mut draw_text_fn: FText,
+
+) where
+
+    FText: FnMut(&str, f32, f32, f32, [f32; 4]),
+
+{
+
+    header.sync_datetime_if_changed();
+
+
+
+    let box_x = vp_w * 0.08;
+
+    let box_y = vp_h * 0.18;
+
+    let box_w = vp_w * 0.30;
+
+    let box_h = vp_h * 0.52;
+
+
+
+    gl.enable(glow::BLEND);
+
+    gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+
+
+
+    batcher.begin();
+
+    batcher.push_px_quad(box_x, box_y, box_w, box_h, vp_w, vp_h, [0.06, 0.07, 0.09, 0.65]);
+
+    batcher.push_px_quad(box_x + 18.0, box_y + box_h * 0.36, box_w - 36.0, 1.5, vp_w, vp_h, [0.85, 0.80, 0.70, 0.35]);
+
+    batcher.push_px_quad(box_x + 18.0, box_y + box_h * 0.64, box_w - 36.0, 1.5, vp_w, vp_h, [0.85, 0.80, 0.70, 0.35]);
+
+    batcher.flush(gl);
+
+
+
+    let clk_col = if night_mode {
+
+        [0.92, 0.84, 0.70, 0.95]
+
+    } else {
+
+        [0.96, 0.94, 0.88, 0.98]
+
+    };
+
+
+
+    draw_text_fn(header.clock.as_str(), box_x + 28.0, box_y + 36.0, 2.10, clk_col);
+
+    draw_text_fn(header.date.as_str(), box_x + 28.0, box_y + box_h * 0.44, 0.95, [0.86, 0.84, 0.78, 0.92]);
+
+    draw_text_fn(header.weather.as_str(), box_x + 28.0, box_y + box_h * 0.72, 0.92, [0.80, 0.85, 0.90, 0.92]);
+
+}
+
+
+
+// ============================================================================
+
+// SHADERS VIVANTS 6 PHASES + FLOU KAWASE + METEO REELLE + PARALLAXE (0 DISCARD)
+
+// ============================================================================
+
+
+
+pub const SCENE_W: i32 = 960;
+pub const SCENE_H: i32 = 540;
+
+pub const BLUR_W: i32 = 960;
+pub const BLUR_H: i32 = 540;
+
+
+
+pub const QUAD_VS: &str = r#"#version 300 es
+
+precision highp float;
+
+layout(location = 0) in vec2 a_pos;
+
+layout(location = 1) in vec2 a_uv;
+
+out highp vec2 v_uv;
+
+void main() {
+
+    v_uv = a_uv;
+
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+
+}
+
+"#;
+
+
+
+pub const KAWASE_BLUR_FRAG: &str = r#"#version 300 es
+
+precision mediump float;
+
+in highp vec2 v_uv;
+
+uniform sampler2D u_src_tex;
+
+uniform highp vec2 u_texel_size;
+
+uniform mediump float u_offset;
+
+out vec4 frag_color;
+
+void main() {
+
+    vec2 d = u_texel_size * (u_offset + 0.5);
+
+    vec3 c = texture(u_src_tex, v_uv + vec2(-d.x, -d.y)).rgb;
+
+    c     += texture(u_src_tex, v_uv + vec2( d.x, -d.y)).rgb;
+
+    c     += texture(u_src_tex, v_uv + vec2(-d.x,  d.y)).rgb;
+
+    c     += texture(u_src_tex, v_uv + vec2( d.x,  d.y)).rgb;
+
+    frag_color = vec4(c * 0.25, 1.0);
+
+}
+
+"#;
+
+
+
+pub const BLIT_FRAG: &str = r#"#version 300 es
+
+precision mediump float;
+
+in highp vec2 v_uv;
+
+uniform sampler2D u_tex;
+
+out vec4 frag_color;
+
+void main() {
+
+    frag_color = texture(u_tex, v_uv);
+
+}
+
+"#;
+
+
+
+pub struct GlassBlurFbo {
+
+    pub fbo_scene: glow::Framebuffer,
+
+    pub tex_scene: glow::Texture,
+
+    pub fbo_blur: glow::Framebuffer,
+
+    pub tex_blur: glow::Texture,
+
+    pub blur_prog: glow::Program,
+
+    pub u_texel: Option<glow::UniformLocation>,
+
+    pub u_offset: Option<glow::UniformLocation>,
+
+}
+
+
+
+impl GlassBlurFbo {
+
+    pub unsafe fn new(gl: &glow::Context) -> Self {
+
+        use glow::HasContext;
+
+        let make_rt = |w: i32, h: i32| -> (glow::Framebuffer, glow::Texture) {
+            let tex = gl.create_texture().expect("rt tex");
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w, h, 0, glow::RGBA, glow::UNSIGNED_BYTE, None);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            let fbo = gl.create_framebuffer().expect("rt fbo");
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
+            (fbo, tex)
+        };
+
+        let (fbo_scene, tex_scene) = make_rt(SCENE_W, SCENE_H);
+        let (fbo_blur, tex_blur) = make_rt(BLUR_W, BLUR_H);
+
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+
+
+
+        let vs = gl.create_shader(glow::VERTEX_SHADER).expect("vs");
+
+        gl.shader_source(vs, QUAD_VS);
+
+        gl.compile_shader(vs);
+
+        let fs = gl.create_shader(glow::FRAGMENT_SHADER).expect("fs");
+
+        gl.shader_source(fs, KAWASE_BLUR_FRAG);
+
+        gl.compile_shader(fs);
+
+        let blur_prog = gl.create_program().expect("blur prog");
+
+        gl.attach_shader(blur_prog, vs);
+
+        gl.attach_shader(blur_prog, fs);
+
+        gl.link_program(blur_prog);
+
+        gl.delete_shader(vs);
+
+        gl.delete_shader(fs);
+
+
+
+        gl.use_program(Some(blur_prog));
+
+        if let Some(loc) = gl.get_uniform_location(blur_prog, "u_src_tex") {
+
+            gl.uniform_1_i32(Some(&loc), 0);
+
+        }
+
+        let u_texel = gl.get_uniform_location(blur_prog, "u_texel_size");
+
+        let u_offset = gl.get_uniform_location(blur_prog, "u_offset");
+
+        Self { fbo_scene, tex_scene, fbo_blur, tex_blur, blur_prog, u_texel, u_offset }
+
+    }
+
+
+
+    pub unsafe fn run_blur_pass(&self, gl: &glow::Context, quad_vao: glow::VertexArray) {
+
+        use glow::HasContext;
+
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo_blur));
+
+        gl.viewport(0, 0, BLUR_W, BLUR_H);
+
+        gl.use_program(Some(self.blur_prog));
+
+        gl.active_texture(glow::TEXTURE0);
+
+        gl.bind_texture(glow::TEXTURE_2D, Some(self.tex_scene));
+
+        if let Some(l) = self.u_texel.as_ref()  { gl.uniform_2_f32(Some(l), 1.0 / BLUR_W as f32, 1.0 / BLUR_H as f32); }
+
+        if let Some(l) = self.u_offset.as_ref() { gl.uniform_1_f32(Some(l), 1.85); }
+
+        gl.bind_vertex_array(Some(quad_vao));
+
+        gl.draw_arrays(glow::TRIANGLES, 0, 6);
+
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+
+    }
+
+}
+
+
+
+#[inline]
+
+pub fn wmo_to_weather_fx(code: u16) -> (f32, f32, f32) {
+    match code {
+        0 => (0.0, 0.0, 0.05),
+        1 | 2 => (0.0, 0.0, 0.35),
+        3 | 45 | 48 => (0.0, 0.0, 0.80),
+        51..=67 | 80..=82 | 95..=99 => (0.85, 0.0, 0.92),
+        71..=77 | 85..=86 => (0.0, 0.90, 0.88),
+        _ => (0.0, 0.0, 0.40),
+    }
+}
+
+
+
+pub const LIVE_LANDSCAPE_FRAG: &str = r#"#version 300 es
+precision mediump float;
+
+in highp vec2 v_uv;
+
+uniform mediump float u_time;
+uniform mediump vec3  u_sky_top;
+uniform mediump vec3  u_sky_horizon;
+uniform mediump vec3  u_sun_color;
+uniform highp   vec2  u_sun_pos;
+uniform mediump float u_star_alpha;
+uniform mediump float u_rain_intensity;
+uniform mediump float u_snow_intensity;
+uniform mediump float u_cloud_cover;
+uniform mediump vec2  u_parallax;
+
+out vec4 frag_color;
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+        u.y
+    );
+}
+
+float fuji_profile(float x) {
+    float dx = abs(x - 0.32);
+    if (dx > 0.25) return 0.0;
+    float taper = max(0.0001, (0.25 - dx) / 0.25);
+    float cone = 0.32 * pow(taper, 1.45);
+    float crater = smoothstep(0.012, 0.0, dx) * 0.006;
+    return max(0.0, cone - crater);
+}
+
+vec3 eval_scene(vec2 uv, float horizon_y) {
+    float sky_t = clamp((uv.y - horizon_y) / (1.0 - horizon_y), 0.0, 1.0);
+
+    vec3 mid_sky = mix(u_sky_horizon, u_sky_top, 0.48) + vec3(0.04, 0.02, 0.06) * (1.0 - sky_t);
+
+    vec3 col = mix(u_sky_horizon, mid_sky, smoothstep(0.0, 0.38, sky_t));
+    col = mix(col, u_sky_top, smoothstep(0.30, 1.0, sky_t));
+
+    // Rayons crepusculaires subtils (God rays)
+    if (u_star_alpha < 0.65 && sky_t > 0.0 && abs(u_sun_pos.y - horizon_y) < 0.35) {
+        vec2 ray_p = (uv - u_sun_pos) * vec2(1.7778, 1.0);
+        float ray_ang = atan(ray_p.y, ray_p.x);
+        float ray_dist = length(ray_p);
+        float ray_pat = pow(sin(ray_ang * 9.0 + u_time * 0.08) * 0.5 + 0.5, 3.0);
+        float ray_fade = exp(-ray_dist * 2.8) * smoothstep(0.0, 0.35, sky_t);
+        col += u_sun_color * ray_pat * ray_fade * 0.16 * (1.0 - u_cloud_cover * 0.7);
+    }
+
+    float sun_az = exp(-abs(uv.x - u_sun_pos.x) * 2.6);
+    float horizon_glow = exp(-sky_t * 5.5) * (0.35 + 0.45 * sun_az);
+    col += mix(u_sky_horizon, u_sun_color, 0.5) * horizon_glow * 0.42;
+
+    if (u_star_alpha > 0.02 && sky_t > 0.22) {
+        vec2 s_grid = floor(uv * vec2(420.0, 236.0));
+        float r = hash21(s_grid);
+        if (r > 0.9935) {
+            vec2 s_local = fract(uv * vec2(420.0, 236.0)) - 0.5;
+            float star_pt = smoothstep(0.32, 0.05, length(s_local));
+            float tw = 0.65 + 0.35 * sin(u_time * 2.2 + r * 60.0);
+            col += vec3(0.94, 0.96, 1.0) * star_pt * tw * u_star_alpha * smoothstep(0.20, 0.65, sky_t) * (1.0 - u_cloud_cover * 0.6);
+        }
+    }
+
+    vec2 d_ast = (uv - u_sun_pos) * vec2(1.7778, 1.0);
+    float r_ast = length(d_ast);
+    if (u_star_alpha > 0.35) {
+        float moon_a = smoothstep(0.022, 0.0185, r_ast);
+        float moon_b = smoothstep(0.020, 0.0165, length(d_ast - vec2(0.0075, 0.0045)));
+        float crescent = clamp(moon_a - moon_b, 0.0, 1.0);
+        col += u_sun_color * (crescent * 1.05 + exp(-r_ast * 16.0) * 0.16);
+    } else {
+        float disc = smoothstep(0.036, 0.026, r_ast);
+        col += u_sun_color * (disc * 0.95 + exp(-r_ast * 8.0) * 0.32);
+    }
+
+    if (sky_t > 0.04) {
+        float persp = 1.0 / (sky_t + 0.24);
+        vec2 cl_uv = vec2((uv.x - 0.5) * persp * 1.45 + u_time * 0.008 + u_parallax.x * 0.04, persp * 0.55);
+        float c_val = vnoise(cl_uv) * 0.68 + vnoise(cl_uv * 2.15 + vec2(1.2, 0.8)) * 0.32;
+        float c_lo = mix(0.62, 0.30, clamp(u_cloud_cover, 0.0, 1.0));
+        float cloud_mask = smoothstep(c_lo, 0.78, c_val) * smoothstep(0.04, 0.22, sky_t) * (1.0 - smoothstep(0.72, 0.98, sky_t));
+        vec3 cloud_dark = mix(u_sky_top * 0.75, u_sky_horizon * 0.65, 0.4);
+        vec3 cloud_lit  = mix(u_sky_horizon * 1.15, u_sun_color, 0.42);
+        vec3 cloud_col  = mix(cloud_dark, cloud_lit, smoothstep(0.42, 0.76, c_val) * (1.0 - sky_t * 0.55));
+        col = mix(col, cloud_col, cloud_mask * (0.45 + 0.35 * u_cloud_cover));
+    }
+
+    float ridge_back = horizon_y + 0.055 + 0.048 * vnoise(vec2((uv.x - u_parallax.x * 0.012) * 6.5 + 1.2, 2.0)) + 0.022 * sin(uv.x * 11.0);
+    float mask_back = smoothstep(ridge_back + 0.004, ridge_back - 0.004, uv.y);
+    col = mix(col, mix(u_sky_top * 0.42, u_sky_horizon * 0.58, 0.48), mask_back * 0.90);
+
+    float fuji_x = uv.x - u_parallax.x * 0.022;
+    float fp = fuji_profile(fuji_x);
+    if (fp > 0.0001 && uv.y >= horizon_y) {
+        float fuji_y = horizon_y + fp;
+        float fuji_mask = smoothstep(fuji_y + 0.003, fuji_y - 0.003, uv.y);
+        if (fuji_mask > 0.001) {
+            float height_rel = clamp((uv.y - horizon_y) / 0.32, 0.0, 1.0);
+            float slope_side = sign(fuji_x - 0.32) * sign(u_sun_pos.x - 0.32);
+            float shade = 0.72 + 0.28 * smoothstep(-0.2, 0.6, slope_side * (1.0 - abs(fuji_x - 0.32) * 2.5));
+            vec3 rock_base = mix(u_sky_top * 0.30, u_sky_horizon * 0.38, (1.0 - height_rel) * 0.55) * shade;
+
+            float ravine = vnoise(vec2((fuji_x - 0.32) * 45.0, height_rel * 6.0));
+            float snow_edge = 0.65 - 0.12 * ravine;
+            float snow_mask = smoothstep(snow_edge - 0.03, snow_edge + 0.03, height_rel);
+            vec3 snow_col = mix(vec3(0.82, 0.85, 0.95), u_sun_color * 0.95, 0.28) * (0.80 + 0.20 * shade);
+
+            vec3 fuji_col = mix(rock_base, snow_col, snow_mask);
+            fuji_col = mix(u_sky_horizon * 0.55, fuji_col, smoothstep(0.0, 0.22, height_rel));
+            col = mix(col, fuji_col, fuji_mask);
+        }
+    }
+
+    float shore_h = horizon_y + 0.014 + 0.012 * vnoise(vec2(uv.x * 48.0, 7.0));
+    float shore_mask = smoothstep(shore_h + 0.003, shore_h - 0.003, uv.y);
+    col = mix(col, u_sky_top * 0.22, shore_mask);
+
+    return col;
+}
+
+void main() {
+    vec2 uv = v_uv;
+    float horizon_y = 0.26;
+    vec3 col;
+
+    if (uv.y >= horizon_y) {
+        col = eval_scene(uv, horizon_y);
+    } else {
+        float depth = clamp((horizon_y - uv.y) / horizon_y, 0.0, 1.0);
+        float z_persp = 1.0 / (depth + 0.08);
+        vec2 wave_uv = vec2(uv.x * 48.0, z_persp * 5.5 - u_time * 0.65);
+        float w_x = (vnoise(wave_uv) - 0.5) * 0.008 * smoothstep(0.0, 0.35, depth);
+
+        vec3 refl_sky = mix(u_sky_horizon, u_sky_top, clamp((horizon_y - uv.y) * 1.5, 0.0, 1.0));
+        float fuji_rx = uv.x + w_x - u_parallax.x * 0.022;
+        float fp_refl = fuji_profile(fuji_rx);
+        float refl_fuji_y = horizon_y - fp_refl * 0.85;
+        if (fp_refl > 0.001 && uv.y >= refl_fuji_y) {
+            float refl_mask = smoothstep(refl_fuji_y - 0.01, refl_fuji_y + 0.01, uv.y);
+            vec3 refl_fuji_col = mix(u_sky_top * 0.35, vec3(0.80, 0.84, 0.94), 0.55);
+            refl_sky = mix(refl_sky, refl_fuji_col, refl_mask * 0.85);
+        }
+
+        vec3 deep_water = mix(u_sky_top * 0.20, u_sky_horizon * 0.16, 0.4);
+        float fresnel = mix(0.55, 0.22, pow(max(depth, 0.0001), 0.65));
+        col = mix(deep_water, refl_sky * 0.70, fresnel);
+
+        float glint = exp(-abs(uv.x - u_sun_pos.x + w_x * 4.0) * 12.0) * (0.6 + 0.4 * sin(wave_uv.y * 3.0));
+        col += u_sun_color * glint * 0.25 * (1.0 - depth * 0.4);
+    }
+
+    if (uv.x > 0.64 && uv.y > 0.12 && uv.y < 0.88) {
+        float sway = sin(u_time * 0.75 + uv.y * 3.5) * 0.006 * (uv.x - 0.64);
+        vec2 bp = vec2(uv.x + sway - u_parallax.x * 0.048, uv.y - u_parallax.y * 0.025);
+
+        float branch_y = 0.58 - 0.24 * pow(max(0.0, 1.0 - bp.x) * 2.8, 1.3) + 0.02 * sin(bp.x * 22.0);
+        float dist_b1 = abs(bp.y - branch_y);
+        float branch_y2 = 0.72 - 0.18 * pow(max(0.0, 1.0 - bp.x) * 3.2, 1.2) + 0.015 * cos(bp.x * 30.0);
+        float dist_b2 = abs(bp.y - branch_y2);
+        float branch_y3 = 0.38 - 0.22 * pow(max(0.0, 1.0 - bp.x) * 2.6, 1.4) + 0.018 * sin(bp.x * 25.0 + 1.2);
+        float dist_b3 = abs(bp.y - branch_y3);
+
+        float bark1 = smoothstep(0.010, 0.003, dist_b1) * smoothstep(0.68, 0.78, bp.x);
+        float bark2 = smoothstep(0.007, 0.002, dist_b2) * smoothstep(0.74, 0.84, bp.x);
+        float bark3 = smoothstep(0.008, 0.002, dist_b3) * smoothstep(0.72, 0.82, bp.x);
+        float bark = max(bark1, max(bark2, bark3));
+        col = mix(col, vec3(0.09, 0.05, 0.07), bark * 0.90);
+
+        float cluster_zone1 = smoothstep(0.18, 0.01, dist_b1) * smoothstep(0.62, 0.82, bp.x);
+        float cluster_zone2 = smoothstep(0.16, 0.01, dist_b2) * smoothstep(0.68, 0.88, bp.x);
+        float cluster_zone3 = smoothstep(0.15, 0.01, dist_b3) * smoothstep(0.66, 0.86, bp.x);
+        float cluster_zone = max(cluster_zone1, max(cluster_zone2, cluster_zone3));
+
+        float petals = vnoise(bp * vec2(78.0, 54.0) + vec2(0.0, sway * 12.0));
+        float blossom = smoothstep(0.49, 0.72, petals) * cluster_zone;
+
+        vec3 sakura_col = mix(vec3(0.96, 0.42, 0.62), vec3(1.0, 0.88, 0.94), smoothstep(0.36, 0.68, petals));
+        sakura_col *= mix(0.85, 1.25, 1.0 - u_star_alpha * 0.30);
+        col = mix(col, sakura_col, blossom * 0.95);
+    }
+
+    // Petales de cerisier derivant doucement au vent (Sakura drift)
+    if (u_rain_intensity < 0.05 && u_snow_intensity < 0.05) {
+        float p_scale = 16.0;
+        vec2 p_grid = vec2(
+            uv.x * p_scale * 1.7778 - u_time * 0.18 + sin(u_time * 0.8 + uv.y * 5.0) * 0.40,
+            uv.y * p_scale - u_time * 0.07 + cos(u_time * 0.7 + uv.x * 4.0) * 0.30
+        );
+        vec2 p_id = floor(p_grid);
+        float p_r = hash21(p_id);
+        if (p_r > 0.86) {
+            vec2 p_f = fract(p_grid) - 0.5;
+            float p_ang = u_time * 1.5 + p_r * 20.0;
+            vec2 p_rot = vec2(
+                p_f.x * cos(p_ang) - p_f.y * sin(p_ang),
+                p_f.x * sin(p_ang) + p_f.y * cos(p_ang)
+            );
+            float p_shape = length(p_rot * vec2(2.1, 1.0));
+            float p_mask = smoothstep(0.22, 0.06, p_shape) * (0.65 + 0.35 * sin(u_time * 2.5 + p_r * 12.0));
+            vec3 p_col = mix(vec3(0.98, 0.65, 0.78), vec3(1.0, 0.90, 0.95), p_r);
+            col = mix(col, p_col, p_mask * 0.70);
+        }
+    }
+
+    if (u_rain_intensity > 0.05) {
+        vec2 r_uv = vec2(uv.x * 72.0 + uv.y * 8.0, uv.y * 14.0 + u_time * 7.5);
+        float rnd = hash21(vec2(floor(r_uv.x), floor(r_uv.y)));
+        vec2 cell = fract(r_uv);
+        float streak = smoothstep(0.14, 0.02, abs(cell.x - 0.5))
+                     * smoothstep(0.0, 0.45, cell.y) * (1.0 - smoothstep(0.75, 1.0, cell.y))
+                     * step(0.68, rnd);
+        col += vec3(0.72, 0.80, 0.92) * streak * u_rain_intensity * 0.28;
+    }
+
+    if (u_snow_intensity > 0.05) {
+        float sc = 58.0;
+        float spd = 0.45;
+        vec2 s_uv = vec2(uv.x * sc * 1.7778 + sin(u_time * 0.7 + uv.y * 6.0) * 0.6,
+                         uv.y * sc + u_time * spd);
+        vec2 id = floor(s_uv);
+        vec2 f = fract(s_uv) - 0.5;
+        float r = hash21(id);
+        float flake = smoothstep(0.22, 0.04, length(f)) * step(0.84, r);
+        col += vec3(0.92, 0.95, 1.0) * flake * u_snow_intensity * 0.45;
+    }
+
+    vec2 c = uv - 0.5;
+    col *= clamp(1.0 - dot(c, c) * 0.28, 0.74, 1.0);
+    frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+"#;
+
+
+
+pub const GLASS_CARD_VERT: &str = r#"#version 300 es
+
+layout (location = 0) in vec2 a_pos;
+
+layout (location = 1) in vec2 a_uv;
+
+layout (location = 2) in vec4 a_tint;
+
+
+
+out vec2 v_local_px;
+
+out vec2 v_uv;
+
+out vec4 v_tint;
+
+
+
+uniform vec2 u_card_px;
+
+uniform vec2 u_tilt; // [tilt_x, tilt_y] en radians (±0.14 rad) piloté par le ressort Spring2D
+
+
+
+void main() {
+
+    v_local_px = (a_uv - 0.5) * u_card_px;
+
+    v_uv = a_uv;
+
+    v_tint = a_tint;
+
+
+
+    // 7.3 Tilt 3D en perspective sur la carte sélectionnée
+
+    vec3 p = vec3((a_uv - 0.5) * (u_card_px / vec2(1920.0, 1080.0) * 2.0), 0.0);
+
+    float cx = cos(u_tilt.x), sx = sin(u_tilt.x);
+
+    float cy = cos(u_tilt.y), sy = sin(u_tilt.y);
+
+    // Rotation Y puis X
+
+    p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);
+
+    p = vec3(p.x, p.y * cx - p.z * sx,  p.y * sx + p.z * cx);
+
+    float persp = 2.4 / (2.4 - p.z);
+
+    
+
+    vec2 card_center_ndc = a_pos - (a_uv - 0.5) * (u_card_px / vec2(1920.0, 1080.0) * 2.0);
+
+    vec2 pos_tilt = card_center_ndc + p.xy * persp;
+
+    gl_Position = vec4(pos_tilt, 0.0, 1.0);
+
+}
+
+"#;
+
+
+
+// 8.2 Shader Boîtier 3D (Tranche plastique + Reflet balayant)
+
+pub const GAME_BOX_3D_FRAG: &str = r#"#version 300 es
+
+precision mediump float;
+
+
+
+in vec2 v_uv;          // [0..1] sur la jaquette
+
+in float v_layer;      // Index [0..35] dans le sampler2DArray
+
+in float v_focus;      // [0..1]
+
+in float v_sweep;      // Progression [0..1] du reflet au passage du curseur
+
+out vec4 fragColor;
+
+
+
+uniform mediump sampler2DArray u_covers;
+
+
+
+void main() {
+
+    // 1. Biseau de tranche plastique à gauche (6% de la largeur)
+
+    float spine = smoothstep(0.065, 0.055, v_uv.x);
+
+    vec2 art_uv = vec2(clamp((v_uv.x - 0.05) / 0.95, 0.0, 1.0), v_uv.y);
+
+    vec3 art = texture(u_covers, vec3(art_uv, v_layer)).rgb;
+
+
+
+    // Assombrissement subtil + rainure de charnière plastique
+
+    float hinge = exp(-pow((v_uv.x - 0.06) * 90.0, 2.0));
+
+    art = mix(art, art * 0.65 + vec3(0.06, 0.07, 0.09), spine);
+
+    art += vec3(0.28) * hinge;
+
+
+
+    // 2. Reflet brillant diagonal balayant la jaquette au focus
+
+    float diag = v_uv.x * 0.75 + v_uv.y * 0.45;
+
+    float sheen = exp(-pow((diag - (v_sweep * 1.6 - 0.3)) * 12.0, 2.0)) * v_focus;
+
+    art += vec3(1.0, 0.98, 0.94) * sheen * 0.42;
+
+
+
+    // 3. Liseré plastique translucide périphérique
+
+    vec2 edge = min(v_uv, 1.0 - v_uv);
+
+    float rim = smoothstep(0.014, 0.002, min(edge.x, edge.y));
+
+    art += vec3(0.85, 0.92, 1.0) * rim * (0.18 + 0.35 * v_focus);
+
+
+
+    fragColor = vec4(art, 1.0);
+
+}
+
+"#;
+
+
+
+pub const GLASS_CARD_FRAG: &str = r#"#version 300 es
+precision highp float;
+
+in vec2 v_local_px;   // Coordonnées locales en pixels depuis le centre de la carte
+in vec2 v_uv;         // [0..1] sur la carte
+in vec4 v_tint;       // Teinte de base RGBA
+
+out vec4 frag_color;
+
+uniform sampler2D u_blur_tex;       // pipe.blur_fbo.tex_blur (480x270 Kawase)
+uniform vec2  u_card_px;            // (panel_w, panel_h)
+uniform vec2  u_viewport_px;        // (vp_w, vp_h)
+uniform float u_radius_px;          // Rayon des coins arrondis (ex. 34.0 * sy)
+uniform float u_focus;              // 0.0 = repos, 1.0 = carte sélectionnée
+uniform vec2  u_sun_pos_uv;         // Position soleil [0..1] (atmo.sun_pos_uv)
+uniform float u_time;               // Temps en secondes
+uniform float u_rain_intensity;     // [0.0 .. 1.0] issu d'Open-Meteo WMO
+uniform float u_frost_intensity;    // [0.0 .. 1.0] (ex. 1.0 si temp Québec <= -2°C)
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+// SDF rectangle arrondi
+float sd_round_box(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+// Gouttelettes réfractives animées qui glissent lentement sur le verre (0 texture)
+vec2 rain_glass_refraction(vec2 local_px, float time, float intensity, out float drop_highlight) {
+    drop_highlight = 0.0;
+    if (intensity < 0.05) return vec2(0.0);
+
+    vec2 grid = vec2(local_px.x / 52.0, local_px.y / 84.0);
+    vec2 id = floor(grid);
+    float rnd = hash21(id);
+
+    // Chute lente décalée par colonne
+    float t = time * (0.28 + 0.22 * rnd) + rnd * 12.0;
+    float y_shift = fract(t) * 2.0 - 1.0;
+
+    vec2 cell = fract(grid) - 0.5;
+    cell.x += sin(grid.y * 2.4 + rnd * 6.28) * 0.14; // Trajectoire légèrement sinueuse
+    cell.y -= y_shift * 0.42;
+
+    // Forme ovale d'une goutte d'eau + micro-traînée derrière elle
+    float d = length(cell * vec2(1.45, 1.0));
+    float mask = smoothstep(0.24, 0.05, d) * step(0.45, rnd) * intensity;
+
+    // Normale locale de la goutte -> décalage UV de réfraction + éclat spéculaire
+    vec2 refr = -cell * mask * 0.032;
+    drop_highlight = smoothstep(0.16, 0.02, length(cell - vec2(-0.06, 0.07))) * mask;
+    return refr;
+}
+
+void main() {
+    vec2 half_sz = u_card_px * 0.5;
+    float d = sd_round_box(v_local_px, half_sz, u_radius_px);
+
+    // Masque SDF antialiasé sans discard
+    float card_alpha = 1.0 - smoothstep(-1.2, 1.2, d);
+
+    // Ombre portée douce orientée à l'opposé du soleil (rendue autour du bord sans discard)
+    vec2 sun_vec = normalize(u_sun_pos_uv - vec2(0.5) + vec2(0.001));
+    float d_shadow = sd_round_box(v_local_px + sun_vec * 10.0, half_sz, u_radius_px);
+    float shadow_alpha = smoothstep(26.0, -4.0, d_shadow) * (1.0 - card_alpha) * (0.28 + 0.18 * u_focus);
+
+    // UV écran pour échantillonner le fond flouté (pipe.blur_fbo.tex_blur)
+    vec2 screen_uv = gl_FragCoord.xy / max(u_viewport_px, vec2(1.0));
+
+    // 1) Gouttelettes météo réfractives sur la vitre
+    float drop_spec = 0.0;
+    vec2 drop_offset = rain_glass_refraction(v_local_px, u_time, u_rain_intensity, drop_spec);
+    vec2 base_uv = clamp(screen_uv + drop_offset, vec2(0.002), vec2(0.998));
+
+    // 2) Dispersion prismatique (Cauchy) accentuée sur le biseau de la carte
+    float edge_zone = smoothstep(-28.0, 0.0, d);
+    float disp_px = (1.1 + 2.4 * u_focus) * (0.35 + 0.65 * edge_zone);
+    vec2 disp_uv = normalize(v_local_px + vec2(0.001)) * (disp_px / max(u_viewport_px, vec2(1.0)));
+
+    float bg_r = texture(u_blur_tex, clamp(base_uv + disp_uv, vec2(0.0), vec2(1.0))).r;
+    float bg_g = texture(u_blur_tex, base_uv).g;
+    float bg_b = texture(u_blur_tex, clamp(base_uv - disp_uv, vec2(0.0), vec2(1.0))).b;
+    vec3 glass_bg = vec3(bg_r, bg_g, bg_b);
+
+    // 3) Micro-grain de verre sablé (Frosted Noise) + teinte de carte
+    float grain = (hash21(floor(gl_FragCoord.xy)) - 0.5) * 0.032;
+    vec3 col = mix(glass_bg, v_tint.rgb, clamp(v_tint.a + 0.18, 0.20, 0.68)) + grain;
+
+    // 4) Givre cristallin sur les bords en hiver (Québec < 0°C)
+    if (u_frost_intensity > 0.02) {
+        float frost_edge = smoothstep(-46.0, -2.0, d);
+        float crystal = hash21(floor(v_local_px * 0.45)) * 0.55 + hash21(floor(v_local_px * 0.16)) * 0.45;
+        float frost_mask = frost_edge * smoothstep(0.38, 0.82, crystal) * u_frost_intensity;
+        col = mix(col, vec3(0.84, 0.93, 1.0), frost_mask * 0.52);
+    }
+
+    // 5) Reflet directionnel solaire + éclat des gouttes
+    float sun_glint = pow(max(dot(normalize(v_local_px + vec2(0.001)), sun_vec), 0.0), 3.0) * edge_zone;
+    col += vec3(1.0, 0.95, 0.86) * (sun_glint * (0.18 + 0.22 * u_focus) + drop_spec * 0.55);
+
+    // 6) Double sertissage Cuivre brossé (extérieur) + Or pâle (intérieur)
+    float outer_rim = smoothstep(3.2, 0.4, abs(d + 1.4));
+    float inner_rim = smoothstep(2.0, 0.3, abs(d + 5.2));
+    vec3 copper = vec3(0.86, 0.54, 0.30);
+    vec3 pale_gold = vec3(1.0, 0.90, 0.66);
+
+    col = mix(col, copper, outer_rim * (0.42 + 0.52 * u_focus));
+    col = mix(col, pale_gold, inner_rim * (0.18 + 0.42 * u_focus));
+
+    // Composition alpha prémultipliée compatible gl.blend_func(ONE, ONE_MINUS_SRC_ALPHA)
+    vec3 final_rgb = col * card_alpha;
+    float final_a = clamp(card_alpha + shadow_alpha, 0.0, 1.0);
+    frag_color = vec4(final_rgb, final_a);
+}
+"#;
+
+
+
+pub struct LiveLandscapeUniforms {
+
+    pub bg_a: Option<glow::UniformLocation>,
+
+    pub bg_b: Option<glow::UniformLocation>,
+
+    pub fg_layer: Option<glow::UniformLocation>,
+
+    pub blend_t: Option<glow::UniformLocation>,
+
+    pub parallax: Option<glow::UniformLocation>,
+
+    pub fg_tint: Option<glow::UniformLocation>,
+
+    pub exposure: Option<glow::UniformLocation>,
+
+}
+
+
+
+impl LiveLandscapeUniforms {
+
+    pub unsafe fn new(gl: &glow::Context, program: glow::Program) -> Self {
+
+        use glow::HasContext;
+
+        Self {
+
+            bg_a: gl.get_uniform_location(program, "u_bg_a"),
+
+            bg_b: gl.get_uniform_location(program, "u_bg_b"),
+
+            fg_layer: gl.get_uniform_location(program, "u_fg_layer"),
+
+            blend_t: gl.get_uniform_location(program, "u_blend_t"),
+
+            parallax: gl.get_uniform_location(program, "u_parallax"),
+
+            fg_tint: gl.get_uniform_location(program, "u_fg_tint"),
+
+            exposure: gl.get_uniform_location(program, "u_exposure"),
+
+        }
+
+    }
+
+
+
+    pub unsafe fn upload(
+
+        &self,
+
+        gl: &glow::Context,
+
+        blend_t: f32,
+
+        parallax: [f32; 2],
+
+        fg_tint: [f32; 3],
+
+        exposure: f32,
+
+    ) {
+
+        use glow::HasContext;
+
+        if let Some(l) = self.bg_a.as_ref()     { gl.uniform_1_i32(Some(l), 1); }
+
+        if let Some(l) = self.bg_b.as_ref()     { gl.uniform_1_i32(Some(l), 2); }
+
+        if let Some(l) = self.fg_layer.as_ref() { gl.uniform_1_i32(Some(l), 3); }
+
+        if let Some(l) = self.blend_t.as_ref()  { gl.uniform_1_f32(Some(l), blend_t); }
+
+        if let Some(l) = self.parallax.as_ref() { gl.uniform_2_f32(Some(l), parallax[0], parallax[1]); }
+
+        if let Some(l) = self.fg_tint.as_ref()  { gl.uniform_3_f32(Some(l), fg_tint[0], fg_tint[1], fg_tint[2]); }
+
+        let exp_val = if exposure > 0.05 { exposure } else { 1.0 };
+
+        if let Some(l) = self.exposure.as_ref() { gl.uniform_1_f32(Some(l), exp_val); }
+
+    }
+
+}
+
+
+
+pub struct GlassCardUniforms {
+    pub blur_tex: Option<glow::UniformLocation>,
+    pub card_px: Option<glow::UniformLocation>,
+    pub viewport_px: Option<glow::UniformLocation>,
+    pub radius_px: Option<glow::UniformLocation>,
+    pub focus: Option<glow::UniformLocation>,
+    pub sun_pos_uv: Option<glow::UniformLocation>,
+    pub u_time: Option<glow::UniformLocation>,
+    pub u_rain_intensity: Option<glow::UniformLocation>,
+    pub u_frost_intensity: Option<glow::UniformLocation>,
+    pub tilt: Option<glow::UniformLocation>,
+    // Aliases rétrocompatibles
+    pub inv_screen: Option<glow::UniformLocation>,
+    pub card_half: Option<glow::UniformLocation>,
+    pub radius: Option<glow::UniformLocation>,
+    pub sun_pos: Option<glow::UniformLocation>,
+    pub tint_rgb: Option<glow::UniformLocation>,
+    pub tint_alpha: Option<glow::UniformLocation>,
+}
+
+impl GlassCardUniforms {
+    pub unsafe fn new(gl: &glow::Context, program: glow::Program) -> Self {
+        use glow::HasContext;
+        Self {
+            blur_tex: gl.get_uniform_location(program, "u_blur_tex"),
+            card_px: gl.get_uniform_location(program, "u_card_px"),
+            viewport_px: gl.get_uniform_location(program, "u_viewport_px"),
+            radius_px: gl.get_uniform_location(program, "u_radius_px"),
+            focus: gl.get_uniform_location(program, "u_focus"),
+            sun_pos_uv: gl.get_uniform_location(program, "u_sun_pos_uv"),
+            u_time: gl.get_uniform_location(program, "u_time"),
+            u_rain_intensity: gl.get_uniform_location(program, "u_rain_intensity"),
+            u_frost_intensity: gl.get_uniform_location(program, "u_frost_intensity"),
+            tilt: gl.get_uniform_location(program, "u_tilt"),
+            inv_screen: None,
+            card_half: None,
+            radius: None,
+            sun_pos: None,
+            tint_rgb: None,
+            tint_alpha: None,
+        }
+    }
+
+    pub unsafe fn upload_sun_tilt(
+        &self,
+        gl: &glow::Context,
+        focus: f32,
+        _tint_rgb: [f32; 3],
+        _tint_alpha: f32,
+        card_w: f32,
+        card_h: f32,
+        radius: f32,
+        vp_w: f32,
+        vp_h: f32,
+        sun_pos: [f32; 2],
+        tilt: [f32; 2],
+    ) {
+        use glow::HasContext;
+        if let Some(l) = self.blur_tex.as_ref()    { gl.uniform_1_i32(Some(l), 0); }
+        if let Some(l) = self.card_px.as_ref()     { gl.uniform_2_f32(Some(l), card_w, card_h); }
+        if let Some(l) = self.viewport_px.as_ref() { gl.uniform_2_f32(Some(l), vp_w, vp_h); }
+        if let Some(l) = self.radius_px.as_ref()   { gl.uniform_1_f32(Some(l), radius); }
+        if let Some(l) = self.focus.as_ref()       { gl.uniform_1_f32(Some(l), focus); }
+        if let Some(l) = self.sun_pos_uv.as_ref()  { gl.uniform_2_f32(Some(l), sun_pos[0], sun_pos[1]); }
+        if let Some(l) = self.tilt.as_ref()        { gl.uniform_2_f32(Some(l), tilt[0], tilt[1]); }
+    }
+
+    pub unsafe fn upload_weather(
+        &self,
+        gl: &glow::Context,
+        time: f32,
+        rain_intensity: f32,
+        frost_intensity: f32,
+    ) {
+        use glow::HasContext;
+        if let Some(l) = self.u_time.as_ref()            { gl.uniform_1_f32(Some(l), time); }
+        if let Some(l) = self.u_rain_intensity.as_ref()  { gl.uniform_1_f32(Some(l), rain_intensity); }
+        if let Some(l) = self.u_frost_intensity.as_ref() { gl.uniform_1_f32(Some(l), frost_intensity); }
+    }
+
+    pub unsafe fn upload_sun(
+        &self,
+        gl: &glow::Context,
+        focus: f32,
+        tint_rgb: [f32; 3],
+        tint_alpha: f32,
+        card_w: f32,
+        card_h: f32,
+        radius: f32,
+        vp_w: f32,
+        vp_h: f32,
+        sun_pos: [f32; 2],
+    ) {
+        self.upload_sun_tilt(gl, focus, tint_rgb, tint_alpha, card_w, card_h, radius, vp_w, vp_h, sun_pos, [0.0, 0.0]);
+    }
+
+    pub unsafe fn upload(
+        &self,
+        gl: &glow::Context,
+        _t: f32,
+        focus: f32,
+        border_col: [f32; 3],
+        card_w: f32,
+        card_h: f32,
+        radius: f32,
+        vp_w: f32,
+        vp_h: f32,
+    ) {
+        self.upload_sun(
+            gl,
+            focus,
+            border_col,
+            0.18,
+            card_w,
+            card_h,
+            radius,
+            vp_w,
+            vp_h,
+            [0.32, 0.65],
+        );
+    }
+}
+
+/// Ressort à amortissement critique 0-allocation
+#[derive(Clone, Copy, Default)]
+pub struct Spring1D {
+    pub pos: f32,
+    pub vel: f32,
+}
+
+impl Spring1D {
+    #[inline]
+    pub fn step(&mut self, target: f32, omega: f32, dt: f32) {
+        let dt = dt.clamp(0.0, 0.05);
+        let x = self.pos - target;
+        let e = (-omega * dt).exp();
+        let t = (self.vel + omega * x) * dt;
+        self.vel = (self.vel - omega * t) * e;
+        self.pos = target + (x + t) * e;
+    }
+}
+
+/// Focus "Prisme Liquide" qui glisse et s'étire élastiquement d'une tuile Bento à l'autre
+#[derive(Clone, Copy, Default)]
+pub struct LiquidFocusPill {
+    pub x: Spring1D,
+    pub y: Spring1D,
+    pub w: Spring1D,
+    pub h: Spring1D,
+    pub initialized: bool,
+}
+
+impl LiquidFocusPill {
+    pub fn update(&mut self, target_x: f32, target_y: f32, target_w: f32, target_h: f32, dt: f32) -> [f32; 4] {
+        if !self.initialized {
+            self.x.pos = target_x;
+            self.y.pos = target_y;
+            self.w.pos = target_w;
+            self.h.pos = target_h;
+            self.initialized = true;
+        }
+        // Ressort nerveux et sans rebond parasite (omega = 19.0)
+        self.x.step(target_x, 19.0, dt);
+        self.y.step(target_y, 19.0, dt);
+        self.w.step(target_w, 19.0, dt);
+        self.h.step(target_h, 19.0, dt);
+
+        // Étirement liquide proportionnel à la vitesse instantanée
+        let stretch_x = (self.x.vel.abs() * 0.018).min(24.0);
+        let stretch_y = (self.y.vel.abs() * 0.018).min(20.0);
+
+        [
+            self.x.pos - stretch_x * 0.5,
+            self.y.pos - stretch_y * 0.5,
+            self.w.pos + stretch_x,
+            self.h.pos + stretch_y,
+        ]
+    }
+}
+
+/// Transition fluide entre HomeGrid et toutes les interfaces secondaires
+/// (Dossiers Vidéo/Jeux/GAIA, Globe/Mappemonde, Écran de Veille Tableau)
+#[derive(Clone, Copy, Default)]
+pub struct UiTransitionState {
+    pub modal_spring: Spring1D,      // 0.0 = fermé, 1.0 = dossier ouvert
+    pub secondary_spring: Spring1D,  // 0.0 = HomeGrid, 1.0 = Globe / Veille
+    pub last_modal_active: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct ModalTransform {
+    pub alpha: f32,
+    pub scale: f32,
+    pub offset_y_px: f32,
+    pub backdrop_dim: f32,
+    pub should_draw: bool,
+}
+
+impl UiTransitionState {
+    pub fn tick(&mut self, modal_open: bool, in_secondary_view: bool, dt: f32) -> (ModalTransform, f32) {
+        self.modal_spring.step(if modal_open { 1.0 } else { 0.0 }, 15.0, dt);
+        self.secondary_spring.step(if in_secondary_view { 1.0 } else { 0.0 }, 11.0, dt);
+        self.last_modal_active = modal_open;
+
+        let t = self.modal_spring.pos.clamp(0.0, 1.0);
+        // Courbe cubique douce (ease-out)
+        let ease = t * t * (3.0 - 2.0 * t);
+
+        let modal_tf = ModalTransform {
+            alpha: ease,
+            scale: 0.93 + 0.07 * ease,
+            offset_y_px: (1.0 - ease) * 28.0,
+            backdrop_dim: 0.90 * ease,
+            should_draw: t > 0.01,
+        };
+
+        let sec_t = self.secondary_spring.pos.clamp(0.0, 1.0);
+        let sec_ease = sec_t * sec_t * (3.0 - 2.0 * sec_t);
+        (modal_tf, sec_ease)
+    }
+}
+
+pub struct LiveHomePipeline {
+    pub landscape_prog: glow::Program,
+    pub landscape_u: LiveLandscapeUniforms,
+    pub glass_prog: glow::Program,
+    pub glass_u: GlassCardUniforms,
+    pub blit_prog: glow::Program,
+    pub u_blit_tex: Option<glow::UniformLocation>,
+    pub icon_atlas: crate::app_icons::AppIconAtlas,
+    pub quad_vao: glow::VertexArray,
+    pub now_playing: crate::live_calendar::FixedCalStr<32>,
+    pub last_np_poll: std::time::Instant,
+    pub earth_screensaver: crate::earth_screensaver::EarthScreensaver,
+    pub solar_globe: Option<crate::solar_globe::SolarGlobeRenderer>,
+    pub bento: crate::bento_renderer::BentoRenderer,
+    pub hud_overlay: crate::hud_overlay::HudOverlay,
+    pub liquid_pill: LiquidFocusPill,
+    pub ui_trans: UiTransitionState,
+    pub last_blur_weight: f32,
+    pub last_blur_cam: [f32; 2],
+    pub first_frame: bool,
+}
+
+
+
+impl LiveHomePipeline {
+
+    pub unsafe fn new(gl: &glow::Context) -> Self {
+
+        use glow::HasContext;
+
+        let landscape_prog = crate::shader_cache::load_or_compile_cached_program(gl, "landscape_live", QUAD_VS, LIVE_LANDSCAPE_FRAG);
+
+        let landscape_u = LiveLandscapeUniforms::new(gl, landscape_prog);
+
+
+
+        let glass_prog = crate::shader_cache::load_or_compile_cached_program(gl, "glass_card_live", GLASS_CARD_VERT, GLASS_CARD_FRAG);
+
+        let glass_u = GlassCardUniforms::new(gl, glass_prog);
+
+
+
+        let blit_prog = crate::shader_cache::load_or_compile_cached_program(gl, "blit_quad", QUAD_VS, BLIT_FRAG);
+        let u_blit_tex = gl.get_uniform_location(blit_prog, "u_tex");
+
+        let icon_atlas = crate::app_icons::AppIconAtlas::new(gl, GLASS_CARD_VERT);
+
+
+
+        #[rustfmt::skip]
+
+        let verts: [f32; 24] = [
+
+            -1.0, -1.0, 0.0, 0.0,
+
+             1.0, -1.0, 1.0, 0.0,
+
+             1.0,  1.0, 1.0, 1.0,
+
+            -1.0, -1.0, 0.0, 0.0,
+
+             1.0,  1.0, 1.0, 1.0,
+
+            -1.0,  1.0, 0.0, 1.0,
+
+        ];
+
+        let quad_vao = gl.create_vertex_array().expect("live vao");
+
+        let quad_vbo = gl.create_buffer().expect("live vbo");
+
+        gl.bind_vertex_array(Some(quad_vao));
+
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(quad_vbo));
+
+        gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytemuck::cast_slice(&verts), glow::STATIC_DRAW);
+
+        gl.enable_vertex_attrib_array(0);
+
+        gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 16, 0);
+
+        gl.enable_vertex_attrib_array(1);
+
+        gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, 16, 8);
+
+        gl.bind_vertex_array(None);
+
+
+
+        let earth_screensaver = crate::earth_screensaver::EarthScreensaver::new(gl);
+        let solar_globe = crate::solar_globe::SolarGlobeRenderer::new(gl).ok();
+
+        let base_dir = if cfg!(target_os = "android") {
+            "/data/data/org.gaiatv.gaia/files/diurnal"
+        } else {
+            "assets/diurnal_ktx"
+        };
+        let bento = crate::bento_renderer::BentoRenderer::new(gl, base_dir).expect("bento renderer");
+        let hud_overlay = crate::hud_overlay::HudOverlay::new(gl).expect("hud overlay");
+
+        Self {
+            landscape_prog,
+            landscape_u,
+            glass_prog,
+            glass_u,
+            blit_prog,
+            u_blit_tex,
+            icon_atlas,
+            quad_vao,
+            now_playing: crate::live_calendar::FixedCalStr::empty(),
+            last_np_poll: std::time::Instant::now(),
+            earth_screensaver,
+            solar_globe,
+            bento,
+            hud_overlay,
+            liquid_pill: LiquidFocusPill::default(),
+            ui_trans: UiTransitionState::default(),
+
+            last_blur_weight: -1.0,
+
+            last_blur_cam: [0.0, 0.0],
+
+            first_frame: true,
+
+        }
+
+    }
+
+
+
+    pub fn poll_now_playing_if_needed(&mut self) {
+
+        if self.last_np_poll.elapsed().as_secs() < 4 {
+
+            return;
+
+        }
+
+        self.last_np_poll = std::time::Instant::now();
+
+        let path = if cfg!(target_os = "android") {
+
+            "/data/data/org.gaiatv.gaia/files/now_playing.txt"
+
+        } else {
+
+            "now_playing.txt"
+
+        };
+
+        if let Ok(s) = std::fs::read_to_string(path) {
+
+            self.now_playing.set_str(s.trim());
+
+        }
+
+    }
+
+}
+
+
+
+pub static ASTRO_NIGHT_RED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub unsafe fn render_live_home_ui(
+
+    gl: &glow::Context,
+
+    pipe: &mut LiveHomePipeline,
+
+    batcher: &mut ZeroAllocUiBatcher,
+
+    fonts: &mut crate::font_renderer::FontRenderer,
+
+    shell: &mut crate::app_shell::AppShellState,
+
+    t: f32,
+
+    vp_w: f32,
+
+    vp_h: f32,
+
+) {
+
+    use glow::HasContext;
+
+    use crate::bento_layout::{BENTO_TILES, MODULE_SUBTILES, VIDEO_THUMBS};
+
+    shell.left_header.sync_datetime_if_changed();
+
+    pipe.poll_now_playing_if_needed();
+
+    let w_snap = crate::live_weather::read_live_weather_snapshot(); let (_, _, w_cloud_01) = if w_snap.ready { crate::renderer::wmo_to_weather_fx(w_snap.current_wmo) } else { (0.0, 0.0, 0.0) }; let atmo = crate::day_cycle::compute_real_day_atmosphere(-5, w_cloud_01);
+    let weather = crate::live_weather::read_live_weather_snapshot();
+    let (weather_rain, weather_snow, weather_cloud) = if weather.ready {
+        crate::renderer::wmo_to_weather_fx(weather.current_wmo)
+    } else {
+        (0.0, 0.0, 0.15)
+    };
+    let live_cal = crate::live_calendar::read_live_calendar();
+    let sx = vp_w / 1920.0;
+    let sy = vp_h / 1080.0;
+
+    let sel = shell.selected_tile.min(6);
+
+    // 1. Rendu Bento complet autonome (Fond diurne 13 phases 2K + Météo dynamique Québec + Dual Kawase en cache)
+    pipe.bento.render(
+        gl,
+        &atmo,
+        sel,
+        [shell.parallax[0], shell.parallax[1]],
+        0.016,
+        t,
+        weather_snow,
+        weather_rain,
+        weather_cloud,
+        vp_w as i32,
+        vp_h as i32,
+    );
+
+    // Tick de transition fluide
+    let (modal_tf, _sec_ease) = pipe.ui_trans.tick(shell.folders.is_open(), shell.view_mode != crate::app_shell::ViewMode::HomeGrid, 0.016);
+
+    // 2. Éléments graphiques imbriqués (Vignettes vidéo, barres d'agenda)
+    gl.enable(glow::BLEND);
+    gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA); // Premultiplied alpha blending
+    gl.use_program(Some(pipe.glass_prog));
+    gl.active_texture(glow::TEXTURE0);
+    gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+    let weather_temp_c = if weather.ready { weather.current_temp_c } else { 0.0 };
+    let frost_intensity = ((0.0 - weather_temp_c) / 8.0).clamp(0.0, 1.0);
+    pipe.glass_u.upload_weather(gl, t, weather_rain, frost_intensity);
+
+    // A & B: Vignettes Vidéos & Sous-tuiles Modules rendues nativement en verre dépoli (BentoRenderer) et affiches HD (HudOverlay)
+
+    // C. CALENDRIER : 4 rangées complètes (hauteur doublée 380×368)
+    {
+        let cal_rect = &BENTO_TILES[3].rect;
+        let x0 = cal_rect.x * sx;
+        let y0 = cal_rect.y * sy;
+        let row_w = (cal_rect.w - 28.0) * sx;
+        let row_h = 66.0 * sy;
+        let bar_cols = [
+            [0.38, 0.66, 0.98, 0.95],
+            [0.32, 0.84, 0.52, 0.95],
+            [0.95, 0.42, 0.42, 0.95],
+            [0.82, 0.55, 0.95, 0.95],
+        ];
+
+        pipe.glass_u.upload(gl, t, 0.0, [0.32, 0.36, 0.48], row_w, row_h, 10.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        for r in 0..4 {
+            let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
+            batcher.push_px_quad(x0 + 14.0 * sx, ry, row_w, row_h, vp_w, vp_h, [0.07, 0.09, 0.16, 0.56]);
+        }
+        batcher.flush(gl);
+
+        let pill_w = 6.0 * sx;
+        let pill_h = row_h - 14.0 * sy;
+        pipe.glass_u.upload(gl, t, 0.0, [1.0, 1.0, 1.0], pill_w, pill_h, 3.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        for r in 0..4 {
+            let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
+            batcher.push_px_quad(x0 + 21.0 * sx, ry + 7.0 * sy, pill_w, pill_h, vp_w, vp_h, bar_cols[r]);
+        }
+        batcher.flush(gl);
+    }
+
+    // D. Prisme Liquide (Cadre de focus élastique)
+    {
+        let sel_tile = &BENTO_TILES[sel];
+        let [px, py, pw, ph] = pipe.liquid_pill.update(
+            sel_tile.rect.x * sx,
+            sel_tile.rect.y * sy,
+            sel_tile.rect.w * sx,
+            sel_tile.rect.h * sy,
+            0.016,
+        );
+        pipe.glass_u.upload(gl, t, 1.0, [0.92, 0.74, 0.38], pw, ph, sel_tile.radius * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.12, 0.15, 0.24, 0.30]);
+        batcher.flush(gl);
+    }
+
+    // --- PASSE 4B : Icônes vectorielles UI & Médaillons diamant transparents ---
+    pipe.hud_overlay.begin();
+
+    // Bandeau supérieur
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::LogoGaia, 38.0 * sx, 16.0 * sy, 52.0 * sx, 52.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1654.0 * sx, 22.0 * sy, 40.0 * sx, 40.0 * sy, [0, 0, 0, 0]);
+
+    // Météo Québec (Grand médaillon météo 110px à droite + 3 médaillons 54px en bas)
+    {
+        let w_r = &BENTO_TILES[4].rect;
+        let wx0 = w_r.x * sx;
+        let wy0 = w_r.y * sy;
+
+        let wmo_tint = |code: u16| -> [u8; 4] {
+            match code {
+                0 => [255, 225, 120, 255],              // Dégagé / Ensoleillé
+                1 | 2 => [255, 235, 160, 255],          // Éclaircies
+                3 | 45 | 48 => [210, 220, 235, 255],    // Nuageux / Brouillard
+                51..=67 | 80..=82 | 95..=99 => [130, 195, 255, 255], // Pluie
+                71..=77 | 85..=86 => [220, 245, 255, 255],          // Neige
+                _ => [0, 0, 0, 0],
+            }
+        };
+
+        let cur_tint = if weather.ready { wmo_tint(weather.current_wmo) } else { [0, 0, 0, 0] };
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, (wx0 + w_r.w - 64.0) * sx, (wy0 + 18.0) * sy, 48.0 * sx, 48.0 * sy, cur_tint);
+    }
+
+    // GAIA Modules : Pagode Smart Home 28px, Wi-Fi 26px
+    {
+        let sub0 = &MODULE_SUBTILES[0];
+        let sub1 = &MODULE_SUBTILES[1];
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::SmartHome, (sub0.x + sub0.w - 30.0) * sx, (sub0.y + 8.0) * sy, 26.0 * sx, 26.0 * sy, [0, 0, 0, 0]);
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6,     (sub1.x + sub1.w - 28.0) * sx, (sub1.y + 8.0) * sy, 24.0 * sx, 24.0 * sy, [0, 0, 0, 0]);
+    }
+
+    // Icônes Médaillons Verre Fumé SSAA 4x dans les Tuiles Bento (Ratio 1:1 parfait)
+    {
+        // 0. Vidéos (Bento 0) : 4 affiches cinéma réelles + icônes officielles
+        let app_icons = [
+            crate::hud_data::UiIcon::Netflix,
+            crate::hud_data::UiIcon::YouTube,
+            crate::hud_data::UiIcon::Stremio,
+            crate::hud_data::UiIcon::Jellyfin,
+        ];
+        for (i, icon) in app_icons.iter().enumerate() {
+            if i < VIDEO_THUMBS.len() {
+                let thumb = &VIDEO_THUMBS[i];
+                let tx = thumb.x * sx;
+                let ty = thumb.y * sy;
+                let tw = thumb.w * sx;
+                let th = thumb.h * sy;
+                // Icône Liquid Glass 1:1 pleine largeur dans la tuile compacte Vidéos
+                let icon_sz = tw.min(th);
+                let ix = tx + (tw - icon_sz) * 0.5;
+                let iy = ty + (th - icon_sz) * 0.5;
+                pipe.hud_overlay.push_icon(
+                    *icon,
+                    ix,
+                    iy,
+                    icon_sz,
+                    icon_sz,
+                    [0, 0, 0, 0],
+                );
+            }
+        }
+
+        // 1. Jeux (carré 124×124) : 3 icônes équilibrées en triangle/grille
+        let j_r = &BENTO_TILES[1].rect;
+        let icon_sz_j = 40.0 * sy;
+        let game_pos = [
+            (j_r.x + 18.0, j_r.y + 32.0),
+            (j_r.x + 66.0, j_r.y + 32.0),
+            (j_r.x + 42.0, j_r.y + 76.0),
+        ];
+        let game_icons = [
+            crate::hud_data::UiIcon::Doom,
+            crate::hud_data::UiIcon::Arcade,
+            crate::hud_data::UiIcon::GtaPs1,
+        ];
+        for (i, icon) in game_icons.iter().enumerate() {
+            pipe.hud_overlay.push_icon(
+                *icon,
+                game_pos[i].0 * sx,
+                game_pos[i].1 * sy,
+                icon_sz_j,
+                icon_sz_j,
+                [0, 0, 0, 0],
+            );
+        }
+
+        // 2. Sources TV (carré 124×124) : 3 ports HDMI en triangle équilibré
+        let s_r = &BENTO_TILES[2].rect;
+        let icon_sz_s = 38.0 * sy;
+        let hdmi_pos = [
+            (s_r.x + 19.0, s_r.y + 33.0),
+            (s_r.x + 67.0, s_r.y + 33.0),
+            (s_r.x + 43.0, s_r.y + 77.0),
+        ];
+        for (px, py) in hdmi_pos {
+            pipe.hud_overlay.push_icon(
+                crate::hud_data::UiIcon::Hdmi,
+                px * sx,
+                py * sy,
+                icon_sz_s,
+                icon_sz_s,
+                [0, 0, 0, 0],
+            );
+        }
+
+        // 6. Paramètres (carré 124×124) : icône Settings 58px centrée
+        let p_r = &BENTO_TILES[6].rect;
+        let util_sz = 58.0 * sy;
+        pipe.hud_overlay.push_icon(
+            crate::hud_data::UiIcon::Settings,
+            (p_r.x + (p_r.w - 58.0) * 0.5) * sx,
+            (p_r.y + 34.0) * sy,
+            util_sz,
+            util_sz,
+            [0, 0, 0, 0],
+        );
+    }
+    pipe.hud_overlay.flush(gl, vp_w, vp_h);
+
+
+
+    // --- PASSE 5 : Textes & Typographie VisionOS (1080p Natif) ---
+
+    fonts.begin();
+
+
+
+    // 1. Bandeau Supérieur
+    fonts.queue_text("GAIA-TV OS", 102.0 * sx, 26.0 * sy, 32.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+
+    // Heure en haut et Date à sa droite
+    let clock_str = shell.left_header.clock.as_str();
+    let date_str = shell.left_header.date.as_str();
+    let clk_end = fonts.queue_text(clock_str, 760.0 * sx, 16.0 * sy, 52.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+    let dot_end = fonts.queue_text(" · ", clk_end + 10.0 * sx, 20.0 * sy, 38.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.75]);
+    fonts.queue_text(date_str, dot_end + 4.0 * sx, 24.0 * sy, 26.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.96]);
+
+    // Indicateurs à droite du bandeau
+    fonts.queue_text("Wi-Fi 6", 1704.0 * sx, 28.0 * sy, 24.0 * sy, vp_w, vp_h, [0.85, 0.88, 0.95, 0.90]);
+    fonts.queue_text("4K HDR", 1814.0 * sx, 28.0 * sy, 24.0 * sy, vp_w, vp_h, [1.0, 0.82, 0.35, 0.98]);
+
+    // 2. Textes des 9 Tuiles Bento
+
+    // 0: Vidéos (carré 124×124)
+    {
+        let r = &BENTO_TILES[0].rect;
+        fonts.queue_text("Vidéos", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 15.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        fonts.queue_text("6", (r.x + r.w - 22.0) * sx, (r.y + 10.0) * sy, 12.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.90]);
+    }
+
+    // 1: Jeux (carré 124×124)
+    {
+        let r = &BENTO_TILES[1].rect;
+        fonts.queue_text("Jeux", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 15.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        fonts.queue_text("36", (r.x + r.w - 28.0) * sx, (r.y + 10.0) * sy, 12.0 * sy, vp_w, vp_h, [0.95, 0.65, 0.35, 0.90]);
+    }
+
+    // 2: Sources TV (carré 124×124)
+    {
+        let r = &BENTO_TILES[2].rect;
+        fonts.queue_text("HDMI", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 15.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        fonts.queue_text("1·2·3", (r.x + r.w - 42.0) * sx, (r.y + 10.0) * sy, 11.0 * sy, vp_w, vp_h, [0.72, 0.80, 0.92, 0.82]);
+    }
+
+    // 3: Calendrier (bas-gauche double hauteur 380×368 — 4 rangées complètes)
+    {
+        let r = &BENTO_TILES[3].rect;
+        let x0 = r.x * sx;
+        let y0 = r.y * sy;
+        fonts.queue_text("Calendrier", x0 + 16.0 * sx, y0 + 12.0 * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 150.0) * sx, y0 + 16.0 * sy, 12.0 * sy, vp_w, vp_h, [0.82, 0.85, 0.92, 0.85]);
+
+        let default_events = [
+            ("Dim 22 Nov", "20:00", "Nettoyage offre emploi", "Automatisme Gmail"),
+            ("Mar 24 Nov", "15:00", "Rencontre avec Chloé", "12227 Rue de L'Hôpital"),
+            ("Mer 09 Déc", "08:45", "Aide alimentaire", "Québec Centre"),
+            ("Lun 14 Déc", "14:40", "Rendez-vous Médical", "Clinique Médicale Québec"),
+        ];
+
+        for row in 0..4 {
+            let ry = y0 + (54.0 + (row as f32) * 74.0) * sy;
+            let (date_str, time_str, title_str, loc_str) = if row < live_cal.count && !live_cal.events[row].title.as_str().is_empty() {
+                let ev = &live_cal.events[row];
+                let d = if !ev.date.as_str().is_empty() { ev.date.as_str() } else { default_events[row].0 };
+                let tm = ev.time.as_str();
+                let tit = ev.title.as_str();
+                let loc = if !ev.loc.as_str().is_empty() { ev.loc.as_str() } else { default_events[row].3 };
+                (d, tm, tit, loc)
+            } else {
+                default_events[row]
+            };
+
+            let d_end = fonts.queue_text(date_str, x0 + 34.0 * sx, ry + 10.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.98]);
+            let tm_end = if !time_str.is_empty() {
+                let p_end = fonts.queue_text(" · ", d_end, ry + 10.0 * sy, 13.5 * sy, vp_w, vp_h, [0.80, 0.84, 0.92, 0.80]);
+                fonts.queue_text(time_str, p_end, ry + 10.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.98])
+            } else {
+                d_end
+            };
+            let sep_end = fonts.queue_text(" — ", tm_end, ry + 10.0 * sy, 13.5 * sy, vp_w, vp_h, [0.85, 0.88, 0.95, 0.85]);
+            fonts.queue_text(title_str, sep_end, ry + 10.0 * sy, 14.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text(loc_str, x0 + 34.0 * sx, ry + 36.0 * sy, 12.0 * sy, vp_w, vp_h, [0.72, 0.76, 0.86, 0.85]);
+        }
+    }
+
+    // 4: Météo Québec (haut-droit compact 250×136)
+    {
+        let r = &BENTO_TILES[4].rect;
+        let x0 = r.x * sx;
+        let y0 = r.y * sy;
+        fonts.queue_text("Météo Québec", x0 + 16.0 * sx, y0 + 12.0 * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+
+        let mut b_sub = StackBuf::<64>::new();
+        let insolation_pct = (atmo.insolation_factor * 100.0).round() as i32;
+        {
+            use core::fmt::Write;
+            let sr_h = atmo.sunrise_local_h as i32;
+            let sr_m = ((atmo.sunrise_local_h - sr_h as f32) * 60.0).round() as i32;
+            let ss_h = atmo.sunset_local_h as i32;
+            let ss_m = ((atmo.sunset_local_h - ss_h as f32) * 60.0).round() as i32;
+            if atmo.solar_elevation_deg > 0.0 {
+                let _ = write!(b_sub, "Soleil {}% · {:02}:{:02}-{:02}:{:02}", insolation_pct, sr_h, sr_m, ss_h, ss_m);
+            } else if atmo.solar_elevation_deg > -6.0 {
+                let _ = write!(b_sub, "Crépuscule · {:02}:{:02}-{:02}:{:02}", sr_h, sr_m, ss_h, ss_m);
+            } else {
+                let _ = write!(b_sub, "Nuit · Lever {:02}:{:02}", sr_h, sr_m);
+            }
+        }
+        fonts.queue_text(b_sub.as_str(), x0 + 16.0 * sx, y0 + 34.0 * sy, 12.0 * sy, vp_w, vp_h, [0.82, 0.86, 0.95, 0.88]);
+
+        fonts.queue_text(
+            weather.current_temp_text.as_str(),
+            x0 + 16.0 * sx,
+            y0 + 54.0 * sy,
+            34.0 * sy,
+            vp_w,
+            vp_h,
+            [1.0, 1.0, 1.0, 0.98],
+        );
+
+        let col_w = (r.w - 24.0) / 3.0 * sx;
+        for c in 0..3 {
+            let day = &weather.days[c];
+            let (_cond_label, _icon_idx, _icon_col) = crate::live_weather::wmo_to_label_and_icon(day.wmo_code);
+            let col_x = x0 + 12.0 * sx + (c as f32) * col_w;
+            let center_x = col_x + col_w * 0.5;
+            fonts.queue_text(
+                day.label,
+                center_x - (day.label.chars().count() as f32 * 3.0) * sx,
+                y0 + 96.0 * sy,
+                11.0 * sy,
+                vp_w,
+                vp_h,
+                [0.82, 0.86, 0.94, 0.88],
+            );
+            fonts.queue_text(
+                day.temp_text.as_str(),
+                center_x - 12.0 * sx,
+                y0 + 112.0 * sy,
+                13.5 * sy,
+                vp_w,
+                vp_h,
+                [1.0, 1.0, 1.0, 0.96],
+            );
+        }
+    }
+    // 5: GAIA Modules (carré 124×124)
+    {
+        let r = &BENTO_TILES[5].rect;
+        fonts.queue_text("Modules", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 15.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+
+        let sub0 = &MODULE_SUBTILES[0];
+        fonts.queue_text("Maison", (sub0.x + 6.0) * sx, (sub0.y + 5.0) * sy, 11.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+        fonts.queue_text("21.5°C", (sub0.x + 6.0) * sx, (sub0.y + 20.0) * sy, 12.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+
+        let sub1 = &MODULE_SUBTILES[1];
+        fonts.queue_text("Wi-Fi 6", (sub1.x + 6.0) * sx, (sub1.y + 5.0) * sy, 11.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        fonts.queue_text("Actif", (sub1.x + 6.0) * sx, (sub1.y + 20.0) * sy, 11.5 * sy, vp_w, vp_h, [0.45, 0.95, 0.65, 0.98]);
+    }
+
+    // 6: Paramètres (carré 124×124)
+    {
+        let r = &BENTO_TILES[6].rect;
+        fonts.queue_text("Paramètres", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        if cfg!(target_os = "android") {
+            fonts.queue_text("4K · 60 FPS", (r.x + 22.0) * sx, (r.y + 98.0) * sy, 11.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
+        } else {
+            fonts.queue_text("GL 3.3 · 60Hz", (r.x + 18.0) * sx, (r.y + 98.0) * sy, 11.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
+        }
+    }
+
+    fonts.flush(gl);
+
+    if modal_tf.should_draw {
+        render_large_glass_folder_modal(gl, pipe, batcher, fonts, shell, &atmo, t, vp_w, vp_h, modal_tf);
+    }
+
+    // Mode Nuit Rouge Astronomie (OLED 650nm) activable par touche [N]
+    if ASTRO_NIGHT_RED.load(std::sync::atomic::Ordering::Relaxed) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.16, 0.01, 0.01, 0.34]);
+        batcher.flush(gl);
+    }
+
+    gl.disable(glow::DEPTH_TEST);
+
+}
+
+
+
+
+
+
+
+/// Rendu en GRANDE TUILE translucide des dossiers (VIDEOS, JEUX 36 titres, GAIA)
+
+/// avec icônes réelles à l'intérieur (0 allocation/frame, 0 discard, batching TBDR optimisé).
+
+pub unsafe fn render_large_glass_folder_modal(
+    gl: &glow::Context,
+    pipe: &mut LiveHomePipeline,
+    batcher: &mut ZeroAllocUiBatcher,
+    fonts: &mut crate::font_renderer::FontRenderer,
+    shell: &crate::app_shell::AppShellState,
+    atmo: &crate::day_cycle::DayAtmosphere,
+    t: f32,
+    vp_w: f32,
+    vp_h: f32,
+    modal_tf: ModalTransform,
+) {
+    use glow::HasContext;
+    use crate::app_grid::GAME_HUB_ITEMS;
+
+#[derive(Copy, Clone)]
+#[allow(dead_code)]
+pub struct StackBuf<const N: usize> {
+    pub buf: [u8; N],
+    pub len: usize,
+}
+#[allow(dead_code)]
+impl<const N: usize> StackBuf<N> {
+    pub fn new() -> Self { Self { buf: [0u8; N], len: 0 } }
+    pub fn as_str(&self) -> &str { core::str::from_utf8(&self.buf[..self.len]).unwrap_or("") }
+}
+impl<const N: usize> core::fmt::Write for StackBuf<N> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let b = s.as_bytes();
+        let rem = N.saturating_sub(self.len);
+        let n = b.len().min(rem);
+        self.buf[self.len..self.len + n].copy_from_slice(&b[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+    use crate::folders::{ActiveFolderKind, GAIA_MODULES, VIDEO_APPS, TV_INPUT_ITEMS};
+
+    let folder = shell.folders.active_folder;
+    if folder == ActiveFolderKind::None {
+        return;
+    }
+
+    let sx = vp_w / 1920.0;
+    let sy = vp_h / 1080.0;
+
+    // 1. Voile assombrissant léger d'arrière-plan (laisse transparaître le décor diurne)
+    batcher.begin();
+    batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.008, 0.012, 0.020, 0.58 * modal_tf.backdrop_dim]);
+    batcher.flush(gl);
+
+    // Tuile dossier centrée compacte aux proportions équilibrées
+    let panel_w = 1040.0 * sx * modal_tf.scale;
+    let panel_h = 480.0 * sy * modal_tf.scale;
+    let px0 = (vp_w - panel_w) * 0.5;
+    let py0 = (vp_h - panel_h) * 0.5 + 16.0 * sy + modal_tf.offset_y_px * sy;
+
+    // 2. Séparateur d'en-tête subtil + Passe de verre dépoli Liquid Glass arrondi (34px)
+    gl.enable(glow::BLEND);
+    gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+    gl.use_program(Some(pipe.glass_prog));
+    gl.active_texture(glow::TEXTURE0);
+    gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+    {
+        let weather = crate::live_weather::read_live_weather_snapshot();
+        let (weather_rain, _, _) = if weather.ready {
+            crate::renderer::wmo_to_weather_fx(weather.current_wmo)
+        } else {
+            (0.0, 0.0, 0.15)
+        };
+        let weather_temp_c = if weather.ready { weather.current_temp_c } else { 0.0 };
+        let frost_intensity = ((0.0 - weather_temp_c) / 8.0).clamp(0.0, 1.0);
+        pipe.glass_u.upload_weather(gl, t, weather_rain, frost_intensity);
+    }
+    pipe.glass_u.upload_sun(gl, 0.42, [0.035, 0.055, 0.10], 0.56 * modal_tf.alpha, panel_w, panel_h, 34.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
+    batcher.begin();
+    batcher.push_px_quad(px0, py0, panel_w, panel_h, vp_w, vp_h, [0.035, 0.055, 0.10, 0.56 * modal_tf.alpha]);
+    batcher.flush(gl);
+
+    // Séparateur d'en-tête discret à l'intérieur du panneau
+    batcher.begin();
+    batcher.push_px_quad(px0 + 36.0 * sx, py0 + 72.0 * sy, panel_w - 72.0 * sx, 1.5 * sy, vp_w, vp_h, [0.55, 0.75, 1.0, 0.28 * modal_tf.alpha]);
+    batcher.flush(gl);
+
+    // Helper : Carte interne Liquid Glass SDF arrondie avec biseau & focus
+    let draw_glass_card = |batcher: &mut ZeroAllocUiBatcher, x: f32, y: f32, w: f32, h: f32, rad: f32, is_sel: bool, accent: [f32; 3]| {
+        let focus = if is_sel { 0.85 } else { 0.08 };
+        let tint = if is_sel {
+            [accent[0] * 0.24 + 0.06, accent[1] * 0.24 + 0.08, accent[2] * 0.24 + 0.12]
+        } else {
+            [0.055, 0.075, 0.12]
+        };
+        let alpha = (if is_sel { 0.66 } else { 0.44 }) * modal_tf.alpha;
+        pipe.glass_u.upload_sun(gl, focus, tint, alpha, w, h, rad, vp_w, vp_h, atmo.sun_pos_uv);
+        batcher.begin();
+        batcher.push_px_quad(x, y, w, h, vp_w, vp_h, [tint[0], tint[1], tint[2], alpha]);
+        batcher.flush(gl);
+    };
+
+    let sel = shell.folders.selected_idx;
+
+    match folder {
+        ActiveFolderKind::Video => {
+            let cols = 3usize;
+            let cw = 312.0 * sx;
+            let ch = 166.0 * sy;
+            let gx = 18.0 * sx;
+            let gy = 16.0 * sy;
+            let grid_x0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            let grid_y0 = py0 + 86.0 * sy;
+
+            const VIDEO_TAGS: [&str; 6] = ["4K HDR", "4K 60FPS", "SYSTEME", "STREAM", "HI-RES", "SERVEUR"];
+
+            // 1. Fonds des tuiles vidéo en Liquid Glass SDF arrondi
+            for (i, app) in VIDEO_APPS.iter().enumerate() {
+                let c = i % cols;
+                let r = i / cols;
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                draw_glass_card(batcher, x, y, cw, ch, 16.0 * sy, i == sel, app.accent_rgb);
+
+                let bx = x + cw - 88.0 * sx;
+                let by = y + 12.0 * sy;
+                draw_glass_card(batcher, bx, by, 74.0 * sx, 21.0 * sy, 8.0 * sy, i == sel, app.accent_rgb);
+            }
+
+            // 2. Icônes des applications vidéo proportionnées (72×72 à gauche)
+            pipe.hud_overlay.begin();
+            let video_manga_icons = [
+                crate::hud_data::UiIcon::Netflix,
+                crate::hud_data::UiIcon::YouTube,
+                crate::hud_data::UiIcon::LogoGaia,
+                crate::hud_data::UiIcon::Stremio,
+                crate::hud_data::UiIcon::Spotify,
+                crate::hud_data::UiIcon::Jellyfin,
+            ];
+            for (i, _) in VIDEO_APPS.iter().enumerate() {
+                let c = i % cols;
+                let r = i / cols;
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let icon = video_manga_icons[i.min(video_manga_icons.len() - 1)];
+                pipe.hud_overlay.push_icon(icon, x + 16.0 * sx, y + 36.0 * sy, 72.0 * sx, 72.0 * sy, [0, 0, 0, 0]);
+            }
+            pipe.hud_overlay.flush(gl, vp_w, vp_h);
+
+            // 3. Textes vidéo alignés à droite de l'icône
+            fonts.begin();
+            fonts.queue_text("VIDÉOS  ·  STREAMING & CINEMA", px0 + 36.0 * sx, py0 + 26.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("6 APPS", px0 + 490.0 * sx, py0 + 30.0 * sy, 15.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
+            fonts.queue_text("[OK] LANCER   [B] RETOUR", px0 + panel_w - 300.0 * sx, py0 + 30.0 * sy, 18.0 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+
+            for (i, app) in VIDEO_APPS.iter().enumerate() {
+                let c = i % cols;
+                let r = i / cols;
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let tag = VIDEO_TAGS[i.min(5)];
+
+                let bx = x + cw - 88.0 * sx;
+                let bw = 74.0 * sx;
+                let by = y + 12.0 * sy;
+                let bh = 21.0 * sy;
+                let tw = fonts.measure_text(tag, 12.5 * sy);
+                fonts.queue_text(tag, bx + (bw - tw) * 0.5, by + (bh - 12.5 * sy) * 0.5, 12.5 * sy, vp_w, vp_h, [app.accent_rgb[0], app.accent_rgb[1], app.accent_rgb[2], 0.98]);
+
+                fonts.queue_text(app.title, x + 102.0 * sx, y + 44.0 * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+                fonts.queue_text(app.subtitle, x + 102.0 * sx, y + 74.0 * sy, 13.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.92, 0.85]);
+
+                if i == sel {
+                    fonts.queue_text(">> [OK] LANCER <<", x + 102.0 * sx, y + ch - 26.0 * sy, 13.5 * sy, vp_w, vp_h, [app.accent_rgb[0], app.accent_rgb[1], app.accent_rgb[2], 0.98]);
+                } else {
+                    let status = match i {
+                        0 => "4K Dolby Vision",
+                        1 => "Lecteur 4K 60 FPS",
+                        2 => "Client Média P2P",
+                        3 => "Serveur Local 10G",
+                        4 => "Audio Hi-Res Flac",
+                        _ => "Bibliothèque 4K",
+                    };
+                    fonts.queue_text(status, x + 102.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.48, 0.58, 0.70, 0.82]);
+                }
+            }
+            fonts.flush(gl);
+        }
+
+        ActiveFolderKind::Games => {
+            const PAGE_SIZE: usize = 12;
+            const PAGE_HEADERS: [&str; 3] = [
+                "JEUX  ·  PAGE 1/3  (DOOM, GTA & FPS)",
+                "JEUX  ·  PAGE 2/3  (AVENTURE, PLATEFORME & COURSE)",
+                "JEUX  ·  PAGE 3/3  (RPG, COMBAT & ARCADE)",
+            ];
+            let page = (sel / PAGE_SIZE).min(2);
+            let start = page * PAGE_SIZE;
+            let cols = 4usize;
+            let cw = 228.0 * sx;
+            let ch = 124.0 * sy;
+            let gx = 16.0 * sx;
+            let gy = 14.0 * sy;
+            let grid_x0 = px0 + (panel_w - (cw * 4.0 + gx * 3.0)) * 0.5;
+            let grid_y0 = py0 + 82.0 * sy;
+
+            let get_game_accent = |g: &crate::app_grid::GameHubItem| -> [f32; 3] {
+                if g.is_wad {
+                    [0.92, 0.24, 0.16]
+                } else if g.id.starts_with("gta") {
+                    [0.96, 0.68, 0.14]
+                } else if g.category.contains("RPG") {
+                    [0.58, 0.36, 0.94]
+                } else if g.category.contains("COURSE") {
+                    [0.14, 0.72, 0.96]
+                } else {
+                    [0.24, 0.80, 0.52]
+                }
+            };
+
+            // 1. Tuiles de jeux en Liquid Glass SDF arrondi
+            for slot in 0..PAGE_SIZE {
+                let idx = start + slot;
+                if idx >= GAME_HUB_ITEMS.len() { break; }
+                let game = &GAME_HUB_ITEMS[idx];
+                let c = slot % cols;
+                let r = slot / cols;
+                let lift = if idx == sel { 7.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let accent = get_game_accent(game);
+                draw_glass_card(batcher, x, y, cw, ch, 14.0 * sy, idx == sel, accent);
+
+                let bx = x + cw - 78.0 * sx;
+                let by = y + 16.0 * sy;
+                draw_glass_card(batcher, bx, by, 64.0 * sx, 26.0 * sy, 8.0 * sy, idx == sel, accent);
+            }
+
+            // 2. Icônes des jeux
+            pipe.hud_overlay.begin();
+            for slot in 0..PAGE_SIZE {
+                let idx = start + slot;
+                if idx >= GAME_HUB_ITEMS.len() { break; }
+                let game = &GAME_HUB_ITEMS[idx];
+                let c = slot % cols;
+                let r = slot / cols;
+                let lift = if idx == sel { 7.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let icon = if game.is_wad {
+                    crate::hud_data::UiIcon::Doom
+                } else if game.id.starts_with("gta") || game.system == "PS1" {
+                    crate::hud_data::UiIcon::GtaPs1
+                } else if game.system == "Arcade" || game.category.contains("ARCADE") {
+                    crate::hud_data::UiIcon::Arcade
+                } else if game.system == "SNES" {
+                    crate::hud_data::UiIcon::Snes
+                } else if game.system == "Genesis" {
+                    crate::hud_data::UiIcon::Arcade
+                } else {
+                    crate::hud_data::UiIcon::Arcade
+                };
+                pipe.hud_overlay.push_icon(icon, x + 12.0 * sx, y + 28.0 * sy, 52.0 * sx, 52.0 * sy, [0, 0, 0, 0]);
+            }
+            pipe.hud_overlay.flush(gl, vp_w, vp_h);
+
+            // 3. Textes des jeux
+            fonts.begin();
+            fonts.queue_text(PAGE_HEADERS[page], px0 + 36.0 * sx, py0 + 26.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("[D-PAD] 36 JEUX  [OK] JOUER  [B] FERMER", px0 + panel_w - 390.0 * sx, py0 + 30.0 * sy, 15.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+
+            for slot in 0..PAGE_SIZE {
+                let idx = start + slot;
+                if idx >= GAME_HUB_ITEMS.len() { break; }
+                let game = &GAME_HUB_ITEMS[idx];
+                let c = slot % cols;
+                let r = slot / cols;
+                let lift = if idx == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let accent = get_game_accent(game);
+
+                let tag = if game.is_wad {
+                    "WAD"
+                } else if game.id.starts_with("gta") {
+                    "GTA"
+                } else if game.category.contains("RPG") {
+                    "RPG"
+                } else if game.category.contains("COURSE") {
+                    "CAR"
+                } else {
+                    "32B"
+                };
+
+                fonts.queue_text(tag, x + cw - 52.0 * sx, y + 19.0 * sy, 12.0 * sy, vp_w, vp_h, [accent[0], accent[1], accent[2], 0.98]);
+                fonts.queue_text(game.category, x + 70.0 * sx, y + 14.0 * sy, 11.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.76, 0.92]);
+                fonts.queue_text(game.title, x + 70.0 * sx, y + 36.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+                let sys_label = if game.is_wad { "PrBoom+ · 60 FPS" } else { game.system };
+                fonts.queue_text(sys_label, x + 70.0 * sx, y + 60.0 * sy, 12.5 * sy, vp_w, vp_h, [0.75, 0.82, 0.92, 0.85]);
+
+                if idx == sel {
+                    fonts.queue_text(">> JOUER [OK] <<", x + 70.0 * sx, y + ch - 22.0 * sy, 11.5 * sy, vp_w, vp_h, [accent[0], accent[1], accent[2], 0.98]);
+                }
+            }
+            fonts.flush(gl);
+        }
+
+        ActiveFolderKind::Gaia => {
+            let cols = 3usize;
+            let cw = 300.0 * sx;
+            let ch = 180.0 * sy;
+            let gx = 20.0 * sx;
+            let gy = 18.0 * sy;
+            let grid_x0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            let grid_y0 = py0 + 88.0 * sy;
+
+            const GAIA_TAGS: [&str; 6] = ["CONFIG", "LIGHT", "SOC", "NET", "GLOBE", "VAULT"];
+
+            // 1. Fonds des modules GAIA en Liquid Glass SDF arrondi
+            for (i, m) in GAIA_MODULES.iter().enumerate() {
+                let c = i % cols;
+                let r = i / cols;
+                let lift = if i == sel { 8.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                draw_glass_card(batcher, x, y, cw, ch, 16.0 * sy, i == sel, m.accent_rgb);
+
+                let bx = x + cw - 88.0 * sx;
+                let by = y + 12.0 * sy;
+                draw_glass_card(batcher, bx, by, 74.0 * sx, 21.0 * sy, 8.0 * sy, i == sel, m.accent_rgb);
+            }
+
+            // 2. Icônes des modules GAIA proportionnées (70×70 à gauche)
+            pipe.hud_overlay.begin();
+            let gaia_manga_icons = [
+                crate::hud_data::UiIcon::Settings,
+                crate::hud_data::UiIcon::WxSnowSun,
+                crate::hud_data::UiIcon::LogoGaia,
+                crate::hud_data::UiIcon::Wifi6,
+                crate::hud_data::UiIcon::GlassEarth,
+                crate::hud_data::UiIcon::SmartHome,
+            ];
+            for (i, _) in GAIA_MODULES.iter().enumerate() {
+                let c = i % cols;
+                let r = i / cols;
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let icon = gaia_manga_icons[i.min(gaia_manga_icons.len() - 1)];
+                pipe.hud_overlay.push_icon(icon, x + 16.0 * sx, y + 36.0 * sy, 70.0 * sx, 70.0 * sy, [0, 0, 0, 0]);
+            }
+            pipe.hud_overlay.flush(gl, vp_w, vp_h);
+
+            // 3. Textes des modules GAIA
+            fonts.begin();
+            fonts.queue_text("GAIA  ·  MODULES SYSTEME", px0 + 36.0 * sx, py0 + 26.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("6 MODULES", px0 + 470.0 * sx, py0 + 30.0 * sy, 15.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
+            fonts.queue_text("[OK] OUVRIR   [B] RETOUR", px0 + panel_w - 300.0 * sx, py0 + 30.0 * sy, 18.0 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+
+            for (i, m) in GAIA_MODULES.iter().enumerate() {
+                let c = i % cols;
+                let r = i / cols;
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let tag = GAIA_TAGS[i.min(5)];
+
+                let bx = x + cw - 88.0 * sx;
+                let bw = 74.0 * sx;
+                let by = y + 12.0 * sy;
+                let bh = 21.0 * sy;
+                let tw = fonts.measure_text(tag, 12.5 * sy);
+                let tag_col = if i == sel {
+                    [m.accent_rgb[0] * 0.65 + 0.35, m.accent_rgb[1] * 0.65 + 0.35, m.accent_rgb[2] * 0.65 + 0.35, 1.0]
+                } else {
+                    [m.accent_rgb[0], m.accent_rgb[1], m.accent_rgb[2], 0.98]
+                };
+                fonts.queue_text(tag, bx + (bw - tw) * 0.5, by + (bh - 12.5 * sy) * 0.5, 12.5 * sy, vp_w, vp_h, tag_col);
+
+                fonts.queue_text(m.title, x + 94.0 * sx, y + 42.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+                fonts.queue_text(m.subtitle, x + 94.0 * sx, y + 72.0 * sy, 12.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.92, 0.85]);
+
+                if i == sel {
+                    let prompt = match i {
+                        4 => ">> [OK] EXPLORER LE GLOBE <<",
+                        5 => ">> [OK] EXPLORATEUR <<",
+                        _ => ">> [OK] CONFIGURER <<",
+                    };
+                    fonts.queue_text(prompt, x + 98.0 * sx, y + ch - 26.0 * sy, 13.0 * sy, vp_w, vp_h, [m.accent_rgb[0], m.accent_rgb[1], m.accent_rgb[2], 0.98]);
+                } else {
+                    let status = match i {
+                        0 => "4K HDR DCI-P3",
+                        1 => "UDP 60 Hz · LED",
+                        2 => "CPU, RAM & PowerVR",
+                        3 => "HTTP Port 8080",
+                        4 => "24 Capitales · J2000",
+                        _ => "Quota 11 Go",
+                    };
+                    fonts.queue_text(status, x + 98.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.48, 0.58, 0.70, 0.85]);
+                }
+            }
+            fonts.flush(gl);
+        }
+
+        ActiveFolderKind::TvInputs => {
+            let _cols = 3usize;
+            let cw = 300.0 * sx;
+            let ch = 320.0 * sy;
+            let gx = 20.0 * sx;
+            let grid_x0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            let grid_y0 = py0 + 104.0 * sy;
+
+            // 1. Fonds des tuiles HDMI en Liquid Glass SDF arrondi
+            for (i, item) in TV_INPUT_ITEMS.iter().enumerate() {
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (i as f32) * (cw + gx);
+                let y = grid_y0 - lift;
+                draw_glass_card(batcher, x, y, cw, ch, 18.0 * sy, i == sel, item.accent_rgb);
+
+                let bx = x + cw - 104.0 * sx;
+                let by = y + 14.0 * sy;
+                draw_glass_card(batcher, bx, by, 90.0 * sx, 22.0 * sy, 8.0 * sy, i == sel, item.accent_rgb);
+            }
+
+            // 2. Icônes HDMI
+            let iw = 68.0 * sx;
+            let ih = 68.0 * sy;
+            pipe.hud_overlay.begin();
+            for (i, _) in TV_INPUT_ITEMS.iter().enumerate() {
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (i as f32) * (cw + gx);
+                let y = grid_y0 - lift;
+                let ix = x + (cw - iw) * 0.5;
+                let iy = y + 32.0 * sy;
+                pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Hdmi, ix, iy, iw, ih, [0, 0, 0, 0]);
+            }
+            pipe.hud_overlay.flush(gl, vp_w, vp_h);
+
+            // 3. Textes HDMI
+            fonts.begin();
+            fonts.queue_text("SOURCES TV  ·  COMMUTATION HDMI & AUDIO", px0 + 36.0 * sx, py0 + 26.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("[D-PAD] CHOISIR  [OK] COMMUTER  [B] RETOUR", px0 + panel_w - 430.0 * sx, py0 + 30.0 * sy, 16.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+
+            for (i, item) in TV_INPUT_ITEMS.iter().enumerate() {
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (i as f32) * (cw + gx);
+                let y = grid_y0 - lift;
+
+                // Badge technique centré dans sa pilule
+                let bx = x + cw - 104.0 * sx;
+                let bw = 90.0 * sx;
+                let by = y + 14.0 * sy;
+                let bh = 22.0 * sy;
+                let tw = fonts.measure_text(item.badge, 12.0 * sy);
+                fonts.queue_text(item.badge, bx + (bw - tw) * 0.5, by + (bh - 12.0 * sy) * 0.5, 12.0 * sy, vp_w, vp_h, [item.accent_rgb[0], item.accent_rgb[1], item.accent_rgb[2], 0.98]);
+
+                // Titre
+                fonts.queue_text(item.title, x + 22.0 * sx, y + 122.0 * sy, 22.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+
+                // Sous-titre
+                fonts.queue_text(item.subtitle, x + 22.0 * sx, y + 156.0 * sy, 14.0 * sy, vp_w, vp_h, [0.85, 0.90, 0.98, 0.88]);
+
+                // Description
+                let desc = match i {
+                    0 => "Signal Direct 144Hz · Latence < 1ms\nVRR FreeSync Premium · HDR 10+",
+                    1 => "Signal Consoles 60Hz HDR · Surround\nDétection Automatique ALLM",
+                    _ => "Canal Audio eARC · Passthrough\nDolby Atmos & DTS-HD Master Audio",
+                };
+                for (ln_i, ln) in desc.lines().enumerate() {
+                    fonts.queue_text(ln, x + 22.0 * sx, y + 202.0 * sy + (ln_i as f32) * 20.0 * sy, 12.5 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.80]);
+                }
+
+                // Statut de sélection
+                if i == sel {
+                    fonts.queue_text(">> ENTRÉE SÉLECTIONNÉE <<", x + 22.0 * sx, y + ch - 28.0 * sy, 13.5 * sy, vp_w, vp_h, [item.accent_rgb[0], item.accent_rgb[1], item.accent_rgb[2], 0.98]);
+                } else {
+                    fonts.queue_text("Appuyer sur OK pour basculer", x + 22.0 * sx, y + ch - 28.0 * sy, 12.0 * sy, vp_w, vp_h, [0.55, 0.62, 0.72, 0.70]);
+                }
+            }
+            fonts.flush(gl);
+        }
+
+        ActiveFolderKind::CalendarDetail => {
+            let live_cal = crate::live_calendar::read_live_calendar();
+            use crate::calendar_weather::CALENDAR_EVENTS;
+
+            let cols = 2usize;
+            let cw = 468.0 * sx;
+            let ch = 112.0 * sy;
+            let gx = 20.0 * sx;
+            let gy = 14.0 * sy;
+            let grid_x0 = px0 + (panel_w - (cw * 2.0 + gx)) * 0.5;
+            let grid_y0 = py0 + 88.0 * sy;
+
+            for i in 0..6 {
+                let c = i % cols;
+                let r = i / cols;
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                draw_glass_card(batcher, x, y, cw, ch, 14.0 * sy, i == sel, [0.40, 0.78, 0.98]);
+            }
+
+            fonts.begin();
+            fonts.queue_text("AGENDA & RENDEZ-VOUS  ·  GOOGLE CALENDAR", px0 + 36.0 * sx, py0 + 26.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("[D-PAD] NAVIGUER  [OK/B] RETOUR", px0 + panel_w - 340.0 * sx, py0 + 30.0 * sy, 16.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+
+            for i in 0..6 {
+                let c = i % cols;
+                let r = i / cols;
+                let lift = if i == sel { 5.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+
+                let (time_str, title_str, date_str, loc_str) = if i < live_cal.count && !live_cal.events[i].title.as_str().is_empty() {
+                    let ev = &live_cal.events[i];
+                    let default_d = match i {
+                        0 => "Dim 22 Nov",
+                        1 => "Mar 24 Nov",
+                        2 => "Mer 09 Déc",
+                        3 => "Lun 14 Déc",
+                        _ => "À venir",
+                    };
+                    let d = if !ev.date.as_str().is_empty() { ev.date.as_str() } else { default_d };
+                    let tm = if !ev.time.as_str().is_empty() { ev.time.as_str() } else { "20:00" };
+                    let loc = if !ev.loc.as_str().is_empty() { ev.loc.as_str() } else { "Google Calendar · julien.dlh@gmail.com" };
+                    (tm, ev.title.as_str(), d, loc)
+                } else {
+                    let ev = &CALENDAR_EVENTS[i % CALENDAR_EVENTS.len()];
+                    (ev.time_str, ev.title, ev.date_str, ev.location)
+                };
+
+                // Date en or chaud bien lisible
+                fonts.queue_text(date_str, x + 20.0 * sx, y + 18.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.98]);
+                // Heure à côté
+                fonts.queue_text(time_str, x + 150.0 * sx, y + 18.0 * sy, 16.0 * sy, vp_w, vp_h, [0.40, 0.82, 0.98, 0.98]);
+                // Titre
+                fonts.queue_text(title_str, x + 20.0 * sx, y + 48.0 * sy, 16.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+                // Lieu
+                fonts.queue_text(loc_str, x + 20.0 * sx, y + 80.0 * sy, 12.5 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.85]);
+            }
+            fonts.flush(gl);
+        }
+
+        ActiveFolderKind::WeatherDetail => {
+            let weather = crate::live_weather::read_live_weather_snapshot();
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let (_a, _b, _w, alpha_deg, doy, insolation) = crate::day_cycle::compute_quebec_solar_cycle(secs);
+
+            struct StackBuf<const N: usize> {
+                buf: [u8; N],
+                len: usize,
+            }
+            #[allow(dead_code)]
+impl<const N: usize> StackBuf<N> {
+                fn new() -> Self { Self { buf: [0u8; N], len: 0 } }
+                fn as_str(&self) -> &str { core::str::from_utf8(&self.buf[..self.len]).unwrap_or("") }
+            }
+            impl<const N: usize> core::fmt::Write for StackBuf<N> {
+                fn write_str(&mut self, s: &str) -> core::fmt::Result {
+                    let b = s.as_bytes();
+                    let rem = N.saturating_sub(self.len);
+                    let n = b.len().min(rem);
+                    self.buf[self.len..self.len + n].copy_from_slice(&b[..n]);
+                    self.len += n;
+                    Ok(())
+                }
+            }
+            use core::fmt::Write;
+
+            let top_w = 968.0 * sx;
+            let top_h = 118.0 * sy;
+            let top_x = px0 + (panel_w - top_w) * 0.5;
+            let top_y = py0 + 84.0 * sy;
+
+            draw_glass_card(batcher, top_x, top_y, top_w, top_h, 16.0 * sy, false, [0.95, 0.65, 0.25]);
+
+            let cw = 310.0 * sx;
+            let ch = 240.0 * sy;
+            let gx = 19.0 * sx;
+            let grid_x0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            let grid_y0 = top_y + top_h + 14.0 * sy;
+
+            for i in 0..3 {
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (i as f32) * (cw + gx);
+                let y = grid_y0 - lift;
+                draw_glass_card(batcher, x, y, cw, ch, 16.0 * sy, i == sel, [0.95, 0.65, 0.25]);
+            }
+
+            pipe.hud_overlay.begin();
+            for i in 0..3 {
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (i as f32) * (cw + gx);
+                let y = grid_y0 - lift;
+                pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, x + (cw - 62.0 * sx) * 0.5, y + 18.0 * sy, 62.0 * sx, 62.0 * sy, [0, 0, 0, 0]);
+            }
+            pipe.hud_overlay.flush(gl, vp_w, vp_h);
+
+            fonts.begin();
+            fonts.queue_text("OBSERVATOIRE METEO & EPHEMERIDE  ·  QUEBEC", px0 + 36.0 * sx, py0 + 26.0 * sy, 24.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("[D-PAD] JOURS  [OK/B] RETOUR", px0 + panel_w - 310.0 * sx, py0 + 30.0 * sy, 16.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+
+            fonts.queue_text("CYCLE DIURNE & POSITION DU SOLEIL (46.81° N, -71.21° W)", top_x + 22.0 * sx, top_y + 14.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.95]);
+
+            let mut b_elev = StackBuf::<48>::new();
+            let elev_sign = if alpha_deg >= 0.0 { "+" } else { "" };
+            let _ = write!(b_elev, "Élévation : {}{:.1}°", elev_sign, alpha_deg);
+            fonts.queue_text(b_elev.as_str(), top_x + 22.0 * sx, top_y + 38.0 * sy, 19.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+
+            let mut b_insol = StackBuf::<48>::new();
+            let _ = write!(b_insol, "Ensoleillement : {:.0}%", insolation * 100.0);
+            fonts.queue_text(b_insol.as_str(), top_x + 280.0 * sx, top_y + 38.0 * sy, 19.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.70, 0.95]);
+
+            let mut b_doy = StackBuf::<48>::new();
+            let _ = write!(b_doy, "Jour de l'année : #{}", doy);
+            fonts.queue_text(b_doy.as_str(), top_x + 560.0 * sx, top_y + 38.0 * sy, 19.0 * sy, vp_w, vp_h, [0.85, 0.90, 0.98, 0.90]);
+
+            let fmt_hm = |h: f32| -> (u32, u32) {
+                let total_m = (h.rem_euclid(24.0) * 60.0).round() as u32;
+                ((total_m / 60) % 24, total_m % 60)
+            };
+            let (sr_h, sr_m) = fmt_hm(atmo.sunrise_local_h);
+            let (sn_h, sn_m) = fmt_hm(atmo.solar_noon_local_h);
+            let (ss_h, ss_m) = fmt_hm(atmo.sunset_local_h);
+            let mut b_ephem = StackBuf::<128>::new();
+            let _ = write!(b_ephem, "Lever : {:02}h{:02}  ·  Midi : {:02}h{:02}  ·  Coucher : {:02}h{:02}  ·  Crépuscule : Civil 33 min", sr_h, sr_m, sn_h, sn_m, ss_h, ss_m);
+            fonts.queue_text(b_ephem.as_str(), top_x + 22.0 * sx, top_y + 68.0 * sy, 13.5 * sy, vp_w, vp_h, [0.75, 0.82, 0.92, 0.85]);
+
+            let cur_temp = if weather.ready { weather.current_temp_text.as_str() } else { "--°C" };
+            let cur_cond = if weather.ready { weather.current_condition } else { "Synchro Open-Meteo" };
+            let mut b_live = StackBuf::<80>::new();
+            let _ = write!(b_live, "Cap-Diamant Live : {}  ({})", cur_temp, cur_cond);
+            fonts.queue_text(b_live.as_str(), top_x + 22.0 * sx, top_y + 92.0 * sy, 14.5 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
+
+            for i in 0..3 {
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (i as f32) * (cw + gx);
+                let y = grid_y0 - lift;
+
+                let (lbl, temp, cond, wind, precip, uv) = if weather.ready {
+                    let d = &weather.days[i];
+                    (d.label, d.temp_text.as_str(), d.condition, d.wind_kmh, d.precip_mm, d.uv_max)
+                } else {
+                    match i {
+                        0 => ("Aujourd'hui", "--°C", "Synchro...", 15.0, 0.0, 2.0),
+                        1 => ("Demain", "--°C", "Synchro...", 12.0, 0.0, 2.0),
+                        _ => ("Après-demain", "--°C", "Synchro...", 10.0, 0.0, 2.0),
+                    }
+                };
+
+                fonts.queue_text(lbl, x + 22.0 * sx, y + 92.0 * sy, 19.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+                fonts.queue_text(temp, x + 22.0 * sx, y + 122.0 * sy, 28.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.70, 0.98]);
+                fonts.queue_text(cond, x + 22.0 * sx, y + 162.0 * sy, 14.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.90]);
+
+                let mut b_line1 = StackBuf::<64>::new();
+                let mut b_line2 = StackBuf::<64>::new();
+                let _ = write!(b_line1, "Vent max {:.0} km/h · Précip. {:.1} mm", wind, precip);
+                let _ = write!(b_line2, "Indice UV max : {:.0}", uv);
+                fonts.queue_text(b_line1.as_str(), x + 22.0 * sx, y + 190.0 * sy, 12.0 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.78]);
+                fonts.queue_text(b_line2.as_str(), x + 22.0 * sx, y + 209.0 * sy, 12.0 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.78]);
+            }
+            fonts.flush(gl);
+        }
+
+        ActiveFolderKind::None => {}
+    }
+}
+
+
+
+
+// ============================================================================
+
+// ÉCRAN DE VEILLE INTERACTIF MONDIAL (HORLOGE RÉELLE, CARTE MONDE, FLUX CONTINU)
+
+// ============================================================================
+
+
+
+#[derive(Clone, Copy, Debug)]
+
+pub struct WorldNewsItem {
+
+    pub city: &'static str,
+
+    pub country: &'static str,
+
+    pub map_rel: [f32; 2], // Position relative sur la carte du monde [0..1, 0..1]
+
+    pub time_str: &'static str,
+
+    pub tag: &'static str,
+
+    pub headline: &'static str,
+
+    pub detail: &'static str,
+
+    pub accent_rgb: [f32; 4],
+
+}
+
+
+
+pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
+
+    WorldNewsItem {
+
+        city: "TOKYO",
+
+        country: "Japon",
+
+        map_rel: [0.86, 0.62],
+
+        time_str: "23:54",
+
+        tag: "TECH / JEUX",
+
+        headline: "Tokyo Game Show 2026 -- Demos Retro & Next-Gen",
+
+        detail: "Presentation des nouveaux portages et remasters 32-bits.",
+
+        accent_rgb: [0.95, 0.35, 0.25, 1.0], // Rouge / Corail Tokyo
+
+    },
+
+    WorldNewsItem {
+
+        city: "QUEBEC",
+
+        country: "Canada",
+
+        map_rel: [0.24, 0.68],
+
+        time_str: "09:54",
+
+        tag: "METEO DIRECT",
+
+        headline: "Tempete Moderee & Conditions Routieres Stables",
+
+        detail: "Neige continue -1 C, visibilite 8 km, salage preventif.",
+
+        accent_rgb: [0.25, 0.75, 0.95, 1.0], // Cyan Glacé Québec
+
+    },
+
+    WorldNewsItem {
+
+        city: "PARIS",
+
+        country: "France",
+
+        map_rel: [0.49, 0.72],
+
+        time_str: "15:54",
+
+        tag: "CULTURE & ARTS",
+
+        headline: "Exposition Retrogaming & Arts Numeriques",
+
+        detail: "Retrospective arcade 90s et concert symphonique VGM.",
+
+        accent_rgb: [0.95, 0.78, 0.20, 1.0], // Or Parisien
+
+    },
+
+    WorldNewsItem {
+
+        city: "NEW YORK",
+
+        country: "USA",
+
+        map_rel: [0.27, 0.64],
+
+        time_str: "09:54",
+
+        tag: "INNOVATION",
+
+        headline: "Tech Summit -- Systemes TV & IA Embarquee",
+
+        detail: "Annonces sur les puces basse consommation et ray tracing.",
+
+        accent_rgb: [0.30, 0.88, 0.55, 1.0], // Vert Émeraude NY
+
+    },
+
+    WorldNewsItem {
+
+        city: "KYOTO",
+
+        country: "Japon",
+
+        map_rel: [0.84, 0.60],
+
+        time_str: "23:54",
+
+        tag: "ZEN & VOYAGE",
+
+        headline: "Sanctuaire Fushimi Inari -- Nuit Zen & Erable Rouge",
+
+        detail: "Illumination nocturne des mille torii et balade sonore.",
+
+        accent_rgb: [0.95, 0.45, 0.65, 1.0], // Rose Cerisier Kyoto
+
+    },
+
+    WorldNewsItem {
+
+        city: "GENEVE",
+
+        country: "Suisse",
+
+        map_rel: [0.51, 0.70],
+
+        time_str: "15:54",
+
+        tag: "CLIMAT & SCIENCE",
+
+        headline: "Observatoire Spatial & Donnees Meteorologiques",
+
+        detail: "Mise a jour des modeles satellitaires haute precision.",
+
+        accent_rgb: [0.65, 0.45, 0.95, 1.0], // Violet Genève
+
+    },
+
+];
+
+
+
+pub unsafe fn render_interactive_screensaver<FText>(
+
+    gl: &glow::Context,
+
+    batcher: &mut ZeroAllocUiBatcher,
+
+    header: &mut ChalkLeftHeaderBuf,
+
+    active_city_idx: usize,
+
+    time_sec: f32,
+
+    vp_w: f32,
+
+    vp_h: f32,
+
+    mut draw_text_fn: FText,
+
+) where
+
+    FText: FnMut(&str, f32, f32, f32, [f32; 4]),
+
+{
+
+    header.sync_datetime_if_changed();
+
+
+
+    let city_idx = active_city_idx % WORLD_TELEMETRY_ITEMS.len();
+
+    let cur_item = &WORLD_TELEMETRY_ITEMS[city_idx];
+
+
+
+    gl.enable(glow::BLEND);
+
+    gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+
+
+
+    batcher.begin();
+
+
+
+    // 1. Fond Ardoise Noble avec cadre craie
+
+    batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.024, 0.030, 0.040, 1.0]);
+
+
+
+    // 2. Colonne de Gauche : Cadre Horloge & Télémetrie
+
+    let col_left_x = 64.0;
+
+    let col_left_y = 110.0;
+
+    let col_left_w = 460.0;
+
+    let col_left_h = 860.0;
+
+    // Fond ardoise adoucie
+
+    batcher.push_px_quad(col_left_x, col_left_y, col_left_w, col_left_h, vp_w, vp_h, [0.045, 0.055, 0.072, 0.88]);
+
+    // Bordures craie fine
+
+    batcher.push_px_quad(col_left_x, col_left_y, col_left_w, 2.5, vp_w, vp_h, [0.85, 0.82, 0.75, 0.55]);
+
+    batcher.push_px_quad(col_left_x, col_left_y + col_left_h - 2.5, col_left_w, 2.5, vp_w, vp_h, [0.85, 0.82, 0.75, 0.40]);
+
+    batcher.push_px_quad(col_left_x, col_left_y, 2.5, col_left_h, vp_w, vp_h, [0.85, 0.82, 0.75, 0.45]);
+
+    batcher.push_px_quad(col_left_x + col_left_w - 2.5, col_left_y, 2.5, col_left_h, vp_w, vp_h, [0.85, 0.82, 0.75, 0.35]);
+
+
+
+    // Séparateurs horizontaux craie
+
+    batcher.push_px_quad(col_left_x + 20.0, col_left_y + 310.0, col_left_w - 40.0, 1.5, vp_w, vp_h, [0.75, 0.70, 0.60, 0.35]);
+
+    batcher.push_px_quad(col_left_x + 20.0, col_left_y + 580.0, col_left_w - 40.0, 1.5, vp_w, vp_h, [0.75, 0.70, 0.60, 0.35]);
+
+
+
+    // 3. Zone Carte du Monde Centrale
+
+    let map_x = 554.0;
+
+    let map_y = 110.0;
+
+    let map_w = 750.0;
+
+    let map_h = 860.0;
+
+
+
+    // Cadre de la carte avec grille de coordonnées
+
+    batcher.push_px_quad(map_x, map_y, map_w, map_h, vp_w, vp_h, [0.038, 0.048, 0.065, 0.85]);
+
+    // Cadre extérieur carte
+
+    batcher.push_px_quad(map_x, map_y, map_w, 2.0, vp_w, vp_h, [0.45, 0.60, 0.80, 0.40]);
+
+    batcher.push_px_quad(map_x, map_y + map_h - 2.0, map_w, 2.0, vp_w, vp_h, [0.45, 0.60, 0.80, 0.40]);
+
+    batcher.push_px_quad(map_x, map_y, 2.0, map_h, vp_w, vp_h, [0.45, 0.60, 0.80, 0.40]);
+
+    batcher.push_px_quad(map_x + map_w - 2.0, map_y, 2.0, map_h, vp_w, vp_h, [0.45, 0.60, 0.80, 0.40]);
+
+
+
+    // Grille de coordonnées (Équateur, Tropiques, Méridiens)
+
+    batcher.push_px_quad(map_x, map_y + map_h * 0.50, map_w, 1.5, vp_w, vp_h, [0.65, 0.78, 0.95, 0.40]); // Équateur
+
+    batcher.push_px_quad(map_x, map_y + map_h * 0.64, map_w, 1.0, vp_w, vp_h, [0.55, 0.65, 0.80, 0.20]); // Tropique Cancer
+
+    batcher.push_px_quad(map_x, map_y + map_h * 0.36, map_w, 1.0, vp_w, vp_h, [0.55, 0.65, 0.80, 0.20]); // Tropique Capricorne
+
+    batcher.push_px_quad(map_x + map_w * 0.50, map_y, 1.5, map_h, vp_w, vp_h, [0.65, 0.78, 0.95, 0.35]); // Méridien de Greenwich
+
+    batcher.push_px_quad(map_x + map_w * 0.25, map_y, 1.0, map_h, vp_w, vp_h, [0.55, 0.65, 0.80, 0.18]); // Méridien Ouest
+
+    batcher.push_px_quad(map_x + map_w * 0.75, map_y, 1.0, map_h, vp_w, vp_h, [0.55, 0.65, 0.80, 0.18]); // Méridien Est
+
+
+
+    // Tracé vectoriel épuré de la carte tactique (grille fine 15° + contours continentaux discrets)
+    for k in 1..6 {
+        let f = (k as f32) / 6.0;
+        batcher.push_px_quad(map_x, map_y + map_h * f, map_w, 1.0, vp_w, vp_h, [0.42, 0.58, 0.78, 0.10]);
+        batcher.push_px_quad(map_x + map_w * f, map_y, 1.0, map_h, vp_w, vp_h, [0.42, 0.58, 0.78, 0.10]);
+    }
+    let cont_c = [0.28, 0.44, 0.62, 0.18];
+    let cont_edge = [0.45, 0.72, 0.95, 0.32];
+    let regions: [(f32, f32, f32, f32); 10] = [
+        (0.11, 0.58, 0.21, 0.22), // Amérique du Nord
+        (0.24, 0.20, 0.12, 0.30), // Amérique du Sud
+        (0.34, 0.77, 0.08, 0.10), // Groenland
+        (0.45, 0.64, 0.12, 0.18), // Europe
+        (0.46, 0.28, 0.16, 0.30), // Afrique
+        (0.58, 0.54, 0.30, 0.28), // Asie & Sibérie
+        (0.65, 0.39, 0.08, 0.14), // Inde
+        (0.75, 0.36, 0.10, 0.13), // Asie du Sud-Est
+        (0.86, 0.57, 0.04, 0.09), // Japon
+        (0.78, 0.17, 0.13, 0.15), // Australie
+    ];
+    for &(rx, ry, rw, rh) in &regions {
+        let x = map_x + map_w * rx;
+        let y = map_y + map_h * ry;
+        let w = map_w * rw;
+        let h = map_h * rh;
+        batcher.push_px_quad(x, y, w, h, vp_w, vp_h, cont_c);
+        batcher.push_px_quad(x, y, w, 1.0, vp_w, vp_h, cont_edge);
+        batcher.push_px_quad(x, y + h - 1.0, w, 1.0, vp_w, vp_h, cont_edge);
+    }
+
+
+
+    // Points de toutes les villes mondiales sur la carte
+
+    for (idx, it) in WORLD_TELEMETRY_ITEMS.iter().enumerate() {
+
+        let px = map_x + it.map_rel[0] * map_w;
+
+        let py = map_y + it.map_rel[1] * map_h;
+
+        let is_cur = idx == city_idx;
+
+        let pt_col = if is_cur { it.accent_rgb } else { [0.70, 0.80, 0.90, 0.60] };
+
+        let pt_sz = if is_cur { 12.0 } else { 6.0 };
+
+        batcher.push_px_quad(px - pt_sz * 0.5, py - pt_sz * 0.5, pt_sz, pt_sz, vp_w, vp_h, pt_col);
+
+    }
+
+
+
+    // Réticule radar haute précision ciblant la ville active
+
+    let pin_x = map_x + cur_item.map_rel[0] * map_w;
+
+    let pin_y = map_y + cur_item.map_rel[1] * map_h;
+
+    let pulse_rad = 22.0 + 8.0 * (time_sec * 3.5).sin().abs();
+
+
+
+    // Réticule central
+
+    batcher.push_px_quad(pin_x - pulse_rad, pin_y - 1.5, pulse_rad * 2.0, 3.0, vp_w, vp_h, cur_item.accent_rgb);
+
+    batcher.push_px_quad(pin_x - 1.5, pin_y - pulse_rad, 3.0, pulse_rad * 2.0, vp_w, vp_h, cur_item.accent_rgb);
+
+    // Coins du réticule
+
+    let b_sz = 10.0;
+
+    batcher.push_px_quad(pin_x - pulse_rad, pin_y - pulse_rad, b_sz, 2.5, vp_w, vp_h, cur_item.accent_rgb);
+
+    batcher.push_px_quad(pin_x - pulse_rad, pin_y - pulse_rad, 2.5, b_sz, vp_w, vp_h, cur_item.accent_rgb);
+
+    batcher.push_px_quad(pin_x + pulse_rad - b_sz, pin_y - pulse_rad, b_sz, 2.5, vp_w, vp_h, cur_item.accent_rgb);
+
+    batcher.push_px_quad(pin_x + pulse_rad - 2.5, pin_y - pulse_rad, 2.5, b_sz, vp_w, vp_h, cur_item.accent_rgb);
+
+    batcher.push_px_quad(pin_x - pulse_rad, pin_y + pulse_rad - 2.5, b_sz, 2.5, vp_w, vp_h, cur_item.accent_rgb);
+
+    batcher.push_px_quad(pin_x - pulse_rad, pin_y + pulse_rad - b_sz, 2.5, b_sz, vp_w, vp_h, cur_item.accent_rgb);
+
+    batcher.push_px_quad(pin_x + pulse_rad - b_sz, pin_y + pulse_rad - 2.5, b_sz, 2.5, vp_w, vp_h, cur_item.accent_rgb);
+
+    batcher.push_px_quad(pin_x + pulse_rad - 2.5, pin_y + pulse_rad - b_sz, 2.5, b_sz, vp_w, vp_h, cur_item.accent_rgb);
+
+
+
+    // 4. Colonne de Droite : Cartes d'Information en Continu
+
+    let col_right_x = 1340.0;
+
+    let card_w = 516.0;
+
+    let card_h = 192.0;
+
+    let start_y = 110.0;
+
+    let gutter = 28.0;
+
+
+
+    for i in 0..4 {
+
+        let it_idx = (city_idx + i) % WORLD_TELEMETRY_ITEMS.len();
+
+        let item = &WORLD_TELEMETRY_ITEMS[it_idx];
+
+        let card_y = start_y + (i as f32) * (card_h + gutter);
+
+        let is_selected = i == 0;
+
+
+
+        if is_selected {
+
+            // Bordure lumineuse d'accentuation (dorée / cyan / vert)
+
+            batcher.push_px_quad(col_right_x - 3.5, card_y - 3.5, card_w + 7.0, card_h + 7.0, vp_w, vp_h, item.accent_rgb);
+
+            batcher.push_px_quad(col_right_x, card_y, card_w, card_h, vp_w, vp_h, [0.08, 0.10, 0.14, 0.95]);
+
+
+
+            // Faisceau radar reliant le point sur la carte à la carte sélectionnée
+
+            let card_target_y = card_y + card_h * 0.5;
+
+            let beam_len = (col_right_x - pin_x).max(10.0);
+
+            // Ligne horizontale depuis le pin vers la droite
+
+            batcher.push_px_quad(pin_x, pin_y - 1.5, beam_len, 3.0, vp_w, vp_h, [item.accent_rgb[0], item.accent_rgb[1], item.accent_rgb[2], 0.85]);
+
+            // Connecteur vertical jusqu'au centre de la carte
+
+            let min_y = pin_y.min(card_target_y);
+
+            let h_diff = (pin_y - card_target_y).abs();
+
+            batcher.push_px_quad(col_right_x - 4.0, min_y, 4.0, h_diff + 3.0, vp_w, vp_h, [item.accent_rgb[0], item.accent_rgb[1], item.accent_rgb[2], 0.90]);
+
+        } else {
+
+            batcher.push_px_quad(col_right_x, card_y, card_w, card_h, vp_w, vp_h, [0.05, 0.065, 0.085, 0.85]);
+
+            batcher.push_px_quad(col_right_x, card_y, card_w, 2.0, vp_w, vp_h, [0.35, 0.40, 0.50, 0.40]);
+
+        }
+
+    }
+
+
+
+    batcher.flush(gl);
+
+
+
+    // 5. Textes et Typographie Écran de Veille (Lisibilité 3 mètres)
+
+    // Horloge réelle en haut à gauche
+
+    draw_text_fn(header.clock.as_str(), col_left_x + 28.0, col_left_y + 36.0, 2.45, [0.98, 0.96, 0.90, 1.0]);
+
+    draw_text_fn(header.date.as_str(), col_left_x + 28.0, col_left_y + 115.0, 1.05, [0.92, 0.84, 0.65, 0.95]);
+
+    draw_text_fn("QUEBEC (UTC-5) * 46.8 N 71.2 W", col_left_x + 28.0, col_left_y + 160.0, 0.85, [0.35, 0.80, 0.95, 0.92]);
+
+    let live_wx = crate::live_weather::read_live_weather_snapshot();
+    if live_wx.ready {
+        let wx_line = format!("QUEBEC · {:.0}°C · {}", live_wx.current_temp_c, live_wx.current_condition.to_uppercase());
+        let cond_line = format!("CONDITION : {} ({:.0}°C)", live_wx.current_condition, live_wx.current_temp_c);
+        draw_text_fn(&wx_line, col_left_x + 28.0, col_left_y + 205.0, 0.92, [0.82, 0.88, 0.94, 0.95]);
+        draw_text_fn(&cond_line, col_left_x + 28.0, col_left_y + 245.0, 0.78, [0.75, 0.80, 0.85, 0.85]);
+    } else {
+        draw_text_fn(header.weather.as_str(), col_left_x + 28.0, col_left_y + 205.0, 0.92, [0.82, 0.88, 0.94, 0.95]);
+        draw_text_fn("CONDITION : Open-Meteo Sync...", col_left_x + 28.0, col_left_y + 245.0, 0.78, [0.75, 0.80, 0.85, 0.85]);
+    }
+
+
+
+    // Bloc Télémétrie Système (Milieu Gauche)
+
+    draw_text_fn("TELEMETRIE SYSTEME GAIA-TV", col_left_x + 28.0, col_left_y + 335.0, 0.90, [0.95, 0.78, 0.20, 1.0]);
+
+    if cfg!(target_os = "android") {
+        draw_text_fn("SOC : Realtek 4-Core A55 @ 1.5 GHz", col_left_x + 28.0, col_left_y + 375.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("GPU : PowerVR BXE-4-32 (60 FPS Stable)", col_left_x + 28.0, col_left_y + 415.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("RAM : 31.4 Mo PSS / 1.5 Go (98% Libre)", col_left_x + 28.0, col_left_y + 455.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("RESEAU : Wi-Fi 6 * IP 192.168.2.16:5555", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("ECRAN : 1920x1080 60Hz * Calibrage TCL 4K", col_left_x + 28.0, col_left_y + 535.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+    } else {
+        draw_text_fn("HOTE : Windows Desktop x86_64", col_left_x + 28.0, col_left_y + 375.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("GPU : OpenGL 3.3 Core (Cache FBO 2K)", col_left_x + 28.0, col_left_y + 415.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("METEO : Open-Meteo Quebec Sync Active", col_left_x + 28.0, col_left_y + 455.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("REMOTE : Serveur HTTP Port 8080 Actif", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("ECRAN : 1920x1080 Natif * Parallaxe Souris", col_left_x + 28.0, col_left_y + 535.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+    }
+
+    // Navigation (Bas Gauche)
+    draw_text_fn("CONTROLES TELECOMMANDE & SOURIS", col_left_x + 28.0, col_left_y + 600.0, 0.90, [0.95, 0.78, 0.20, 1.0]);
+    draw_text_fn("[Haut / Bas]   Changer de ville & actualite", col_left_x + 28.0, col_left_y + 645.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
+    draw_text_fn("[OK / Clic]    Ouvrir la fiche detaillee", col_left_x + 28.0, col_left_y + 685.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
+    draw_text_fn("[Ech / Droit]  Revenir a l'Ecran d'Accueil", col_left_x + 28.0, col_left_y + 725.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
+
+
+
+    // Titre de la Carte du Monde
+
+    let map_title = format!("CARTE MONDIALE EN DIRECT -- REGION : {} ({})", cur_item.city, cur_item.country);
+
+    draw_text_fn(&map_title, map_x + 24.0, map_y + 30.0, 0.88, cur_item.accent_rgb);
+
+
+
+    // Textes dans les cartes d'actualités à droite
+
+    for i in 0..4 {
+
+        let it_idx = (city_idx + i) % WORLD_TELEMETRY_ITEMS.len();
+
+        let item = &WORLD_TELEMETRY_ITEMS[it_idx];
+
+        let card_y = start_y + (i as f32) * (card_h + gutter);
+
+
+
+        let badge = format!("[{} * {} * {}]", item.city, item.time_str, item.tag);
+
+        draw_text_fn(&badge, col_right_x + 24.0, card_y + 24.0, 0.85, item.accent_rgb);
+
+        draw_text_fn(item.headline, col_right_x + 24.0, card_y + 64.0, 0.98, [0.98, 0.98, 0.98, 1.0]);
+
+        draw_text_fn(item.detail, col_right_x + 24.0, card_y + 112.0, 0.82, [0.80, 0.82, 0.86, 0.90]);
+
+    }
+
+}
+

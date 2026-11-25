@@ -1,0 +1,778 @@
+//! GAIA-TV OS — Version Desktop PC (Windows / Linux / macOS)
+//! Rendu Full HD 1920x1080 natif en 3 passes OpenGL (Zéro Discard, Zéro Allocation par frame) :
+//! Passe 1 : Fond vivant 6 phases (Ciel dégradé, Mont Fuji, soleil/lune, étoiles, lac et reflets)
+//! Passe 2 : 8 Cartes en verre dépoli réelles (Transparence alpha, SDF coins arrondis, animation ressort)
+//! Passe 3 : Données réelles (Barre supérieure, Agenda Google, Météo Québec 3 jours, Titres/sous-titres)
+
+use std::num::NonZeroU32;
+use std::sync::Arc;
+use std::time::Instant;
+
+use glow::HasContext;
+use glutin::config::GlConfig;
+use raw_window_handle::HasWindowHandle;
+use glutin::{
+    config::ConfigTemplateBuilder,
+    context::{ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext, Version},
+    display::{GetGlDisplay, GlDisplay},
+    surface::{GlSurface, SwapInterval, SurfaceAttributesBuilder, WindowSurface},
+};
+use glutin_winit::DisplayBuilder;
+use winit::{
+    application::ApplicationHandler,
+    event::{ElementState, KeyEvent, MouseButton, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    keyboard::{KeyCode, PhysicalKey},
+    window::{Window, WindowAttributes, WindowId},
+};
+
+use gaia::app_shell::{AppShellState, ViewMode};
+use gaia::bento_layout::BENTO_TILES;
+use gaia::folders::ActiveFolderKind;
+use gaia::font_renderer::FontRenderer;
+use gaia::renderer::{render_chalkboard_detail_card, ZeroAllocUiBatcher};
+use gaia::web_remote::{RemoteCommand, WebRemoteState};
+
+struct AppDesktop {
+    window: Option<Arc<Window>>,
+    gl_context: Option<PossiblyCurrentContext>,
+    gl_surface: Option<glutin::surface::Surface<WindowSurface>>,
+    gl: Option<Arc<glow::Context>>,
+    batcher: Option<ZeroAllocUiBatcher>,
+    font_renderer: Option<FontRenderer>,
+    live_pipe: Option<gaia::renderer::LiveHomePipeline>,
+    web_remote: Arc<WebRemoteState>,
+    state: AppShellState,
+    cursor_px: [f32; 2],
+    start_time: Instant,
+    last_frame: Instant,
+    screenshot_requested: bool,
+    auto_test_mode: bool,
+    frame_counter: u32,
+}
+
+impl Default for AppDesktop {
+    fn default() -> Self {
+        let args: Vec<String> = std::env::args().collect();
+        let auto_test = args.iter().any(|arg| arg == "--auto-test");
+        Self {
+            window: None,
+            gl_context: None,
+            gl_surface: None,
+            gl: None,
+            batcher: None,
+            font_renderer: None,
+            live_pipe: None,
+            web_remote: WebRemoteState::new(8080),
+            state: AppShellState::default(),
+            cursor_px: [0.0, 0.0],
+            start_time: Instant::now(),
+            last_frame: Instant::now(),
+            screenshot_requested: false,
+            auto_test_mode: auto_test,
+            frame_counter: 0,
+        }
+    }
+}
+
+fn hit_test_modal_card(folder: ActiveFolderKind, selected: usize, lx: f32, ly: f32) -> Option<usize> {
+    let panel_w = 1040.0;
+    let panel_h = 480.0;
+    let px0 = (1920.0 - panel_w) * 0.5;
+    let py0 = (1080.0 - panel_h) * 0.5 + 16.0;
+    if lx < px0 || lx > px0 + panel_w || ly < py0 || ly > py0 + panel_h {
+        return None;
+    }
+    match folder {
+        ActiveFolderKind::Video => {
+            let (cw, ch, gx, gy, gy0) = (312.0, 166.0, 18.0, 16.0, py0 + 86.0);
+            let gx0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            for i in 0..6 {
+                let c = (i % 3) as f32;
+                let r = (i / 3) as f32;
+                let x = gx0 + c * (cw + gx);
+                let y = gy0 + r * (ch + gy);
+                if lx >= x && lx <= x + cw && ly >= y && ly <= y + ch {
+                    return Some(i);
+                }
+            }
+        }
+        ActiveFolderKind::Gaia => {
+            let (cw, ch, gx, gy, gy0) = (300.0, 180.0, 20.0, 18.0, py0 + 88.0);
+            let gx0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            for i in 0..6 {
+                let c = (i % 3) as f32;
+                let r = (i / 3) as f32;
+                let x = gx0 + c * (cw + gx);
+                let y = gy0 + r * (ch + gy);
+                if lx >= x && lx <= x + cw && ly >= y && ly <= y + ch {
+                    return Some(i);
+                }
+            }
+        }
+        ActiveFolderKind::Games => {
+            let page = (selected / 12).min(2);
+            let (cw, ch, gx, gy, gy0) = (228.0, 124.0, 16.0, 14.0, py0 + 82.0);
+            let gx0 = px0 + (panel_w - (cw * 4.0 + gx * 3.0)) * 0.5;
+            for idx_in_page in 0..12 {
+                let c = (idx_in_page % 4) as f32;
+                let r = (idx_in_page / 4) as f32;
+                let x = gx0 + c * (cw + gx);
+                let y = gy0 + r * (ch + gy);
+                if lx >= x && lx <= x + cw && ly >= y && ly <= y + ch {
+                    return Some(page * 12 + idx_in_page);
+                }
+            }
+        }
+        ActiveFolderKind::TvInputs => {
+            let (cw, ch, gx, gy0) = (300.0, 320.0, 20.0, py0 + 104.0);
+            let gx0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            for i in 0..3 {
+                let x = gx0 + (i as f32) * (cw + gx);
+                if lx >= x && lx <= x + cw && ly >= gy0 && ly <= gy0 + ch {
+                    return Some(i);
+                }
+            }
+        }
+        ActiveFolderKind::WeatherDetail => {
+            let (cw, ch, gx, gy0) = (310.0, 240.0, 19.0, py0 + 216.0);
+            let gx0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            for i in 0..3 {
+                let x = gx0 + (i as f32) * (cw + gx);
+                if lx >= x && lx <= x + cw && ly >= gy0 && ly <= gy0 + ch {
+                    return Some(i);
+                }
+            }
+        }
+        ActiveFolderKind::CalendarDetail => {
+            let (cw, ch, gx, gy, gy0) = (468.0, 112.0, 20.0, 14.0, py0 + 88.0);
+            let gx0 = px0 + (panel_w - (cw * 2.0 + gx)) * 0.5;
+            for i in 0..6 {
+                let c = (i % 2) as f32;
+                let r = (i / 2) as f32;
+                let x = gx0 + c * (cw + gx);
+                let y = gy0 + r * (ch + gy);
+                if lx >= x && lx <= x + cw && ly >= y && ly <= y + ch {
+                    return Some(i);
+                }
+            }
+        }
+        ActiveFolderKind::None => {}
+    }
+    None
+}
+
+impl AppDesktop {
+    unsafe fn init_gl(&mut self, gl: Arc<glow::Context>, width: u32, height: u32) {
+        log::info!("GAIA-PC : Initialisation OpenGL Desktop 3.3 ({}x{}) — Pipeline Bento", width, height);
+        gaia::live_weather::start_live_weather_sync();
+
+        let batcher = ZeroAllocUiBatcher::new(&gl);
+        let font_renderer = FontRenderer::new(&gl);
+
+        self.gl = Some(gl.clone());
+        self.batcher = Some(batcher);
+        self.font_renderer = Some(font_renderer);
+        self.live_pipe = Some(gaia::renderer::LiveHomePipeline::new(&gl));
+        gaia::live_calendar::start_live_calendar_sync();
+        self.web_remote.start_server();
+    }
+
+    fn handle_confirm(&mut self) {
+        let target = self.state.on_confirm();
+        match target {
+            gaia::spatial_os::LaunchTarget::RetroGame(id, sys, core, rom) => {
+                let _ = std::process::Command::new("retroarch")
+                    .args(["-L", core, rom])
+                    .spawn();
+                println!("🎮 [PC GAMING] Lancement Jeu : {} ({}) | Core: {} | ROM: {}", id, sys, core, rom);
+            }
+            gaia::spatial_os::LaunchTarget::DoomWad(wad, map) => {
+                let wad_path = format!(r"C:\GAIA-TV\gaia-native\wads\{}", wad);
+                let _ = std::process::Command::new("prboom-plus")
+                    .args(["-iwad", &wad_path])
+                    .spawn();
+                println!("🔫 [PC DOOM] Lancement WAD : {} (Map: {})", wad_path, map);
+            }
+            gaia::spatial_os::LaunchTarget::AndroidApp(pkg) => {
+                let url = if pkg.contains("netflix") {
+                    Some("https://www.netflix.com")
+                } else if pkg.contains("smarttube") || pkg.contains("youtube") {
+                    Some("https://www.youtube.com/tv")
+                } else if pkg.contains("stremio") {
+                    Some("stremio://")
+                } else if pkg.contains("spotify") {
+                    Some("https://open.spotify.com")
+                } else if pkg.contains("jellyfin") {
+                    Some("http://localhost:8096")
+                } else if pkg.contains("kodi") {
+                    let _ = std::process::Command::new("kodi").spawn();
+                    None
+                } else if pkg.contains("moonlight") {
+                    gaia::wol::wake_target_pc();
+                    let _ = std::process::Command::new("moonlight").spawn();
+                    None
+                } else if pkg.contains("settings") {
+                    self.state.folders.open(ActiveFolderKind::Gaia);
+                    None
+                } else {
+                    None
+                };
+                if let Some(u) = url {
+                    let _ = std::process::Command::new("cmd").args(["/C", "start", "", u]).spawn();
+                }
+                println!("📱 [PC APP] Application : {}", pkg);
+            }
+            gaia::spatial_os::LaunchTarget::TvSource(src) => {
+                let code = match src {
+                    "HDMI1" => "KEYCODE_TV_INPUT_HDMI_1",
+                    "HDMI2" => "KEYCODE_TV_INPUT_HDMI_2",
+                    _ => "KEYCODE_TV_INPUT_HDMI_3",
+                };
+                let _ = std::process::Command::new("adb")
+                    .args(["-s", "192.168.2.16:5555", "shell", "input", "keyevent", code])
+                    .spawn();
+                println!("📺 [PC->TV HDMI] Bascule source envoyée : {} ({})", src, code);
+            }
+            gaia::spatial_os::LaunchTarget::SystemAction(act) => {
+                if act.contains("moonlight") || act.contains("wake") {
+                    gaia::wol::wake_target_pc();
+                    println!("⚡ [PC WOL] Paquet magique Wake-on-LAN envoyé");
+                } else if act == "gaia_second_screen" {
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/C", "start", "", "http://localhost:8080"])
+                        .spawn();
+                } else if act == "gaia_vault" {
+                    let _ = std::process::Command::new("explorer")
+                        .arg(r"C:\GAIA-TV\gaia-native\wads")
+                        .spawn();
+                } else if act == "gaia_telemetry" {
+                    self.state.folders.close();
+                    self.state.view_mode = ViewMode::ChalkboardScreensaver;
+                    self.state.selected_note = 0;
+                    self.state.detail_view.open = false;
+                    self.state.solar.active = false;
+                } else if act == "gaia_ambilight" {
+                    static AMBI_IDX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                    const PRESETS: [(&str, [u8; 3]); 4] = [
+                        ("Sakura Gold", [255, 168, 72]),
+                        ("Cyber Cyan", [48, 212, 255]),
+                        ("Aurora Emerald", [36, 232, 145]),
+                        ("Cinema Warm", [255, 118, 42]),
+                    ];
+                    let idx = AMBI_IDX.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % PRESETS.len();
+                    let (name, rgb) = PRESETS[idx];
+                    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
+                        let _ = sock.set_broadcast(true);
+                        let wled = [2u8, 2u8, rgb[0], rgb[1], rgb[2]];
+                        let _ = sock.send_to(&wled, "255.255.255.255:21324");
+                        let _ = sock.send_to(&wled, "192.168.2.16:21324");
+                    }
+                    println!("💡 [PC AMBILIGHT] Profil activé : {} (RGB {:?}) -> UDP 21324", name, rgb);
+                } else if act == "gaia_settings" {
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/C", "start", "", "ms-settings:display"])
+                        .spawn();
+                } else {
+                    println!("⚙️ [PC SYSTEM] Action : {}", act);
+                }
+            }
+            other => {
+                println!("Action Confirmée : {:?}", other);
+            }
+        }
+    }
+
+    unsafe fn save_screenshot_named(&self, gl: &glow::Context, width: u32, height: u32, name: &str) {
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        gl.read_pixels(
+            0,
+            0,
+            width as i32,
+            height as i32,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::Slice(&mut pixels),
+        );
+
+        let stride = (width * 4) as usize;
+        let mut flipped = vec![0u8; pixels.len()];
+        for y in 0..height as usize {
+            let src_row = &pixels[y * stride..(y + 1) * stride];
+            let dst_y = (height as usize - 1) - y;
+            flipped[dst_y * stride..(dst_y + 1) * stride].copy_from_slice(src_row);
+        }
+
+        let out_dir = r"C:\Users\sangoku\.gemini\antigravity\brain\b8543a5c-aa72-46e8-ad38-2ab6befdbabd";
+        let raw_path = format!(r"{}\{}.raw", out_dir, name);
+        let _ = std::fs::write(&raw_path, &flipped);
+        println!("Capture sauvegardée : {}", raw_path);
+    }
+}
+
+impl ApplicationHandler for AppDesktop {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+
+        let window_attributes = WindowAttributes::default()
+            .with_title("GAIA-TV OS — Version Desktop (Full HD 1080p — Pipeline 3 Passes)")
+            .with_inner_size(winit::dpi::PhysicalSize::new(1920, 1080))
+            .with_visible(true);
+
+        let template = ConfigTemplateBuilder::new().with_alpha_size(8);
+        let display_builder = DisplayBuilder::new().with_window_attributes(Some(window_attributes));
+
+        let (window, gl_config) = display_builder
+            .build(event_loop, template, |configs| {
+                configs
+                    .reduce(|accum, config| {
+                        if config.num_samples() > accum.num_samples() {
+                            config
+                        } else {
+                            accum
+                        }
+                    })
+                    .unwrap()
+            })
+            .expect("EGL/WGL Config");
+
+        let window = Arc::new(window.expect("Window creation"));
+        let raw_window_handle = window.window_handle().unwrap().as_raw();
+
+        let gl_display = gl_config.display();
+        let context_attributes = ContextAttributesBuilder::new()
+            .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
+            .build(Some(raw_window_handle));
+
+        let not_current_gl_context = unsafe {
+            gl_display
+                .create_context(&gl_config, &context_attributes)
+                .expect("OpenGL 3.3 Context creation")
+        };
+
+        let attrs = SurfaceAttributesBuilder::<WindowSurface>::new().build(
+            raw_window_handle,
+            NonZeroU32::new(1920).unwrap(),
+            NonZeroU32::new(1080).unwrap(),
+        );
+
+        let gl_surface = unsafe {
+            gl_display
+                .create_window_surface(&gl_config, &attrs)
+                .expect("GL Window Surface")
+        };
+
+        let gl_context = not_current_gl_context
+            .make_current(&gl_surface)
+            .expect("make_current");
+
+        let _ = gl_surface.set_swap_interval(&gl_context, SwapInterval::Wait(NonZeroU32::new(1).unwrap()));
+
+        let gl = unsafe {
+            Arc::new(glow::Context::from_loader_function(|s| {
+                gl_display.get_proc_address(std::ffi::CString::new(s).unwrap().as_c_str())
+            }))
+        };
+
+        unsafe {
+            self.init_gl(gl, 1920, 1080);
+        }
+
+        window.set_visible(true);
+        window.focus_window();
+        self.window = Some(window);
+        self.gl_context = Some(gl_context);
+        self.gl_surface = Some(gl_surface);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => {
+                event_loop.exit();
+            }
+            WindowEvent::Resized(size) => {
+                if let (Some(gl), Some(surface), Some(context)) = (&self.gl, &self.gl_surface, &self.gl_context) {
+                    if size.width > 0 && size.height > 0 {
+                        surface.resize(context, NonZeroU32::new(size.width).unwrap(), NonZeroU32::new(size.height).unwrap());
+                        unsafe {
+                            gl.viewport(0, 0, size.width as i32, size.height as i32);
+                        }
+                    }
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Some(win) = &self.window {
+                    let size = win.inner_size();
+                    if size.width > 0 && size.height > 0 {
+                        let lx = (position.x as f32 / size.width as f32) * 1920.0;
+                        let ly = (position.y as f32 / size.height as f32) * 1080.0;
+                        self.cursor_px = [lx, ly];
+                        if self.state.view_mode == ViewMode::HomeGrid {
+                            if self.state.folders.is_open() {
+                                if let Some(idx) = hit_test_modal_card(self.state.folders.active_folder, self.state.folders.selected_idx, lx, ly) {
+                                    self.state.folders.selected_idx = idx;
+                                }
+                            } else {
+                                for (i, tile) in BENTO_TILES.iter().enumerate() {
+                                    let r = tile.rect;
+                                    if lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h {
+                                        self.state.selected_tile = i;
+                                        break;
+                                    }
+                                }
+                            }
+                        } else if !self.state.detail_view.open {
+                            for idx in 0..4usize {
+                                let cy = 110.0 + (idx as f32) * 214.0;
+                                if lx >= 1340.0 && lx <= 1856.0 && ly >= cy && ly <= cy + 192.0 {
+                                    self.state.selected_note = idx;
+                                    self.state.detail_view.selected_note = idx;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let dy = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                    winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / 30.0,
+                };
+                let is_solar_fullscreen = (self.state.selected_note == 6 && self.state.detail_view.open) || self.state.solar.active;
+                if is_solar_fullscreen {
+                    self.state.solar.apply_stick_or_dpad(0.0, 0.0, dy * 2.0, 0.033);
+                } else if dy > 0.1 {
+                    self.state.nav_up();
+                } else if dy < -0.1 {
+                    self.state.nav_down();
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button,
+                ..
+            } => {
+                match button {
+                    MouseButton::Left => {
+                        let [lx, ly] = self.cursor_px;
+                        if self.state.view_mode == ViewMode::HomeGrid {
+                            if self.state.folders.is_open() {
+                                if let Some(idx) = hit_test_modal_card(self.state.folders.active_folder, self.state.folders.selected_idx, lx, ly) {
+                                    self.state.folders.selected_idx = idx;
+                                    self.handle_confirm();
+                                } else {
+                                    let px0 = (1920.0 - 1040.0) * 0.5;
+                                    let py0 = (1080.0 - 480.0) * 0.5 + 16.0;
+                                    if lx < px0 || lx > px0 + 1040.0 || ly < py0 || ly > py0 + 480.0 {
+                                        self.state.on_back();
+                                    }
+                                }
+                            } else {
+                                for (i, tile) in BENTO_TILES.iter().enumerate() {
+                                    let r = tile.rect;
+                                    if lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h {
+                                        self.state.selected_tile = i;
+                                        self.handle_confirm();
+                                        break;
+                                    }
+                                }
+                            }
+                        } else if self.state.solar.active || (self.state.selected_note == 6 && self.state.detail_view.open) {
+                            self.state.solar.step_country(1);
+                        } else {
+                            self.handle_confirm();
+                        }
+                    }
+                    MouseButton::Right => {
+                        self.state.on_back();
+                    }
+                    _ => {}
+                }
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        physical_key: PhysicalKey::Code(key_code),
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } => {
+                match key_code {
+                    KeyCode::ArrowLeft => {
+                        self.state.nav_left();
+                    }
+                    KeyCode::ArrowRight => {
+                        self.state.nav_right();
+                    }
+                    KeyCode::ArrowUp => {
+                        self.state.nav_up();
+                    }
+                    KeyCode::ArrowDown => {
+                        self.state.nav_down();
+                    }
+                    KeyCode::Enter | KeyCode::Space => {
+                        self.handle_confirm();
+                    }
+                    KeyCode::Escape | KeyCode::Backspace => {
+                        self.state.on_back();
+                    }
+                    KeyCode::Tab | KeyCode::KeyT => {
+                        self.state.view_mode = match self.state.view_mode {
+                            ViewMode::HomeGrid => ViewMode::ChalkboardScreensaver,
+                            ViewMode::ChalkboardScreensaver => ViewMode::HomeGrid,
+                        };
+                    }
+                    KeyCode::Equal | KeyCode::NumpadAdd => {
+                        if self.state.solar.active || (self.state.selected_note == 6 && self.state.detail_view.open) {
+                            self.state.solar.apply_stick_or_dpad(0.0, 0.0, 2.0, 0.033);
+                        }
+                    }
+                    KeyCode::Minus | KeyCode::NumpadSubtract => {
+                        if self.state.solar.active || (self.state.selected_note == 6 && self.state.detail_view.open) {
+                            self.state.solar.apply_stick_or_dpad(0.0, 0.0, -2.0, 0.033);
+                        }
+                    }
+                    KeyCode::KeyG => {
+                        self.state.folders.close();
+                        self.state.view_mode = ViewMode::ChalkboardScreensaver;
+                        self.state.selected_note = 6;
+                        self.state.detail_view.open = true;
+                        self.state.solar.active = true;
+                    }
+                    KeyCode::KeyN => {
+                        let prev = gaia::renderer::ASTRO_NIGHT_RED.load(std::sync::atomic::Ordering::Relaxed);
+                        gaia::renderer::ASTRO_NIGHT_RED.store(!prev, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    KeyCode::KeyP | KeyCode::F12 => {
+                        self.screenshot_requested = true;
+                    }
+                    _ => {}
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                let dt = self.last_frame.elapsed().as_secs_f32();
+                self.last_frame = Instant::now();
+                self.state.tick(dt);
+                self.frame_counter += 1;
+
+                match self.web_remote.take_command() {
+                    RemoteCommand::NavNext => self.state.nav_right(),
+                    RemoteCommand::NavPrev => self.state.nav_left(),
+                    RemoteCommand::NavSelect => self.handle_confirm(),
+                    RemoteCommand::NavBack => self.state.on_back(),
+                    RemoteCommand::OpenSolarGlobe => {
+                        self.state.view_mode = ViewMode::ChalkboardScreensaver;
+                        self.state.selected_note = 6;
+                    }
+                    RemoteCommand::OpenGameHub => {
+                        self.state.view_mode = ViewMode::HomeGrid;
+                        self.state.folders.open(ActiveFolderKind::Games);
+                    }
+                    _ => {}
+                }
+
+                let (fb_w, fb_h) = self
+                    .window
+                    .as_ref()
+                    .map(|w| {
+                        let s = w.inner_size();
+                        (s.width.max(1), s.height.max(1))
+                    })
+                    .unwrap_or((1920, 1080));
+
+                if let (
+                    Some(gl),
+                    Some(surface),
+                    Some(context),
+                    Some(batcher),
+                    Some(fonts),
+                ) = (
+                    &self.gl,
+                    &self.gl_surface,
+                    &self.gl_context,
+                    &mut self.batcher,
+                    &mut self.font_renderer,
+                ) {
+                    let t = self.start_time.elapsed().as_secs_f32();
+
+                    unsafe {
+                        gl.viewport(0, 0, fb_w as i32, fb_h as i32);
+
+                        gl.clear_color(0.01, 0.01, 0.02, 1.0);
+                        gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+
+                        if self.state.view_mode == ViewMode::HomeGrid {
+                            if let Some(pipe) = &mut self.live_pipe {
+                                gaia::renderer::render_live_home_ui(
+                                    gl,
+                                    pipe,
+                                    batcher,
+                                    fonts,
+                                    &mut self.state,
+                                    t,
+                                    fb_w as f32,
+                                    fb_h as f32,
+                                );
+                            }
+                        } else {
+                            let is_solar_fullscreen = (self.state.selected_note == 6 && self.state.detail_view.open) || self.state.solar.active;
+                            if is_solar_fullscreen {
+                                if let Some(pipe) = &mut self.live_pipe {
+                                    gl.disable(glow::DEPTH_TEST);
+                                    gl.disable(glow::BLEND);
+                                    let t_now = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.as_secs_f32())
+                                        .unwrap_or(t);
+                                    let aspect = (fb_w as f32 / fb_h as f32).max(0.5);
+                                    if let Some(ref sg) = pipe.solar_globe {
+                                        sg.render(gl, &self.state.solar, aspect, t_now);
+                                    }
+                                }
+                                fonts.begin();
+                                let mut solar_text_fn = |s: &str, x: f32, y: f32, scale: f32, col: [f32; 4]| {
+                                    fonts.queue_text(s, x, y, 20.0 * scale, fb_w as f32, fb_h as f32, col);
+                                };
+                                gaia::solar_globe::render_solar_hud(
+                                    gl,
+                                    batcher,
+                                    &self.state.solar,
+                                    &mut self.state.solar_hud,
+                                    fb_w as f32,
+                                    fb_h as f32,
+                                    &mut solar_text_fn,
+                                );
+                                fonts.flush(gl);
+                            } else {
+                                // Mode Écran de Veille : Terre 3D Interactive sur PC (hors auto-test) + Ardoise Zen
+                                if !self.auto_test_mode {
+                                    if let Some(pipe) = &mut self.live_pipe {
+                                        gl.disable(glow::DEPTH_TEST);
+                                        gl.disable(glow::BLEND);
+                                        pipe.earth_screensaver.update(dt);
+                                        let t_now = std::time::SystemTime::now()
+                                            .duration_since(std::time::UNIX_EPOCH)
+                                            .map(|d| d.as_secs_f32())
+                                            .unwrap_or(t);
+                                        let utc_hours = (t_now % 86400.0) / 3600.0;
+                                        let (_a, _b, _w, alpha_deg, _, _) =
+                                            gaia::day_cycle::compute_quebec_solar_cycle(t_now as i64);
+                                        let sin_a = alpha_deg.to_radians().sin();
+                                        let cos_a = alpha_deg.to_radians().cos();
+                                        let sun_dir = [cos_a * 0.82, sin_a, cos_a * 0.57];
+                                        pipe.earth_screensaver.render(
+                                            gl,
+                                            pipe.quad_vao,
+                                            t_now,
+                                            utc_hours,
+                                            sun_dir,
+                                            [0.8168, -1.2427],
+                                            0.35,
+                                        );
+                                    }
+                                }
+
+                                fonts.begin();
+                                let mut text_fn = |s: &str, x: f32, y: f32, scale: f32, col: [f32; 4]| {
+                                    fonts.queue_text(s, x, y, 20.0 * scale, fb_w as f32, fb_h as f32, col);
+                                };
+
+                                gaia::renderer::render_interactive_screensaver(
+                                    gl,
+                                    batcher,
+                                    &mut self.state.left_header,
+                                    self.state.selected_note,
+                                    t,
+                                    fb_w as f32,
+                                    fb_h as f32,
+                                    &mut text_fn,
+                                );
+                                fonts.flush(gl);
+
+                                if self.state.detail_view.open {
+                                    fonts.begin();
+                                    let mut detail_text_fn = |s: &str, x: f32, y: f32, scale: f32, col: [f32; 4]| {
+                                        fonts.queue_text(s, x, y, 20.0 * scale, fb_w as f32, fb_h as f32, col);
+                                    };
+                                    render_chalkboard_detail_card(
+                                        gl,
+                                        batcher,
+                                        &self.state.detail_view,
+                                        fb_w as f32,
+                                        fb_h as f32,
+                                        &mut detail_text_fn,
+                                    );
+                                    fonts.flush(gl);
+                                }
+                            }
+                        }
+
+                        // Séquence de test automatique espacée (évite le debounce 220ms)
+                        if self.auto_test_mode {
+                            match self.frame_counter {
+                                10 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_01_home");
+                                    self.state.folders.open(ActiveFolderKind::Video);
+                                }
+                                30 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_02_video_folder");
+                                    self.state.folders.open(ActiveFolderKind::Games);
+                                }
+                                50 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_03_games_folder");
+                                    self.state.folders.open(ActiveFolderKind::Gaia);
+                                }
+                                70 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_04_gaia_folder");
+                                    self.state.folders.close();
+                                    self.state.view_mode = ViewMode::ChalkboardScreensaver;
+                                }
+                                90 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_05_chalkboard_zen");
+                                    self.state.detail_view.open = true;
+                                }
+                                110 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_06_chalkboard_detail");
+                                    self.state.selected_note = 6;
+                                    self.state.detail_view.open = true;
+                                    self.state.solar.active = true;
+                                }
+                                130 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_07_solar_globe");
+                                    println!("TOUTES LES CAPTURES DE VALIDATION DU NOUVEAU SYSTÈME SONT TERMINÉES AVEC SUCCÈS !");
+                                    event_loop.exit();
+                                }
+                                _ => {}
+                            }
+                        }
+
+                        if self.screenshot_requested {
+                            self.screenshot_requested = false;
+                            self.save_screenshot_named(gl, 1920, 1080, "screen_pc_manual");
+                        }
+
+                        let _ = surface.swap_buffers(context);
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+}
+
+fn main() {
+    env_logger::init();
+    println!("Démarrage GAIA-TV OS (Version PC Desktop Test — Pipeline 3 Passes)...");
+    let event_loop = EventLoop::new().unwrap();
+    event_loop.set_control_flow(ControlFlow::Poll);
+    let mut app = AppDesktop::default();
+    event_loop.run_app(&mut app).unwrap();
+}

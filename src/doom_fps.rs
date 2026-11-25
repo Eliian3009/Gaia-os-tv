@@ -2,6 +2,7 @@
 //! - Lancement authentique sur Écran-Titre & Menus (doomgeneric_Create + doomgeneric_Tick)
 //! - Sauvegardes persistantes dans /data/data/org.gaiatv.gaia/files/doom_saves/
 //! - Extraction des vraies musiques .MUS depuis DOOM.WAD vers PureMusicSequencer
+#![allow(dead_code)]
 
 use glow::HasContext;
 use std::ffi::CString;
@@ -257,14 +258,32 @@ pub fn pulse_menu() {
     pulse_key(KEY_ESCAPE);
 }
 
-/// Contrôles complets DOOM I (Menus + Jeu) :
+pub fn prev_weapon() {
+    let cur = WEAPON_SLOT.load(Ordering::Relaxed);
+    let prev = if cur <= 1 { 7 } else { cur - 1 };
+    WEAPON_SLOT.store(prev, Ordering::Relaxed);
+    pulse_key(b'0' + prev);
+}
+
+pub fn next_weapon() {
+    let cur = WEAPON_SLOT.load(Ordering::Relaxed);
+    let next = if cur >= 7 { 1 } else { cur + 1 };
+    WEAPON_SLOT.store(next, Ordering::Relaxed);
+    pulse_key(b'0' + next);
+}
+
+/// Contrôles complets DOOM I façon Manette Xbox officielle :
+/// - Gâchette Droite (RT 105) -> Tirer (Fire)
+/// - Bouton A manette (96 / 23 / 66) -> Ouvrir les portes & interrupteurs (Use) en jeu / Valider dans les menus
+/// - Bouton B manette (97) -> Annuler/Retour dans les menus (Escape) / Action (Use)
+/// - Bouton X manette (99) -> Afficher / masquer la carte (Automap TAB)
+/// - Bouton Y manette (100) -> Arme suivante rapide & 'Y' pour confirmer Save/Quit
+/// - Bumper Droit (RB 103) -> Arme suivante (Next Weapon 1..7)
+/// - Bumper Gauche (LB 102) -> Arme précédente (Prev Weapon 7..1)
+/// - Gâchette Gauche (LT 104) -> Courir / Sprint (Speed 0xa0)
+/// - Start (108 / 82 / 111) -> Ouvre/Ferme le menu natif DOOM I (New Game / Save / Load / Options)
+/// - Select / View (109) -> Automap (TAB) + piste .MUS suivante
 /// - Bouton central manette (110 / 3) ou Retour TV (4) -> Revenir sur GAIA-TV OS
-/// - Start (108 / 82) -> Ouvre/Ferme le menu natif DOOM I (New Game / Save / Load / Options)
-/// - A (96 / 23 / 66) -> Valider dans le menu & Tirer en jeu
-/// - B (97) -> Ouvrir les portes (Use) en jeu & Retour en arrière dans les menus
-/// - X (99) / LT (104) -> Ouvrir portes / Interrupteurs
-/// - Y (100) -> Arme suivante (1..7) + confirmation 'Y' dans les menus DOOM
-/// - LB / RB -> Strafe gauche / droite | Select -> Automap + piste .MUS suivante
 pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) -> bool {
     let p = if pressed { 1 } else { 0 };
 
@@ -334,15 +353,25 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
                     dg_push_key(p, KEY_ESCAPE);
                 }
 
-                // Bouton A manette (96) / OK TV (23, 66) / RT (105) -> Valider menu + Tirer en jeu
-                23 | 66 | 96 | 188 | 105 => {
-                    dg_push_key(p, KEY_ENTER);
+                // Gâchette Droite RT manette Xbox (105) -> Tirer (Fire)
+                105 => {
                     dg_push_key(p, KEY_FIRE);
                 }
 
-                // Bouton B manette (97) / P2 (189) :
-                // - Si dans le menu DOOM -> Retour en arrière (Escape)
-                // - Si en jeu -> Ouvrir les portes et interrupteurs (Use)
+                // Bouton A manette Xbox (96) / OK TV (23, 66) :
+                // - Si dans le menu DOOM -> Valider (Enter)
+                // - Si en jeu -> Action / Ouvrir les portes & interrupteurs (Use)
+                23 | 66 | 96 | 188 => {
+                    if IN_DOOM_MENU.load(Ordering::Relaxed) {
+                        dg_push_key(p, KEY_ENTER);
+                    } else {
+                        dg_push_key(p, KEY_USE);
+                    }
+                }
+
+                // Bouton B manette Xbox (97) / P2 (189) :
+                // - Si dans le menu DOOM -> Annuler / Retour en arrière (Escape)
+                // - Si en jeu -> Action (Use)
                 97 | 189 => {
                     if IN_DOOM_MENU.load(Ordering::Relaxed) {
                         dg_push_key(p, KEY_ESCAPE);
@@ -351,25 +380,35 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
                     }
                 }
 
-                // Bouton X manette (99) / LT (104) / P3 (190) -> Ouvrir portes / Interrupteurs
-                99 | 190 | 104 => dg_push_key(p, KEY_USE),
+                // Bouton X manette Xbox (99) / P3 (190) -> Automap / Carte (TAB)
+                99 | 190 => dg_push_key(p, KEY_TAB),
 
-                // Bouton Y manette (100) / P4 (191) -> Arme suivante + 'y' (confirmer Save/Quit)
+                // Bouton Y manette Xbox (100) / P4 (191) -> Arme suivante + 'y' (confirmer Save/Quit)
                 100 | 191 => {
                     dg_push_key(p, b'y');
                     if pressed {
-                        let cur = WEAPON_SLOT.load(Ordering::Relaxed);
-                        let next = if cur >= 7 { 1 } else { cur + 1 };
-                        WEAPON_SLOT.store(next, Ordering::Relaxed);
-                        pulse_key(b'0' + next);
+                        next_weapon();
                     }
                 }
 
-                // LB (102) / RB (103) -> Strafe gauche / droite
-                102 => dg_push_key(p, KEY_STRAFE_L),
-                103 => dg_push_key(p, KEY_STRAFE_R),
+                // Bumper Gauche LB manette Xbox (102) -> Arme précédente (Prev Weapon)
+                102 => {
+                    if pressed {
+                        prev_weapon();
+                    }
+                }
 
-                // Select manette (109) -> Automap (TAB) + piste .MUS suivante
+                // Bumper Droit RB manette Xbox (103) -> Arme suivante (Next Weapon)
+                103 => {
+                    if pressed {
+                        next_weapon();
+                    }
+                }
+
+                // Gâchette Gauche LT manette Xbox (104) -> Sprint / Courir (0xa0) ou Strafe
+                104 => dg_push_key(p, 0xa0),
+
+                // Select / View manette Xbox (109) -> Automap (TAB) + piste .MUS suivante
                 109 => {
                     dg_push_key(p, KEY_TAB);
                     if pressed { next_music_track(); }
@@ -385,9 +424,10 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
 const DOOM_VS: &str = r#"#version 300 es
 out vec2 v_uv;
 void main() {
+    float rx = 0.85; // Cadrage 16/10 immersif TV (évite tout écrasement horizontal du 4:3 d'origine)
     vec2 pos[6] = vec2[6](
-        vec2(-1.0, -1.0), vec2( 1.0, -1.0), vec2( 1.0,  1.0),
-        vec2(-1.0, -1.0), vec2( 1.0,  1.0), vec2(-1.0,  1.0)
+        vec2(-rx, -1.0), vec2( rx, -1.0), vec2( rx,  1.0),
+        vec2(-rx, -1.0), vec2( rx,  1.0), vec2(-rx,  1.0)
     );
     vec2 uv[6] = vec2[6](
         vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0),
