@@ -2015,9 +2015,9 @@ void main() {
 
 
 
-    // Assombrissement subtil + rainure de charnière plastique
-
-    float hinge = exp(-pow((v_uv.x - 0.06) * 90.0, 2.0));
+    // Assombrissement subtil + rainure de charnière plastique (sans pow(neg, 2.0) pour PowerVR)
+    float hx = (v_uv.x - 0.06) * 90.0;
+    float hinge = exp(-(hx * hx));
 
     art = mix(art, art * 0.65 + vec3(0.06, 0.07, 0.09), spine);
 
@@ -2028,8 +2028,8 @@ void main() {
     // 2. Reflet brillant diagonal balayant la jaquette au focus
 
     float diag = v_uv.x * 0.75 + v_uv.y * 0.45;
-
-    float sheen = exp(-pow((diag - (v_sweep * 1.6 - 0.3)) * 12.0, 2.0)) * v_focus;
+    float sx_s = (diag - (v_sweep * 1.6 - 0.3)) * 12.0;
+    float sheen = exp(-(sx_s * sx_s)) * v_focus;
 
     art += vec3(1.0, 0.98, 0.94) * sheen * 0.42;
 
@@ -2801,7 +2801,7 @@ pub unsafe fn render_live_home_ui(
             vp_h,
             [0.24, 0.54, 0.92, 0.72],
         );
-        batcher.flush(gl);
+        batcher.flush_with_current_program(gl);
 
         pipe.glass_u.upload(gl, t, 0.0, [0.32, 0.36, 0.48], row_w, row_h, 10.0 * sy, vp_w, vp_h);
         batcher.begin();
@@ -2811,7 +2811,7 @@ pub unsafe fn render_live_home_ui(
         }
         // Séparateur vertical entre grille mensuelle et liste RDV
         batcher.push_px_quad(x0 + 732.0 * sx, y0 + 22.0 * sy, 1.5 * sx, (cal_rect.h - 44.0) * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
-        batcher.flush(gl);
+        batcher.flush_with_current_program(gl);
 
         let pill_w = 6.0 * sx;
         let pill_h = row_h - 14.0 * sy;
@@ -2821,7 +2821,7 @@ pub unsafe fn render_live_home_ui(
             let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
             batcher.push_px_quad(rdv_x0 + 7.0 * sx, ry + 7.0 * sy, pill_w, pill_h, vp_w, vp_h, bar_cols[r]);
         }
-        batcher.flush(gl);
+        batcher.flush_with_current_program(gl);
     }
 
     // D. Prisme Liquide (Cadre de focus élastique)
@@ -2837,7 +2837,7 @@ pub unsafe fn render_live_home_ui(
         pipe.glass_u.upload(gl, t, 1.0, [0.92, 0.74, 0.38], pw, ph, sel_tile.radius * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.12, 0.15, 0.24, 0.30]);
-        batcher.flush(gl);
+        batcher.flush_with_current_program(gl);
     }
 
     // E. Bandeau supérieur raffiné (voile sombre léger + liseré verre) & Pilule Cycle Solaire 24h
@@ -2848,6 +2848,9 @@ pub unsafe fn render_live_home_ui(
         batcher.push_px_quad(0.0, 74.0 * sy, vp_w, 1.5 * sy, vp_w, vp_h, [0.88, 0.94, 1.0, 0.22]);
         batcher.flush(gl);
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
 
         // Pilule QR Mobile (1400, 22, 132, 38, r=19)
         let qx = 1400.0 * sx;
@@ -2860,7 +2863,7 @@ pub unsafe fn render_live_home_ui(
         pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 19.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(qx, qy, qw, qh, vp_w, vp_h, [0.04, 0.07, 0.14, q_a]);
-        batcher.flush(gl);
+        batcher.flush_with_current_program(gl);
 
         // Pilule Cycle Solaire 24h (1544, 22, 138, 38, r=19)
         let bx = 1544.0 * sx;
@@ -2873,7 +2876,7 @@ pub unsafe fn render_live_home_ui(
         pipe.glass_u.upload(gl, t, focus, tint, bw, bh, 19.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.04, 0.07, 0.14, bg_a]);
-        batcher.flush(gl);
+        batcher.flush_with_current_program(gl);
 
         // Pilule Terre en Verre 3D juste à côté du Wi-Fi (1694, 22, 132, 38, r=19)
         let gx = 1694.0 * sx;
@@ -2883,7 +2886,7 @@ pub unsafe fn render_live_home_ui(
         pipe.glass_u.upload(gl, t, 0.42, [0.35, 0.88, 1.00], gw, gh, 19.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(gx, gy, gw, gh, vp_w, vp_h, [0.04, 0.08, 0.16, 0.34]);
-        batcher.flush(gl);
+        batcher.flush_with_current_program(gl);
     }
 
     // --- PASSE 4B : Icônes vectorielles UI & Médaillons diamant transparents ---

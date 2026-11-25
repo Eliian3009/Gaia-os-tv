@@ -873,7 +873,11 @@ impl BentoRenderer {
             u_tint_alpha: gl.get_uniform_location(prog_glass, "u_tint_alpha"),
         };
 
-        let scratch_size = PC_BG_BYTES.max(KTX_ETC2_4K_BYTES);
+        let scratch_size = if cfg!(target_os = "android") {
+            KTX_ETC2_4K_BYTES
+        } else {
+            PC_BG_BYTES
+        };
 
         let torii_tex = load_rgba_texture(
             gl,

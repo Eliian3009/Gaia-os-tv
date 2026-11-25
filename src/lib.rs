@@ -1872,6 +1872,16 @@ impl GaiaApp {
                     self.shell.selected_note = 6;
                     self.shell.solar.active = true;
                     self.shell.solar.auto_rotate = true;
+                } else if act == "gaia_second_screen" {
+                    self.shell.toggle_qr_modal();
+                } else if act == "gaia_solar_tour" {
+                    self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
+                    self.shell.trigger_solar_tour();
+                } else if act == "gaia_telemetry" {
+                    self.shell.view_mode = crate::app_shell::ViewMode::ChalkboardScreensaver;
+                    self.shell.selected_note = 0;
+                    self.shell.detail_view.open = false;
+                    self.shell.solar.active = false;
                 }
                 self.audio.trigger_door_open();
             }
@@ -1927,6 +1937,14 @@ impl GaiaApp {
                 23 | 66 | 96 => doom_fps::pulse_use(),
                 100 | 105 => doom_fps::pulse_fire(),
                 _ => {}
+            }
+            return;
+        }
+
+        if self.shell.qr_modal_open {
+            if matches!(key_code, 4 | 111 | 97 | 189 | 23 | 66 | 96) {
+                self.shell.qr_modal_open = false;
+                self.audio.trigger_chime();
             }
             return;
         }
