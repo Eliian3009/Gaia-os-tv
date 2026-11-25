@@ -4410,13 +4410,76 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
 
 
+static WASHI_BG_BYTES: &[u8] = include_bytes!("../assets/washi_sumie_960x540.raw_rgba");
+
+struct WashiBgPipeline {
+    tex: glow::Texture,
+    prog: glow::Program,
+    vao: glow::VertexArray,
+}
+
+static mut WASHI_BG_PIPE: Option<WashiBgPipeline> = None;
+
+unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
+    if WASHI_BG_PIPE.is_none() {
+        let tex = gl.create_texture().unwrap();
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            960,
+            540,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            Some(WASHI_BG_BYTES),
+        );
+
+        let vs_src = "#version 300 es\nprecision highp float;\nconst vec2 P[6]=vec2[6](vec2(-1.,-1.),vec2(1.,-1.),vec2(1.,1.),vec2(-1.,-1.),vec2(1.,1.),vec2(-1.,1.));\nout vec2 v_uv;\nvoid main(){ vec2 p=P[gl_VertexID]; v_uv=vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position=vec4(p,0.0,1.0); }";
+        let fs_src = "#version 300 es\nprecision mediump float;\nuniform sampler2D u_tex;\nin vec2 v_uv;\nout vec4 o_col;\nvoid main(){ o_col = texture(u_tex, v_uv); }";
+
+        let prog = gl.create_program().unwrap();
+        let vs = gl.create_shader(glow::VERTEX_SHADER).unwrap();
+        gl.shader_source(vs, vs_src);
+        gl.compile_shader(vs);
+        let fs = gl.create_shader(glow::FRAGMENT_SHADER).unwrap();
+        gl.shader_source(fs, fs_src);
+        gl.compile_shader(fs);
+        gl.attach_shader(prog, vs);
+        gl.attach_shader(prog, fs);
+        gl.link_program(prog);
+        gl.delete_shader(vs);
+        gl.delete_shader(fs);
+        let vao = gl.create_vertex_array().unwrap();
+        WASHI_BG_PIPE = Some(WashiBgPipeline { tex, prog, vao });
+    }
+
+    if let Some(ref pipe) = WASHI_BG_PIPE {
+        gl.disable(glow::BLEND);
+        gl.disable(glow::DEPTH_TEST);
+        gl.use_program(Some(pipe.prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.tex));
+        if let Some(loc) = gl.get_uniform_location(pipe.prog, "u_tex") {
+            gl.uniform_1_i32(Some(&loc), 0);
+        }
+        gl.bind_vertex_array(Some(pipe.vao));
+        gl.draw_arrays(glow::TRIANGLES, 0, 6);
+    }
+}
+
 /// Écran de veille alternatif « Washi & Sumi-e Editorial » (Papier japonais sombre, encre, horloge éditoriale & cartouches or).
 /// 0 allocation dynamique par frame, 0 discard.
 pub unsafe fn render_washi_sumie_screensaver<FText>(
     gl: &glow::Context,
     batcher: &mut ZeroAllocUiBatcher,
     header: &mut ChalkLeftHeaderBuf,
-    time_sec: f32,
+    _time_sec: f32,
     vp_w: f32,
     vp_h: f32,
     mut draw_text_fn: FText,
@@ -4425,85 +4488,23 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
 {
     header.sync_datetime_if_changed();
 
+    // 1. Fond papier Washi sombre + Montagnes & Bambous Sumi-e (texture 960x540)
+    draw_washi_sumie_bg_tex(gl);
+
     gl.enable(glow::BLEND);
     gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
 
+    // 2. Deux cartouches translucides encadrés d'or/ambre fin à droite (Météo 3 jours + Agenda)
+    let card_x = vp_w - 575.0;
+    let card_w = 485.0;
+    let wx_y = 105.0;
+    let wx_h = 415.0;
+    let ag_y = 548.0;
+    let ag_h = 420.0;
+    let gold = [0.82, 0.65, 0.34, 0.88];
+    let card_bg = [0.055, 0.050, 0.042, 0.80];
+
     batcher.begin();
-
-    // 1. Fond papier Washi sombre & chaud (fibres subtiles en bandes douces, 0 discard)
-    batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.095, 0.086, 0.074, 1.0]);
-    for i in 0..8 {
-        let band_y = (i as f32) * (vp_h / 8.0);
-        let alpha = if i % 2 == 0 { 0.035 } else { 0.015 };
-        batcher.push_px_quad(0.0, band_y, vp_w, vp_h / 8.0, vp_w, vp_h, [0.22, 0.19, 0.15, alpha]);
-    }
-    // Halo chaud discret derrière l'horloge éditoriale
-    batcher.push_px_quad(60.0, 80.0, 620.0, 380.0, vp_w, vp_h, [0.24, 0.19, 0.12, 0.16]);
-
-    // 2. Montagnes Sumi-e brumeuses en lavis d'encre au bas de l'écran (3 plans progressifs)
-    for step in 0..16 {
-        let t = step as f32 / 16.0;
-        let x = t * vp_w;
-        let w = vp_w / 16.0 + 2.0;
-        let ridge = (t * 4.2 + 0.4).sin() * 68.0 + (t * 9.1).cos() * 26.0;
-        let h = 300.0 + ridge;
-        batcher.push_px_quad(x, vp_h - h, w, h, vp_w, vp_h, [0.28, 0.25, 0.21, 0.34]);
-    }
-    for step in 0..18 {
-        let t = step as f32 / 18.0;
-        let x = t * vp_w;
-        let w = vp_w / 18.0 + 2.0;
-        let ridge = (t * 5.0 + 1.8).sin() * 52.0 + (t * 11.3).cos() * 20.0;
-        let h = 210.0 + ridge;
-        batcher.push_px_quad(x, vp_h - h, w, h, vp_w, vp_h, [0.16, 0.145, 0.125, 0.58]);
-    }
-    for step in 0..20 {
-        let t = step as f32 / 20.0;
-        let x = t * vp_w;
-        let w = vp_w / 20.0 + 2.0;
-        let ridge = (t * 3.5 + 2.7).sin() * 36.0 + (t * 14.0).cos() * 14.0;
-        let h = 120.0 + ridge;
-        batcher.push_px_quad(x, vp_h - h, w, h, vp_w, vp_h, [0.055, 0.050, 0.043, 0.92]);
-    }
-    batcher.flush(gl);
-    batcher.begin();
-
-    // 3. Tiges & feuilles de bambou Sumi-e (centre-droit, respiration douce)
-    let sway = (time_sec * 0.7).sin() * 4.5;
-    let stalks: [(f32, f32, f32); 3] = [
-        (vp_w * 0.54, 420.0, 9.0),
-        (vp_w * 0.575, 490.0, 11.0),
-        (vp_w * 0.605, 340.0, 7.0),
-    ];
-    for (idx, &(bx, bh, bw)) in stalks.iter().enumerate() {
-        let s = sway * (0.6 + idx as f32 * 0.25);
-        let segs = 5;
-        let seg_h = bh / segs as f32;
-        for k in 0..segs {
-            let kf = k as f32 / segs as f32;
-            let sx = bx + s * kf;
-            let sy = vp_h - bh + kf * bh;
-            batcher.push_px_quad(sx, sy, bw, seg_h - 3.0, vp_w, vp_h, [0.028, 0.025, 0.022, 0.88]);
-            // Nœud du bambou + feuilles obliques
-            batcher.push_px_quad(sx - 2.0, sy, bw + 4.0, 2.5, vp_w, vp_h, [0.16, 0.14, 0.11, 0.65]);
-            if k >= 1 && k <= 3 {
-                let dir = if (k + idx) % 2 == 0 { 1.0 } else { -1.0 };
-                batcher.push_px_quad(sx + dir * 8.0, sy + 6.0, 34.0, 3.5, vp_w, vp_h, [0.032, 0.029, 0.025, 0.78]);
-                batcher.push_px_quad(sx + dir * 16.0, sy + 14.0, 26.0, 3.0, vp_w, vp_h, [0.032, 0.029, 0.025, 0.68]);
-            }
-        }
-    }
-
-    // 4. Deux cartouches encadrés d'or/ambre fin à droite (Météo 3 jours + Agenda)
-    let card_x = vp_w - 600.0;
-    let card_w = 510.0;
-    let wx_y = 110.0;
-    let wx_h = 370.0;
-    let ag_y = 516.0;
-    let ag_h = 430.0;
-    let gold = [0.84, 0.66, 0.34, 0.88];
-    let card_bg = [0.052, 0.047, 0.040, 0.84];
-
     for &(cy, ch) in &[(wx_y, wx_h), (ag_y, ag_h)] {
         batcher.push_px_quad(card_x, cy, card_w, ch, vp_w, vp_h, card_bg);
         batcher.push_px_quad(card_x, cy, card_w, 2.0, vp_w, vp_h, gold);
@@ -4512,56 +4513,55 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
         batcher.push_px_quad(card_x + card_w - 2.0, cy, 2.0, ch, vp_w, vp_h, gold);
     }
     // Séparateur fin dans la carte météo
-    batcher.push_px_quad(card_x + 26.0, wx_y + 215.0, card_w - 52.0, 1.2, vp_w, vp_h, [0.84, 0.66, 0.34, 0.35]);
-
+    batcher.push_px_quad(card_x + 28.0, wx_y + 245.0, card_w - 56.0, 1.2, vp_w, vp_h, [0.82, 0.65, 0.34, 0.35]);
     batcher.flush(gl);
 
-    // 5. Typographie éditoriale : Grande horloge & date à gauche
-    let ivory = [0.96, 0.93, 0.86, 1.0];
-    let ivory_soft = [0.90, 0.86, 0.78, 0.94];
-    let gold_txt = [0.86, 0.68, 0.36, 0.96];
+    // 3. Typographie éditoriale : Grande horloge & date directement sur le papier Washi
+    let ivory = [0.97, 0.94, 0.87, 1.0];
+    let ivory_soft = [0.92, 0.88, 0.80, 0.96];
+    let gold_txt = [0.82, 0.65, 0.34, 0.96];
 
-    draw_text_fn(header.clock.as_str(), 110.0, 135.0, 4.4, ivory);
-    draw_text_fn(header.date.as_str(), 116.0, 325.0, 1.48, ivory_soft);
-    draw_text_fn("Québec · Ambiant · Washi & Sumi-e", 118.0, 386.0, 0.92, gold_txt);
-    draw_text_fn("[V] Style Ardoise / Washi   [B / Échap] Accueil", 110.0, vp_h - 56.0, 0.78, [0.72, 0.68, 0.60, 0.75]);
+    draw_text_fn(header.clock.as_str(), 110.0, 118.0, 7.2, ivory);
+    draw_text_fn(header.date.as_str(), 116.0, 392.0, 2.05, ivory_soft);
+    draw_text_fn("Québec · Ambiant", 118.0, 468.0, 1.05, gold_txt);
+    draw_text_fn("[V] Style Ardoise / Washi   [B / Échap] Accueil", 110.0, vp_h - 46.0, 0.72, [0.72, 0.68, 0.60, 0.65]);
 
-    // 6. Cartouche Supérieur : MÉTÉO · QUÉBEC (3 jours)
+    // 4. Cartouche Supérieur : MÉTÉO · QUÉBEC (3 jours)
     let wx = crate::live_weather::read_live_weather_snapshot();
-    draw_text_fn("MÉTÉO · QUÉBEC", card_x + 28.0, wx_y + 26.0, 0.82, gold_txt);
+    draw_text_fn("MÉTÉO · QUÉBEC", card_x + 28.0, wx_y + 28.0, 0.85, gold_txt);
     let temp_str = if wx.ready { wx.current_temp_text.as_str() } else { "--°C" };
     let cond_str = if wx.ready { wx.current_condition } else { "Synchro Open-Meteo..." };
-    draw_text_fn(temp_str, card_x + 28.0, wx_y + 72.0, 2.35, ivory);
-    draw_text_fn(cond_str, card_x + 28.0, wx_y + 165.0, 0.92, ivory_soft);
+    draw_text_fn(temp_str, card_x + 28.0, wx_y + 82.0, 3.05, ivory);
+    draw_text_fn(cond_str, card_x + 28.0, wx_y + 196.0, 1.02, ivory_soft);
 
     for (d, day) in wx.days.iter().enumerate() {
-        let dx = card_x + 28.0 + (d as f32) * 158.0;
+        let dx = card_x + 28.0 + (d as f32) * 150.0;
         let lbl = match d {
             0 => "AUJ.",
             1 => "DEM.",
             _ => "J+2",
         };
-        draw_text_fn(lbl, dx, wx_y + 236.0, 0.78, gold_txt);
-        draw_text_fn(day.temp_text.as_str(), dx, wx_y + 272.0, 0.95, ivory);
-        draw_text_fn(day.condition, dx, wx_y + 312.0, 0.72, [0.76, 0.72, 0.64, 0.85]);
+        draw_text_fn(lbl, dx, wx_y + 270.0, 0.82, gold_txt);
+        draw_text_fn(day.temp_text.as_str(), dx, wx_y + 308.0, 1.02, ivory);
+        draw_text_fn(day.condition, dx, wx_y + 350.0, 0.74, [0.78, 0.74, 0.66, 0.85]);
     }
 
-    // 7. Cartouche Inférieur : AGENDA DU JOUR
-    draw_text_fn("AGENDA DU JOUR", card_x + 28.0, ag_y + 26.0, 0.82, gold_txt);
+    // 5. Cartouche Inférieur : AGENDA DU JOUR
+    draw_text_fn("AGENDA DU JOUR", card_x + 28.0, ag_y + 28.0, 0.85, gold_txt);
     let cal = crate::live_calendar::read_live_calendar();
     if cal.count == 0 {
-        draw_text_fn("Aucun événement imminent", card_x + 28.0, ag_y + 92.0, 0.95, ivory_soft);
-        draw_text_fn("Synchronisation Google Calendar active", card_x + 28.0, ag_y + 135.0, 0.78, [0.74, 0.70, 0.62, 0.82]);
+        draw_text_fn("Aucun événement imminent", card_x + 28.0, ag_y + 96.0, 0.98, ivory_soft);
+        draw_text_fn("Synchronisation Google Calendar active", card_x + 28.0, ag_y + 140.0, 0.78, [0.74, 0.70, 0.62, 0.82]);
     } else {
         let max_ev = cal.count.min(4);
         for i in 0..max_ev {
             let ev = &cal.events[i];
-            let ey = ag_y + 82.0 + (i as f32) * 82.0;
+            let ey = ag_y + 88.0 + (i as f32) * 80.0;
             let t_txt = if ev.time.as_str().is_empty() { ev.date.as_str() } else { ev.time.as_str() };
-            draw_text_fn(t_txt, card_x + 28.0, ey, 0.85, gold_txt);
-            draw_text_fn(ev.title.as_str(), card_x + 130.0, ey, 0.90, ivory);
+            draw_text_fn(t_txt, card_x + 28.0, ey, 0.90, gold_txt);
+            draw_text_fn(ev.title.as_str(), card_x + 126.0, ey, 0.94, ivory);
             if !ev.date.as_str().is_empty() && !ev.time.as_str().is_empty() {
-                draw_text_fn(ev.date.as_str(), card_x + 130.0, ey + 30.0, 0.70, [0.72, 0.68, 0.60, 0.78]);
+                draw_text_fn(ev.date.as_str(), card_x + 126.0, ey + 30.0, 0.70, [0.72, 0.68, 0.60, 0.78]);
             }
         }
     }
