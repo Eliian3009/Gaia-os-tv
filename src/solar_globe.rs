@@ -778,7 +778,7 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
     vec3 cloud_day = mix(vec3(0.98, 0.99, 1.0), vec3(1.0, 0.62, 0.32), twi_lit) + vec3(0.22, 0.12, 0.04) * sss_cloud * twi_lit;
     vec3 cloud_night = vec3(0.08, 0.13, 0.24) * (0.55 + 0.45 * moon_diff);
     vec3 cloud_final = mix(cloud_night, cloud_day, day_factor);
-    col = mix(col, cloud_final, cloud_cov * mix(0.24, 0.72, day_factor));
+    col = mix(col, cloud_final, cloud_cov * (is_flat ? 0.14 : mix(0.24, 0.72, day_factor)));
 
     // Aurores Boréales & Australes 3D soyeuses (0 rayonnement polaire, coordonnées cartésiennes n.xz)
     float mag_lat = abs(n.y);
@@ -788,7 +788,7 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
     float ribbon2 = cos(n.z * 23.0 - n.x * 16.0 - t_a * 0.32);
     float rays = 0.72 + 0.28 * sin(atan(n.z, n.x) * 28.0 + t_a * 0.7);
     float curtain = smoothstep(0.15, 0.95, 0.5 + 0.35 * ribbon1 + 0.25 * ribbon2) * rays;
-    float aur_int = oval * curtain * night_factor * 0.78;
+    float aur_int = oval * curtain * night_factor * (is_flat ? 0.12 : 0.78);
     vec3 aur_col = mix(vec3(0.12, 0.95, 0.50), vec3(0.55, 0.24, 0.95), smoothstep(0.89, 0.94, mag_lat));
     col += aur_col * aur_int;
 
@@ -927,7 +927,7 @@ void main() {
     vec2 hit_e = intersect_sphere(cam_pos, rd, vec3(0.0), 1.0);
     vec3 col_3d = (hit_e.x > 0.0) ? shade_earth(normalize(cam_pos + rd * hit_e.x), -rd, sun_dir, false) : starfield(v_uv);
 
-    vec3 col_2d = vec3(0.003, 0.005, 0.010);
+    vec3 col_2d = vec3(0.024, 0.030, 0.040);
     vec2 map_uv = (v_uv - vec2(0.06, 0.12)) / vec2(0.88, 0.76);
     if (map_uv.x >= 0.0 && map_uv.x <= 1.0 && map_uv.y >= 0.0 && map_uv.y <= 1.0) {
         float lon = (map_uv.x - 0.5) * TAU;

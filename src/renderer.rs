@@ -4017,9 +4017,9 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         tag: "TECH / JEUX",
 
-        headline: "Tokyo Game Show 2026 -- Demos Retro & Next-Gen",
+        headline: "Tokyo Game Show 2026 -- Démos Rétro & Next-Gen",
 
-        detail: "Presentation des nouveaux portages et remasters 32-bits.",
+        detail: "Présentation des nouveaux portages et remasters 32-bits.",
 
         accent_rgb: [0.95, 0.35, 0.25, 1.0], // Rouge / Corail Tokyo
 
@@ -4027,7 +4027,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
     WorldNewsItem {
 
-        city: "QUEBEC",
+        city: "QUÉBEC",
 
         country: "Canada",
 
@@ -4035,11 +4035,11 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         time_str: "09:54",
 
-        tag: "METEO DIRECT",
+        tag: "MÉTÉO DIRECT",
 
-        headline: "Tempete Moderee & Conditions Routieres Stables",
+        headline: "Tempête Modérée & Conditions Routières Stables",
 
-        detail: "Neige continue -1 C, visibilite 8 km, salage preventif.",
+        detail: "Neige continue -1°C, visibilité 8 km, salage préventif.",
 
         accent_rgb: [0.25, 0.75, 0.95, 1.0], // Cyan Glacé Québec
 
@@ -4057,9 +4057,9 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         tag: "CULTURE & ARTS",
 
-        headline: "Exposition Retrogaming & Arts Numeriques",
+        headline: "Exposition Rétrogaming & Arts Numériques",
 
-        detail: "Retrospective arcade 90s et concert symphonique VGM.",
+        detail: "Rétrospective arcade 90s et concert symphonique VGM.",
 
         accent_rgb: [0.95, 0.78, 0.20, 1.0], // Or Parisien
 
@@ -4077,7 +4077,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         tag: "INNOVATION",
 
-        headline: "Tech Summit -- Systemes TV & IA Embarquee",
+        headline: "Tech Summit -- Systèmes TV & IA Embarquée",
 
         detail: "Annonces sur les puces basse consommation et ray tracing.",
 
@@ -4097,7 +4097,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         tag: "ZEN & VOYAGE",
 
-        headline: "Sanctuaire Fushimi Inari -- Nuit Zen & Erable Rouge",
+        headline: "Sanctuaire Fushimi Inari -- Nuit Zen & Érable Rouge",
 
         detail: "Illumination nocturne des mille torii et balade sonore.",
 
@@ -4107,7 +4107,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
     WorldNewsItem {
 
-        city: "GENEVE",
+        city: "GENÈVE",
 
         country: "Suisse",
 
@@ -4117,9 +4117,9 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
         tag: "CLIMAT & SCIENCE",
 
-        headline: "Observatoire Spatial & Donnees Meteorologiques",
+        headline: "Observatoire Spatial & Données Météorologiques",
 
-        detail: "Mise a jour des modeles satellitaires haute precision.",
+        detail: "Mise à jour des modèles satellitaires haute précision.",
 
         accent_rgb: [0.65, 0.45, 0.95, 1.0], // Violet Genève
 
@@ -4173,15 +4173,15 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
 
 
-    // 1. Fond Ardoise Noble avec fenêtre ouverte sur la carte NASA 2K au centre sur PC
+    // 1. Fond Ardoise Noble avec fenêtre ouverte sur la carte NASA 2K (moitié haute) sur PC
     let bg_c = [0.024, 0.030, 0.040, 1.0];
     if cfg!(target_os = "android") {
         batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, bg_c);
     } else {
         batcher.push_px_quad(0.0, 0.0, vp_w, 110.0, vp_w, vp_h, bg_c);
-        batcher.push_px_quad(0.0, 970.0, vp_w, (vp_h - 970.0).max(0.0), vp_w, vp_h, bg_c);
-        batcher.push_px_quad(0.0, 110.0, 554.0, 860.0, vp_w, vp_h, bg_c);
-        batcher.push_px_quad(1304.0, 110.0, (vp_w - 1304.0).max(0.0), 860.0, vp_w, vp_h, bg_c);
+        batcher.push_px_quad(0.0, 530.0, vp_w, (vp_h - 530.0).max(0.0), vp_w, vp_h, bg_c);
+        batcher.push_px_quad(0.0, 110.0, 554.0, 420.0, vp_w, vp_h, bg_c);
+        batcher.push_px_quad(1304.0, 110.0, (vp_w - 1304.0).max(0.0), 420.0, vp_w, vp_h, bg_c);
     }
 
 
@@ -4220,7 +4220,7 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
 
 
-    // 3. Zone Carte du Monde Centrale
+    // 3. Zone Carte du Monde Centrale (moitié haute 420px sur PC, pleine hauteur sur Android)
 
     let map_x = 554.0;
 
@@ -4228,49 +4228,75 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
     let map_w = 750.0;
 
-    let map_h = 860.0;
-
-
+    let map_h = if cfg!(target_os = "android") { 860.0 } else { 420.0 };
 
     // Cadre de la carte avec grille de coordonnées (translucide sur PC pour laisser voir la carte NASA 2K)
-    let map_bg_alpha = if cfg!(target_os = "android") { 0.85 } else { 0.14 };
+    let map_bg_alpha = if cfg!(target_os = "android") { 0.85 } else { 0.05 };
     batcher.push_px_quad(map_x, map_y, map_w, map_h, vp_w, vp_h, [0.038, 0.048, 0.065, map_bg_alpha]);
 
     // Cadre extérieur carte
 
-    batcher.push_px_quad(map_x, map_y, map_w, 2.0, vp_w, vp_h, [0.45, 0.60, 0.80, 0.40]);
+    batcher.push_px_quad(map_x, map_y, map_w, 2.0, vp_w, vp_h, [0.45, 0.60, 0.80, 0.45]);
 
-    batcher.push_px_quad(map_x, map_y + map_h - 2.0, map_w, 2.0, vp_w, vp_h, [0.45, 0.60, 0.80, 0.40]);
+    batcher.push_px_quad(map_x, map_y + map_h - 2.0, map_w, 2.0, vp_w, vp_h, [0.45, 0.60, 0.80, 0.45]);
 
-    batcher.push_px_quad(map_x, map_y, 2.0, map_h, vp_w, vp_h, [0.45, 0.60, 0.80, 0.40]);
+    batcher.push_px_quad(map_x, map_y, 2.0, map_h, vp_w, vp_h, [0.45, 0.60, 0.80, 0.45]);
 
-    batcher.push_px_quad(map_x + map_w - 2.0, map_y, 2.0, map_h, vp_w, vp_h, [0.45, 0.60, 0.80, 0.40]);
+    batcher.push_px_quad(map_x + map_w - 2.0, map_y, 2.0, map_h, vp_w, vp_h, [0.45, 0.60, 0.80, 0.45]);
 
+    // Emprise exacte de la projection équirectangulaire NASA (0.06..0.94, 0.12..0.88)
+    let (pin_mx, pin_my, pin_mw, pin_mh) = if cfg!(target_os = "android") {
+        (map_x, map_y, map_w, map_h)
+    } else {
+        (map_x + map_w * 0.06, map_y + map_h * 0.12, map_w * 0.88, map_h * 0.76)
+    };
 
+    // Grille de coordonnées alignée sur l'image NASA (Équateur, Tropiques, Méridiens)
 
-    // Grille de coordonnées (Équateur, Tropiques, Méridiens)
+    batcher.push_px_quad(pin_mx, pin_my + pin_mh * 0.50, pin_mw, 1.5, vp_w, vp_h, [0.65, 0.78, 0.95, 0.38]); // Équateur
 
-    batcher.push_px_quad(map_x, map_y + map_h * 0.50, map_w, 1.5, vp_w, vp_h, [0.65, 0.78, 0.95, 0.40]); // Équateur
+    batcher.push_px_quad(pin_mx, pin_my + pin_mh * 0.64, pin_mw, 1.0, vp_w, vp_h, [0.55, 0.65, 0.80, 0.18]); // Tropique Capricorne
 
-    batcher.push_px_quad(map_x, map_y + map_h * 0.64, map_w, 1.0, vp_w, vp_h, [0.55, 0.65, 0.80, 0.20]); // Tropique Cancer
+    batcher.push_px_quad(pin_mx, pin_my + pin_mh * 0.36, pin_mw, 1.0, vp_w, vp_h, [0.55, 0.65, 0.80, 0.18]); // Tropique Cancer
 
-    batcher.push_px_quad(map_x, map_y + map_h * 0.36, map_w, 1.0, vp_w, vp_h, [0.55, 0.65, 0.80, 0.20]); // Tropique Capricorne
+    batcher.push_px_quad(pin_mx + pin_mw * 0.50, pin_my, 1.5, pin_mh, vp_w, vp_h, [0.65, 0.78, 0.95, 0.34]); // Méridien de Greenwich
 
-    batcher.push_px_quad(map_x + map_w * 0.50, map_y, 1.5, map_h, vp_w, vp_h, [0.65, 0.78, 0.95, 0.35]); // Méridien de Greenwich
+    batcher.push_px_quad(pin_mx + pin_mw * 0.25, pin_my, 1.0, pin_mh, vp_w, vp_h, [0.55, 0.65, 0.80, 0.16]); // Méridien Ouest
 
-    batcher.push_px_quad(map_x + map_w * 0.25, map_y, 1.0, map_h, vp_w, vp_h, [0.55, 0.65, 0.80, 0.18]); // Méridien Ouest
+    batcher.push_px_quad(pin_mx + pin_mw * 0.75, pin_my, 1.0, pin_mh, vp_w, vp_h, [0.55, 0.65, 0.80, 0.16]); // Méridien Est
 
-    batcher.push_px_quad(map_x + map_w * 0.75, map_y, 1.0, map_h, vp_w, vp_h, [0.55, 0.65, 0.80, 0.18]); // Méridien Est
-
-
-
-    // Tracé vectoriel épuré de la carte tactique (grille fine ; rectangles masqués sur PC car carte NASA 2K active)
-    for k in 1..6 {
-        let f = (k as f32) / 6.0;
-        batcher.push_px_quad(map_x, map_y + map_h * f, map_w, 1.0, vp_w, vp_h, [0.42, 0.58, 0.78, 0.14]);
-        batcher.push_px_quad(map_x + map_w * f, map_y, 1.0, map_h, vp_w, vp_h, [0.42, 0.58, 0.78, 0.14]);
+    // Carte inférieure PC : Éphémérides Solaires & Prévisions Québec 3 Jours (y = 550..970)
+    if !cfg!(target_os = "android") {
+        let ep_y = 550.0;
+        let ep_h = 420.0;
+        batcher.push_px_quad(map_x, ep_y, map_w, ep_h, vp_w, vp_h, [0.042, 0.052, 0.070, 0.92]);
+        batcher.push_px_quad(map_x, ep_y, map_w, 2.5, vp_w, vp_h, [0.95, 0.78, 0.20, 0.55]);
+        batcher.push_px_quad(map_x, ep_y + ep_h - 2.0, map_w, 2.0, vp_w, vp_h, [0.45, 0.60, 0.80, 0.35]);
+        batcher.push_px_quad(map_x, ep_y, 2.0, ep_h, vp_w, vp_h, [0.45, 0.60, 0.80, 0.35]);
+        batcher.push_px_quad(map_x + map_w - 2.0, ep_y, 2.0, ep_h, vp_w, vp_h, [0.45, 0.60, 0.80, 0.35]);
+        // Séparateur Éphémérides / Météo 3 jours
+        batcher.push_px_quad(map_x + 20.0, ep_y + 185.0, map_w - 40.0, 1.5, vp_w, vp_h, [0.75, 0.70, 0.60, 0.30]);
+        // 3 mini-cartes prévisions Québec
+        for d in 0..3 {
+            let dc_x = map_x + 20.0 + (d as f32) * 240.0;
+            let dc_y = ep_y + 232.0;
+            let dc_w = 226.0;
+            let dc_h = 166.0;
+            batcher.push_px_quad(dc_x, dc_y, dc_w, dc_h, vp_w, vp_h, [0.062, 0.078, 0.105, 0.92]);
+            let top_c = if d == 0 { [0.25, 0.75, 0.95, 0.85] } else { [0.55, 0.68, 0.85, 0.40] };
+            batcher.push_px_quad(dc_x, dc_y, dc_w, 2.5, vp_w, vp_h, top_c);
+        }
     }
+
+
+
+    // Tracé vectoriel épuré de la carte tactique (Android uniquement ; sur PC la carte NASA 2K est active)
     if cfg!(target_os = "android") {
+        for k in 1..6 {
+            let f = (k as f32) / 6.0;
+            batcher.push_px_quad(map_x, map_y + map_h * f, map_w, 1.0, vp_w, vp_h, [0.42, 0.58, 0.78, 0.14]);
+            batcher.push_px_quad(map_x + map_w * f, map_y, 1.0, map_h, vp_w, vp_h, [0.42, 0.58, 0.78, 0.14]);
+        }
         let cont_c = [0.28, 0.44, 0.62, 0.18];
         let cont_edge = [0.45, 0.72, 0.95, 0.32];
         let regions: [(f32, f32, f32, f32); 10] = [
@@ -4295,15 +4321,6 @@ pub unsafe fn render_interactive_screensaver<FText>(
             batcher.push_px_quad(x, y + h - 1.0, w, 1.0, vp_w, vp_h, cont_edge);
         }
     }
-
-
-
-    // Points de toutes les villes mondiales alignés sur la carte NASA 2K sur PC (554+45..1304-45, 320+53..760-53)
-    let (pin_mx, pin_my, pin_mw, pin_mh) = if cfg!(target_os = "android") {
-        (map_x, map_y, map_w, map_h)
-    } else {
-        (554.0 + 750.0 * 0.06, 320.0 + 440.0 * 0.12, 750.0 * 0.88, 440.0 * 0.76)
-    };
 
     for (idx, it) in WORLD_TELEMETRY_ITEMS.iter().enumerate() {
 
@@ -4456,35 +4473,110 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
     // Bloc Télémétrie Système (Milieu Gauche)
 
-    draw_text_fn("TELEMETRIE SYSTEME GAIA-TV", col_left_x + 28.0, col_left_y + 335.0, 0.90, [0.95, 0.78, 0.20, 1.0]);
+    draw_text_fn("TÉLÉMÉTRIE SYSTÈME GAIA-TV", col_left_x + 28.0, col_left_y + 335.0, 0.90, [0.95, 0.78, 0.20, 1.0]);
 
     if cfg!(target_os = "android") {
         draw_text_fn("SOC : Realtek 4-Core A55 @ 1.5 GHz", col_left_x + 28.0, col_left_y + 375.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("GPU : PowerVR BXE-4-32 (60 FPS Stable)", col_left_x + 28.0, col_left_y + 415.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("RAM : 31.4 Mo PSS / 1.5 Go (98% Libre)", col_left_x + 28.0, col_left_y + 455.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
-        draw_text_fn("RESEAU : Wi-Fi 6 * IP 192.168.2.16:5555", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
-        draw_text_fn("ECRAN : 1920x1080 60Hz * Calibrage TCL 4K", col_left_x + 28.0, col_left_y + 535.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("RÉSEAU : Wi-Fi 6 · IP 192.168.2.16:5555", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("ÉCRAN : 1920x1080 60Hz · Calibrage TCL 4K", col_left_x + 28.0, col_left_y + 535.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
     } else {
-        draw_text_fn("HOTE : Windows Desktop x86_64", col_left_x + 28.0, col_left_y + 375.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
-        draw_text_fn("GPU : OpenGL 3.3 Core (Cache FBO 2K)", col_left_x + 28.0, col_left_y + 415.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
-        draw_text_fn("METEO : Open-Meteo Quebec Sync Active", col_left_x + 28.0, col_left_y + 455.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("HÔTE : Windows Desktop x86_64", col_left_x + 28.0, col_left_y + 375.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("GPU : OpenGL 3.3 Core (Cache FBO 4K)", col_left_x + 28.0, col_left_y + 415.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("MÉTÉO : Open-Meteo Québec Sync Active", col_left_x + 28.0, col_left_y + 455.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("REMOTE : Serveur HTTP Port 8080 Actif", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
-        draw_text_fn("ECRAN : 1920x1080 Natif * Parallaxe Souris", col_left_x + 28.0, col_left_y + 535.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("ÉCRAN : 1920x1080 Natif · Parallaxe Souris", col_left_x + 28.0, col_left_y + 535.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
     }
 
     // Navigation (Bas Gauche)
-    draw_text_fn("CONTROLES TELECOMMANDE & SOURIS", col_left_x + 28.0, col_left_y + 600.0, 0.90, [0.95, 0.78, 0.20, 1.0]);
-    draw_text_fn("[Haut / Bas]   Changer de ville & actualite", col_left_x + 28.0, col_left_y + 645.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
-    draw_text_fn("[OK / Clic]    Ouvrir la fiche detaillee", col_left_x + 28.0, col_left_y + 685.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
-    draw_text_fn("[Ech / Droit]  Revenir a l'Ecran d'Accueil", col_left_x + 28.0, col_left_y + 725.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
+    draw_text_fn("CONTRÔLES TÉLÉCOMMANDE & SOURIS", col_left_x + 28.0, col_left_y + 600.0, 0.90, [0.95, 0.78, 0.20, 1.0]);
+    draw_text_fn("[Haut / Bas]   Changer de ville & actualité", col_left_x + 28.0, col_left_y + 645.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
+    draw_text_fn("[OK / Clic]    Ouvrir la fiche détaillée", col_left_x + 28.0, col_left_y + 685.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
+    draw_text_fn("[Éch / Droit]  Revenir à l'Écran d'Accueil", col_left_x + 28.0, col_left_y + 725.0, 0.82, [0.88, 0.88, 0.85, 0.90]);
 
 
 
     // Titre de la Carte du Monde
 
-    let map_title = format!("CARTE MONDIALE EN DIRECT -- REGION : {} ({})", cur_item.city, cur_item.country);
+    let map_title = format!("CARTE MONDIALE EN DIRECT -- RÉGION : {} ({})", cur_item.city, cur_item.country);
 
-    draw_text_fn(&map_title, map_x + 24.0, map_y + 30.0, 0.88, cur_item.accent_rgb);
+    draw_text_fn(&map_title, map_x + 24.0, map_y + 22.0, 0.88, cur_item.accent_rgb);
+
+    // Textes du panneau Éphémérides & Météo Québec 3 Jours (moitié basse PC)
+    if !cfg!(target_os = "android") {
+        let ep_y = 550.0;
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let atm = crate::day_cycle::compute_real_day_atmosphere(-5, 0.25);
+        let fmt_h = |h: f32| -> (u32, u32) {
+            let hh = h.rem_euclid(24.0);
+            let hr = hh.floor() as u32;
+            let mn = ((hh - (hr as f32)) * 60.0).round() as u32 % 60;
+            (hr, mn)
+        };
+        let (sr_h, sr_m) = fmt_h(atm.sunrise_local_h);
+        let (sn_h, sn_m) = fmt_h(atm.solar_noon_local_h);
+        let (ss_h, ss_m) = fmt_h(atm.sunset_local_h);
+
+        // Phase lunaire (cycle synodique 29.53059 jours depuis J2000 2000-01-06)
+        let days_since_nm = ((now_secs as f64) - 947182440.0) / 86400.0;
+        let moon_phase = (days_since_nm / 29.53058867).rem_euclid(1.0);
+        let moon_illum = ((1.0 - (moon_phase * std::f64::consts::TAU).cos()) * 50.0).round() as i32;
+        let moon_label = if moon_phase < 0.06 || moon_phase > 0.94 {
+            "Nouvelle Lune"
+        } else if moon_phase < 0.44 {
+            "Lune Croissante"
+        } else if moon_phase < 0.56 {
+            "Pleine Lune"
+        } else {
+            "Lune Décroissante"
+        };
+
+        // Orbite ISS approximative (période 92.9 min, inclinaison 51.6°)
+        let iss_phase = ((now_secs as f64) / 5574.0).rem_euclid(1.0) * std::f64::consts::TAU;
+        let iss_lat = 51.6 * iss_phase.sin();
+        let iss_lon = (((now_secs as f64) / 5574.0) * 360.0 - 180.0).rem_euclid(360.0) - 180.0;
+
+        draw_text_fn("ÉPHÉMÉRIDES SOLAIRES & ORBITE EN DIRECT", map_x + 24.0, ep_y + 22.0, 0.88, [0.95, 0.78, 0.20, 1.0]);
+        let sun_line = format!(
+            "SOLEIL QUÉBEC : Lever {:02}h{:02}  ·  Zénith {:02}h{:02}  ·  Coucher {:02}h{:02}",
+            sr_h, sr_m, sn_h, sn_m, ss_h, ss_m
+        );
+        draw_text_fn(&sun_line, map_x + 24.0, ep_y + 62.0, 0.82, [0.92, 0.94, 0.98, 0.95]);
+        let elev_line = format!(
+            "ÉLÉVATION : {:.1}°  ·  INSOLATION : {:.0}%  ·  JOUR #{} DE L'ANNÉE",
+            atm.solar_elevation_deg,
+            atm.insolation_factor * 100.0,
+            atm.day_of_year
+        );
+        draw_text_fn(&elev_line, map_x + 24.0, ep_y + 98.0, 0.78, [0.75, 0.82, 0.90, 0.88]);
+        let astro_line = format!(
+            "LUNE : {} ({}% illum.)  ·  ISS : {:.1}°{}, {:.1}°{} (420 km)",
+            moon_label,
+            moon_illum,
+            iss_lat.abs(),
+            if iss_lat >= 0.0 { "N" } else { "S" },
+            iss_lon.abs(),
+            if iss_lon >= 0.0 { "E" } else { "O" }
+        );
+        draw_text_fn(&astro_line, map_x + 24.0, ep_y + 134.0, 0.78, [0.55, 0.82, 0.98, 0.92]);
+
+        draw_text_fn("PRÉVISIONS QUÉBEC · OPEN-METEO (3 JOURS)", map_x + 24.0, ep_y + 200.0, 0.86, [0.35, 0.82, 0.98, 1.0]);
+        for d in 0..3 {
+            let dc_x = map_x + 20.0 + (d as f32) * 240.0;
+            let dc_y = ep_y + 232.0;
+            let day = &live_wx.days[d];
+            let day_col = if d == 0 { [0.35, 0.85, 1.0, 1.0] } else { [0.88, 0.90, 0.95, 0.92] };
+            draw_text_fn(day.label, dc_x + 14.0, dc_y + 16.0, 0.80, day_col);
+            draw_text_fn(day.temp_text.as_str(), dc_x + 14.0, dc_y + 48.0, 1.30, [0.98, 0.98, 0.98, 1.0]);
+            draw_text_fn(day.condition, dc_x + 14.0, dc_y + 92.0, 0.76, [0.85, 0.88, 0.92, 0.92]);
+            let meta = format!("Vent {:.0} km/h · UV {:.0}", day.wind_kmh, day.uv_max);
+            draw_text_fn(&meta, dc_x + 14.0, dc_y + 124.0, 0.70, [0.68, 0.75, 0.82, 0.85]);
+        }
+    }
 
 
 
@@ -4504,9 +4596,18 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
         draw_text_fn(&badge, col_right_x + 24.0, card_y + 24.0, 0.85, item.accent_rgb);
 
-        draw_text_fn(item.headline, col_right_x + 24.0, card_y + 64.0, 0.98, [0.98, 0.98, 0.98, 1.0]);
-
-        draw_text_fn(item.detail, col_right_x + 24.0, card_y + 112.0, 0.82, [0.80, 0.82, 0.86, 0.90]);
+        if it_idx == 1 && live_wx.ready {
+            let live_hl = format!("Québec Direct : {} ({})", live_wx.current_condition, live_wx.current_temp_text.as_str());
+            let live_dt = format!(
+                "Vent {:.0} km/h · Précip. {:.1} mm · UV {:.1}",
+                live_wx.days[0].wind_kmh, live_wx.days[0].precip_mm, live_wx.days[0].uv_max
+            );
+            draw_text_fn(&live_hl, col_right_x + 24.0, card_y + 64.0, 0.98, [0.98, 0.98, 0.98, 1.0]);
+            draw_text_fn(&live_dt, col_right_x + 24.0, card_y + 112.0, 0.82, [0.80, 0.82, 0.86, 0.90]);
+        } else {
+            draw_text_fn(item.headline, col_right_x + 24.0, card_y + 64.0, 0.98, [0.98, 0.98, 0.98, 1.0]);
+            draw_text_fn(item.detail, col_right_x + 24.0, card_y + 112.0, 0.82, [0.80, 0.82, 0.86, 0.90]);
+        }
 
     }
 
