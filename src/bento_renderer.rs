@@ -14,9 +14,9 @@ pub const SCREEN_W: i32 = 1920;
 pub const SCREEN_H: i32 = 1080;
 pub const BG_W: i32 = 3840;
 pub const BG_H: i32 = 2160;
-pub const PC_BG_W: i32 = 2560;
-pub const PC_BG_H: i32 = 1440;
-pub const PC_BG_BYTES: usize = (PC_BG_W * PC_BG_H * 3) as usize; // 11 059 200 octets (2K QHD)
+pub const PC_BG_W: i32 = 3840;
+pub const PC_BG_H: i32 = 2160;
+pub const PC_BG_BYTES: usize = (PC_BG_W * PC_BG_H * 3) as usize; // 24 883 200 octets (4K Ultra-HD)
 pub const BLUR_W: i32 = 480;
 pub const BLUR_H: i32 = 270;
 pub const KTX_ETC2_4K_BYTES: usize = ((BG_W / 4) * (BG_H / 4) * 8) as usize; // 4 147 200 octets (4K Ultra-HD)
@@ -162,7 +162,7 @@ void main() {
 "#;
 
 const DIURNAL_BG_FRAG: &str = r#"#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -376,9 +376,14 @@ void main() {
         float depth = texture(u_depth_tex, uv_flipped).r;
         // Parallaxe multi-plans : ciel infini (0.008) -> Mont Fuji (0.025) -> premier plan Torii/Pagode (0.044)
         float parallax_scale = mix(0.008, 0.044, depth);
-        vec2 uv = clamp((uv_flipped - 0.5) * 0.96 + 0.5 + vec2(u_cam.x, -u_cam.y) * parallax_scale, 0.001, 0.999);
-        vec3 a = texture(u_bg_a, uv).rgb;
-        vec3 b = texture(u_bg_b, uv).rgb;
+        vec2 uv = clamp((uv_flipped - 0.5) * 0.96 + 0.5 + vec2(u_cam.x, -u_cam.y) * parallax_scale, 0.002, 0.998);
+        // Supersampling RGSS 4-tap anti-crénelage (critique pour 4K ETC2 -> 1080p sans mipmaps sur TV)
+        vec2 duv1 = vec2(0.00018, 0.00058);
+        vec2 duv2 = vec2(-0.00058, 0.00018);
+        vec3 a = (texture(u_bg_a, uv + duv1).rgb + texture(u_bg_a, uv - duv1).rgb
+                + texture(u_bg_a, uv + duv2).rgb + texture(u_bg_a, uv - duv2).rgb) * 0.25;
+        vec3 b = (texture(u_bg_b, uv + duv1).rgb + texture(u_bg_b, uv - duv1).rgb
+                + texture(u_bg_b, uv + duv2).rgb + texture(u_bg_b, uv - duv2).rgb) * 0.25;
         col = mix(a, b, u_weight);
         if (dot(col, vec3(1.0)) < 0.02) {
             col = eval_procedural_landscape(v_uv);
@@ -398,9 +403,9 @@ void main() {
             // Ciel lointain légèrement adouci + brume bleu-indigo derrière les flancs du Mont Fuji
             col = mix(col, col * 0.92 + vec3(0.016, 0.028, 0.062), sky_mask * night_amt * 0.40);
             col += vec3(0.11, 0.18, 0.34) * (horizon_band * sky_mask * 0.65 + ridge_halo * 0.45) * night_amt * 0.24;
-            // Avant-plan (Torii, Pagode, Pins) plus contrasté et dense pour accentuer le relief
+            // Avant-plan (Torii, Pagode, Pins) subtilement densifié sans amplifier les blocs ETC2
             float fg_mask = smoothstep(0.58, 0.95, depth);
-            col = mix(col, pow(max(col, vec3(0.0)), vec3(1.08)) * 1.05, fg_mask * 0.50);
+            col = mix(col, max(col * 1.04 - vec3(0.008), vec3(0.0)), fg_mask * 0.35);
         }
     } else {
         col = eval_procedural_landscape(v_uv);
@@ -449,7 +454,7 @@ void main() {
 "#;
 
 const BG_BLIT_FRAG: &str = r#"#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_src;
