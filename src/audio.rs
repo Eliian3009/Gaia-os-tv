@@ -59,6 +59,44 @@ pub fn fill_ambient_audio_samples(out: &mut [f32], rng: &mut u32, pink_b: &mut [
     ZEN_CHIME_ENV.store(chime_rem, Ordering::Relaxed);
 }
 
+/// Mixeur audio complet 0-allocation (48 kHz mono) :
+/// Bruit rose (#28) + Carillon FM (#53) + Musique Générative (#6) + Binaural (#55).
+pub fn fill_all_audio_samples(
+    out: &mut [f32],
+    rng: &mut u32,
+    pink_b: &mut [f32; 3],
+    phase_idx: &mut u32,
+    gen_state: &mut crate::generative_music::GenerativeState,
+    bin_state: &mut crate::binaural_engine::BinauralState,
+) {
+    fill_ambient_audio_samples(out, rng, pink_b, phase_idx);
+
+    let gen_on = crate::generative_music::GENERATIVE_MUSIC_ACTIVE.load(Ordering::Relaxed);
+    let bin_on = crate::binaural_engine::BINAURAL_ACTIVE.load(Ordering::Relaxed);
+
+    if !gen_on && !bin_on {
+        return;
+    }
+
+    // Buffer stack-allocated (zéro heap alloc) pour le mixage additif
+    let mut tmp = [0.0f32; 512];
+    for chunk in out.chunks_mut(512) {
+        let n = chunk.len();
+        if gen_on {
+            crate::generative_music::fill_generative_music(&mut tmp[..n], gen_state);
+            for i in 0..n {
+                chunk[i] = (chunk[i] + tmp[i]).clamp(-0.85, 0.85);
+            }
+        }
+        if bin_on {
+            crate::binaural_engine::fill_binaural_stereo(&mut tmp[..n], bin_state);
+            for i in 0..n {
+                chunk[i] = (chunk[i] + tmp[i]).clamp(-0.85, 0.85);
+            }
+        }
+    }
+}
+
 #[inline]
 pub fn is_audio_muted() -> bool {
     AUDIO_MUTED.load(Ordering::Relaxed)
@@ -253,11 +291,20 @@ impl HotelAudioEngine {
                     let mut rng: u32 = 0x1357_9BDF;
                     let mut pink_b = [0.0f32; 3];
                     let mut phase_idx: u32 = 0;
+                    let mut gen_state = Box::new(crate::generative_music::GenerativeState::default());
+                    let mut bin_state = crate::binaural_engine::BinauralState::default();
                     move |_stream, data, num_frames| {
                         let out = unsafe {
                             std::slice::from_raw_parts_mut(data as *mut f32, num_frames as usize)
                         };
-                        fill_ambient_audio_samples(out, &mut rng, &mut pink_b, &mut phase_idx);
+                        fill_all_audio_samples(
+                            out,
+                            &mut rng,
+                            &mut pink_b,
+                            &mut phase_idx,
+                            &mut gen_state,
+                            &mut bin_state,
+                        );
                         AudioCallbackResult::Continue
                     }
                 }))

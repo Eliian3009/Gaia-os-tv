@@ -290,10 +290,16 @@ impl Modules90State {
         match spec.kind {
             ModuleKind::Toggle => {
                 self.active_flags[idx] = !self.active_flags[idx];
-                if id == 28 {
+                if id == 6 {
+                    crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 28 {
                     crate::audio::set_ambient_rain(self.active_flags[idx]);
                 } else if id == 53 && self.active_flags[idx] {
                     crate::audio::trigger_zen_chime();
+                } else if id == 55 {
+                    crate::binaural_engine::BINAURAL_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 82 {
+                    crate::procedural_art::PROCEDURAL_ART_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 }
                 let msg = if self.active_flags[idx] { "Module ACTIVÉ" } else { "Module DÉSACTIVÉ" };
                 self.last_status = msg;
