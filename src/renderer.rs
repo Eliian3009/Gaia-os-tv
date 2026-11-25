@@ -2505,6 +2505,7 @@ pub struct LiveHomePipeline {
     pub last_blur_weight: f32,
     pub last_blur_cam: [f32; 2],
     pub first_frame: bool,
+    pub last_frame_inst: Option<std::time::Instant>,
 }
 
 
@@ -2608,6 +2609,7 @@ impl LiveHomePipeline {
             last_blur_cam: [0.0, 0.0],
 
             first_frame: true,
+            last_frame_inst: None,
 
         }
 
@@ -2677,7 +2679,14 @@ pub unsafe fn render_live_home_ui(
 
     pipe.poll_now_playing_if_needed();
 
-    let tour_offset_secs = shell.tick_solar_tour(0.016);
+    let now_inst = std::time::Instant::now();
+    let dt = pipe
+        .last_frame_inst
+        .map(|prev| now_inst.duration_since(prev).as_secs_f32().clamp(0.001, 0.05))
+        .unwrap_or(0.016);
+    pipe.last_frame_inst = Some(now_inst);
+
+    let tour_offset_secs = shell.tick_solar_tour(dt);
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -2698,13 +2707,13 @@ pub unsafe fn render_live_home_ui(
 
     let sel = shell.selected_tile.min(6);
 
-    // 1. Rendu Bento complet autonome (Fond diurne 13 phases 2K + Météo dynamique Québec + Dual Kawase en cache)
+    // 1. Rendu Bento complet autonome (Fond diurne 26 phases 4K + Météo dynamique Québec + Dual Kawase en cache)
     pipe.bento.render(
         gl,
         &atmo,
         sel,
         [shell.parallax[0], shell.parallax[1]],
-        0.016,
+        dt,
         t,
         weather_snow,
         weather_rain,
@@ -2714,7 +2723,7 @@ pub unsafe fn render_live_home_ui(
     );
 
     // Tick de transition fluide
-    let (modal_tf, _sec_ease) = pipe.ui_trans.tick(shell.folders.is_open(), shell.view_mode != crate::app_shell::ViewMode::HomeGrid, 0.016);
+    let (modal_tf, _sec_ease) = pipe.ui_trans.tick(shell.folders.is_open(), shell.view_mode != crate::app_shell::ViewMode::HomeGrid, dt);
 
     // 2. Éléments graphiques imbriqués (Vignettes vidéo, barres d'agenda)
     gl.enable(glow::BLEND);
@@ -2823,7 +2832,7 @@ pub unsafe fn render_live_home_ui(
             sel_tile.rect.y * sy,
             sel_tile.rect.w * sx,
             sel_tile.rect.h * sy,
-            0.016,
+            dt,
         );
         pipe.glass_u.upload(gl, t, 1.0, [0.92, 0.74, 0.38], pw, ph, sel_tile.radius * sy, vp_w, vp_h);
         batcher.begin();

@@ -436,6 +436,13 @@ void main() {
             // Avant-plan (Torii, Pagode, Pins) subtilement densifié sans amplifier les blocs ETC2
             float fg_mask = smoothstep(0.58, 0.95, depth);
             col = mix(col, max(col * 1.04 - vec3(0.008), vec3(0.0)), fg_mask * 0.35);
+
+            // Ondulations & reflets Fresnel subtils sur le lac (masqués par la profondeur pour épargner le Torii/lanterne)
+            float water_mask = smoothstep(0.56, 0.64, uv_flipped.y) * (1.0 - smoothstep(0.42, 0.66, depth));
+            float rip1 = sin(uv_flipped.x * 95.0 + u_time * 1.15 + sin(uv_flipped.y * 140.0 - u_time * 0.8));
+            float rip2 = cos(uv_flipped.y * 210.0 - u_time * 1.45 + uv_flipped.x * 40.0);
+            float glint = smoothstep(0.55, 0.98, 0.5 + 0.30 * rip1 + 0.20 * rip2) * exp(-abs(v_uv.x - u_sun_pos.x) * 4.5);
+            col += u_sun_color * glint * water_mask * (0.04 + 0.08 * clamp(u_insolation, 0.0, 1.0));
         }
     } else {
         col = eval_procedural_landscape(v_uv);
@@ -456,27 +463,31 @@ void main() {
         col = mix(col, vec3(0.78, 0.82, 0.90), mist);
     }
 
+    // Occlusion de profondeur pour les particules météo lointaines (passent derrière le Torii/Pagode/Lanterne)
+    float w_depth = texture(u_depth_tex, vec2(v_uv.x, 1.0 - v_uv.y)).r;
+    float far_weather_occ = 1.0 - smoothstep(0.68, 0.92, w_depth) * 0.65;
+
     // 2. Chutes de neige réelles texturées depuis l'atlas weather_particles
     if (u_snow_intensity > 0.02) {
         vec2 snow_uv1 = fract(v_uv * vec2(14.0, 7.5) + vec2(u_time * 0.03, u_time * 0.12));
-        vec4 snow1 = texture(u_weather_tex, snow_uv1 * 0.5); // Bokeh snowflake
+        vec4 snow1 = texture(u_weather_tex, snow_uv1 * 0.5); // Bokeh snowflake (premier plan)
         col += snow1.rgb * snow1.a * u_snow_intensity * 0.55;
 
         vec2 snow_uv2 = fract(v_uv * vec2(28.0, 15.0) + vec2(u_time * 0.06, u_time * 0.22) + vec2(0.3, 0.7));
-        vec4 snow2 = texture(u_weather_tex, vec2(0.5 + snow_uv2.x * 0.5, snow_uv2.y * 0.5)); // Crystal flake
-        col += snow2.rgb * snow2.a * u_snow_intensity * 0.40;
+        vec4 snow2 = texture(u_weather_tex, vec2(0.5 + snow_uv2.x * 0.5, snow_uv2.y * 0.5)); // Crystal flake (arrière-plan occlus)
+        col += snow2.rgb * snow2.a * u_snow_intensity * 0.40 * far_weather_occ;
     }
 
     // 3. Chutes de pluie réelles texturées depuis l'atlas weather_particles
     if (u_rain_intensity > 0.02) {
         vec2 rain_uv = fract(v_uv * vec2(36.0, 9.0) + vec2(u_time * 0.10, u_time * 2.2));
         vec4 rain = texture(u_weather_tex, vec2(rain_uv.x * 0.5, 0.5 + rain_uv.y * 0.5)); // Rain streak
-        col += rain.rgb * rain.a * u_rain_intensity * 0.45;
+        col += rain.rgb * rain.a * u_rain_intensity * 0.45 * far_weather_occ;
     }
 
-    // Tone-Mapping AgX doux + Micro-dithering Bleu-Bruit/IGN anti-banding
+    // Tone-Mapping ACES Filmic + Micro-dithering Bleu-Bruit/IGN anti-banding
     vec3 col_v2 = col * col;
-    col = mix(col, (col_v2 * 2.51 + col * 0.12) / (col_v2 * 2.43 + col * 0.59 + 0.14), 0.28);
+    col = mix(col, (col_v2 * 2.51 + col * 0.12) / (col_v2 * 2.43 + col * 0.59 + 0.14), 0.48);
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(fract(u_time) * 17.0, 0.0), vec2(0.06711056, 0.00583715))));
     col += (ign - 0.5) / 255.0;
     fragColor = vec4(col, 1.0);
@@ -724,6 +735,8 @@ pub struct BentoRenderer {
     _quad_vbo: glow::Buffer,
     focus_springs: [Spring1D; 7],
     pub cam_spring: Spring2D,
+    preload_slot: std::sync::Arc<std::sync::Mutex<Option<(String, Vec<u8>)>>>,
+    preload_target: std::sync::Arc<std::sync::Mutex<String>>,
 }
 
 impl BentoRenderer {
@@ -939,6 +952,8 @@ impl BentoRenderer {
             _quad_vbo: quad_vbo,
             focus_springs: [Spring1D::default(); 7],
             cam_spring: Spring2D::default(),
+            preload_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            preload_target: std::sync::Arc::new(std::sync::Mutex::new(String::new())),
         })
     }
 
@@ -1009,6 +1024,10 @@ impl BentoRenderer {
         }
         if idx_b != self.loaded_idx[1] && self.upload_ktx(gl, self.bg_tex[1], DIURNAL_PHASES[idx_b].file).is_ok() {
             self.loaded_idx[1] = idx_b;
+        }
+        if !cfg!(target_os = "android") {
+            let next_idx = (idx_b + 1) % DIURNAL_PHASES.len();
+            self.trigger_preload_async(DIURNAL_PHASES[next_idx].file);
         }
 
         // 1. Fond diurne 1080p en cache (bg_cache_fbo) + Dual Kawase 480x270
@@ -1148,9 +1167,73 @@ impl BentoRenderer {
         gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
     }
 
+    fn trigger_preload_async(&self, filename: &str) {
+        let raw_name = filename.replace(".ktx", ".raw_rgb");
+        if let Ok(mut tgt) = self.preload_target.lock() {
+            if *tgt == raw_name {
+                return;
+            }
+            *tgt = raw_name.clone();
+        } else {
+            return;
+        }
+        let slot = std::sync::Arc::clone(&self.preload_slot);
+        let tgt_arc = std::sync::Arc::clone(&self.preload_target);
+        std::thread::spawn(move || {
+            let candidates = [
+                format!("assets/diurnal_pc/{}", raw_name),
+                format!("C:/GAIA-TV/gaia-native/assets/diurnal_pc/{}", raw_name),
+                format!("../assets/diurnal_pc/{}", raw_name),
+            ];
+            for path in &candidates {
+                if let Ok(mut f) = File::open(path) {
+                    let mut buf = vec![0u8; PC_BG_BYTES];
+                    if f.read_exact(&mut buf).is_ok() {
+                        if let Ok(tgt) = tgt_arc.lock() {
+                            if *tgt == raw_name {
+                                if let Ok(mut guard) = slot.lock() {
+                                    *guard = Some((raw_name, buf));
+                                }
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
     unsafe fn upload_ktx(&mut self, gl: &glow::Context, tex_id: glow::Texture, filename: &str) -> std::io::Result<()> {
         if !cfg!(target_os = "android") {
             let raw_name = filename.replace(".ktx", ".raw_rgb");
+            let preloaded = self.preload_slot.lock().ok().and_then(|mut g| {
+                if g.as_ref().map(|(n, _)| n == &raw_name).unwrap_or(false) {
+                    g.take().map(|(_, b)| b)
+                } else {
+                    None
+                }
+            });
+            if let Some(buf) = preloaded {
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex_id));
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGB8 as i32,
+                    PC_BG_W,
+                    PC_BG_H,
+                    0,
+                    glow::RGB,
+                    glow::UNSIGNED_BYTE,
+                    Some(&buf[..PC_BG_BYTES]),
+                );
+                gl.generate_mipmap(glow::TEXTURE_2D);
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR as i32);
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+                self.has_textures = true;
+                return Ok(());
+            }
             let candidates = [
                 format!("assets/diurnal_pc/{}", raw_name),
                 format!("C:/GAIA-TV/gaia-native/assets/diurnal_pc/{}", raw_name),
@@ -1177,17 +1260,36 @@ impl BentoRenderer {
                         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
                         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
                         self.has_textures = true;
-                        log::info!("BENTO-PC: Texture diurne 2K chargée -> {} (2560x1440 RGB + Mipmaps)", path);
+                        log::info!("BENTO-PC: Texture diurne 4K chargée -> {} (3840x2160 RGB + Mipmaps)", path);
                         return Ok(());
                     }
                 }
             }
             return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "Desktop diurnal raw_rgb non trouvé"));
         }
+        let fallback_name = match filename {
+            "00b_02h45.ktx" => "00_01h30.ktx",
+            "01b_05h00.ktx" => "01_04h00.ktx",
+            "02b_06h45.ktx" => "02_06h00.ktx",
+            "03b_08h15.ktx" => "03_07h30.ktx",
+            "04b_10h30.ktx" => "04_09h00.ktx",
+            "05b_13h08.ktx" => "05_12h00.ktx",
+            "06b_15h22.ktx" => "06_14h15.ktx",
+            "07b_17h08.ktx" => "07_16h30.ktx",
+            "08b_18h15.ktx" => "08_17h45.ktx",
+            "09b_19h08.ktx" => "09_18h45.ktx",
+            "10b_20h00.ktx" => "10_19h30.ktx",
+            "11b_22h00.ktx" => "11_20h30.ktx",
+            "12b_00h30.ktx" => "12_23h30.ktx",
+            other => other,
+        };
         let candidates = [
             format!("{}/{}", self.base_dir, filename),
             format!("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal/{}", filename),
             format!("/data/data/org.gaiatv.gaia/files/diurnal/{}", filename),
+            format!("{}/{}", self.base_dir, fallback_name),
+            format!("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal/{}", fallback_name),
+            format!("/data/data/org.gaiatv.gaia/files/diurnal/{}", fallback_name),
         ];
         let mut opened = None;
         for p in &candidates {
