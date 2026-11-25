@@ -213,7 +213,15 @@ impl AppDesktop {
                     let _ = std::process::Command::new("moonlight").spawn();
                     None
                 } else if pkg.contains("settings") {
-                    self.state.folders.open(ActiveFolderKind::Gaia);
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/C", "start", "", "ms-settings:display"])
+                        .spawn();
+                    self.state.future.notifications.push(
+                        "Paramètres Système",
+                        "Affichage Windows ouvert",
+                        [0.38, 0.78, 0.98],
+                        2.8,
+                    );
                     None
                 } else {
                     None
@@ -239,9 +247,18 @@ impl AppDesktop {
                     gaia::wol::wake_target_pc();
                     println!("⚡ [PC WOL] Paquet magique Wake-on-LAN envoyé");
                 } else if act == "gaia_second_screen" {
-                    let _ = std::process::Command::new("cmd")
-                        .args(["/C", "start", "", "http://localhost:8080"])
-                        .spawn();
+                    self.state.folders.close();
+                    self.state.toggle_qr_modal();
+                } else if act == "gaia_globe" {
+                    self.state.folders.close();
+                    self.state.view_mode = ViewMode::ChalkboardScreensaver;
+                    self.state.selected_note = 6;
+                    self.state.detail_view.open = true;
+                    self.state.solar.active = true;
+                } else if act == "gaia_solar_tour" {
+                    self.state.folders.close();
+                    self.state.view_mode = ViewMode::HomeGrid;
+                    self.state.trigger_solar_tour();
                 } else if act == "gaia_vault" {
                     let _ = std::process::Command::new("explorer")
                         .arg(r"C:\GAIA-TV\gaia-native\wads")

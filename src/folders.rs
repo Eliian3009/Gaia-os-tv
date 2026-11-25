@@ -1,0 +1,354 @@
+//! GAIA-TV OS — Gestion des Dossiers Modaux et Interfaces de Deuxième Niveau
+//! 1. Dossier VIDÉO (Streaming & VOD : Netflix, SmartTube, Kodi, Stremio, Spotify, Jellyfin)
+//! 2. Dossier JEUX (Bibliothèque 36 Jeux Rétro 32-bits & WADs avec icônes distinctes)
+//! 3. Dossier SOURCES TV (Sélecteur HDMI 1/2/3 : Alienware 4K 144Hz VRR, Consoles, eARC)
+//! 4. Vue Détaillée CALENDRIER (Agenda Google complet 6 événements, horaires & lieux)
+//! 5. Vue Détaillée MÉTÉO (Éphéméride Solaire Québec, Équation du Temps, 3-Day Forecast)
+//! 6. Dossier GAIA (Modules Système : Ambilight, Télémétrie, Second Écran, Audio Zen, Coffre)
+//! 0 allocation dynamique par frame, navigation fluide au D-Pad / Clavier.
+
+use crate::app_grid::{GameHubItem, GAME_HUB_ITEMS};
+use crate::spatial_os::LaunchTarget;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActiveFolderKind {
+    None,
+    Video,
+    Games,
+    Gaia,
+    TvInputs,
+    WeatherDetail,
+    CalendarDetail,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct VideoAppItem {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub package_target: &'static str,
+    pub accent_rgb: [f32; 3],
+}
+
+pub const VIDEO_APPS: [VideoAppItem; 6] = [
+    VideoAppItem {
+        id: "netflix",
+        title: "Netflix",
+        subtitle: "Films, Séries & 4K HDR",
+        package_target: "com.netflix.ninja",
+        accent_rgb: [0.89, 0.05, 0.09], // Rouge Netflix
+    },
+    VideoAppItem {
+        id: "smarttube",
+        title: "SmartTube",
+        subtitle: "YouTube sans pub 60 FPS",
+        package_target: "org.smarttube.stable,com.teamsmart.videomanager.tv,com.google.android.youtube.tv",
+        accent_rgb: [0.95, 0.20, 0.15], // Rouge SmartTube
+    },
+    VideoAppItem {
+        id: "kodi",
+        title: "Kodi Media Center",
+        subtitle: "Cinéma & Addons TV",
+        package_target: "org.xbmc.kodi,com.amazon.amazonvideo.livingroom",
+        accent_rgb: [0.10, 0.65, 0.90], // Bleu Kodi
+    },
+    VideoAppItem {
+        id: "stremio",
+        title: "Stremio 4K",
+        subtitle: "Lecteur Multimédia & VOD",
+        package_target: "tv.stremio.one,org.videolan.vlc,org.xbmc.kodi",
+        accent_rgb: [0.55, 0.30, 0.85], // Violet Stremio
+    },
+    VideoAppItem {
+        id: "spotify",
+        title: "Spotify Music",
+        subtitle: "Musique & Podcasts Hi-Fi",
+        package_target: "com.spotify.tv.android,com.spotify.music",
+        accent_rgb: [0.12, 0.84, 0.38], // Vert Spotify
+    },
+    VideoAppItem {
+        id: "jellyfin",
+        title: "Jellyfin / Plex",
+        subtitle: "Médiathèque Personnelle 4K",
+        package_target: "org.jellyfin.androidtv,com.plexapp.android,org.xbmc.kodi",
+        accent_rgb: [0.00, 0.65, 0.90], // Bleu Jellyfin
+    },
+];
+
+#[derive(Clone, Copy, Debug)]
+pub struct TvInputItem {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub badge: &'static str,
+    pub target: &'static str,
+    pub accent_rgb: [f32; 3],
+}
+
+pub const TV_INPUT_ITEMS: [TvInputItem; 3] = [
+    TvInputItem {
+        id: "hdmi1",
+        title: "HDMI 1 — PC Alienware",
+        subtitle: "4K 144Hz VRR · Game Master ALLM",
+        badge: "144 Hz VRR",
+        target: "HDMI1",
+        accent_rgb: [0.15, 0.75, 0.95], // Cyan Alienware
+    },
+    TvInputItem {
+        id: "hdmi2",
+        title: "HDMI 2 — Consoles Next-Gen",
+        subtitle: "PlayStation 5 & Nintendo Switch",
+        badge: "4K HDR 60",
+        target: "HDMI2",
+        accent_rgb: [0.95, 0.35, 0.20], // Rouge / Ambre
+    },
+    TvInputItem {
+        id: "hdmi3",
+        title: "HDMI 3 — Audio eARC",
+        subtitle: "Barre de son Dolby Atmos & Ampli",
+        badge: "eARC ATMOS",
+        target: "HDMI3",
+        accent_rgb: [0.65, 0.30, 0.90], // Violet Audio
+    },
+];
+
+#[derive(Clone, Copy, Debug)]
+pub struct GaiaModuleItem {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub action_cmd: &'static str,
+    pub accent_rgb: [f32; 3],
+}
+
+pub const GAIA_MODULES: [GaiaModuleItem; 6] = [
+    GaiaModuleItem {
+        id: "ambilight",
+        title: "Ambilight TV UDP",
+        subtitle: "Sync Ruban LED arrière 60 Hz",
+        action_cmd: "gaia_ambilight",
+        accent_rgb: [0.95, 0.60, 0.15],
+    },
+    GaiaModuleItem {
+        id: "telemetry",
+        title: "Télémétrie & Craie",
+        subtitle: "Carte NASA 2K, Météo & Éphémérides",
+        action_cmd: "gaia_telemetry",
+        accent_rgb: [0.15, 0.85, 0.95],
+    },
+    GaiaModuleItem {
+        id: "second_screen",
+        title: "Télécommande QR",
+        subtitle: "Sync téléphone port 8080",
+        action_cmd: "gaia_second_screen",
+        accent_rgb: [0.85, 0.35, 0.95],
+    },
+    GaiaModuleItem {
+        id: "globe",
+        title: "Terre & Système 3D",
+        subtitle: "Globe Terrestre & Orbite ISS",
+        action_cmd: "gaia_globe",
+        accent_rgb: [0.18, 0.82, 0.96],
+    },
+    GaiaModuleItem {
+        id: "solar_tour",
+        title: "Cycle Solaire 24h",
+        subtitle: "Défilement diurne complet Québec",
+        action_cmd: "gaia_solar_tour",
+        accent_rgb: [0.98, 0.78, 0.25],
+    },
+    GaiaModuleItem {
+        id: "vault",
+        title: "Coffre WAD & ROMs",
+        subtitle: "Explorateur jeux & sauvegardes",
+        action_cmd: "gaia_vault",
+        accent_rgb: [0.20, 0.82, 0.60],
+    },
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CategoryFolder {
+    Games,
+    Vod,
+    Music,
+    Sources,
+    InstalledApps,
+    FoldersUsb,
+    Settings,
+    GaiaTools,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FolderTransition {
+    pub progress: f32, // 0.0 = fermé, 1.0 = ouvert
+    pub target: f32,
+}
+
+impl FolderTransition {
+    pub const fn new() -> Self {
+        Self { progress: 0.0, target: 0.0 }
+    }
+
+    pub fn set_open(&mut self, open: bool) {
+        self.target = if open { 1.0 } else { 0.0 };
+    }
+
+    pub fn step(&mut self, dt: f32) {
+        let dt = dt.clamp(0.0, 0.05);
+        let speed = 7.5; // ~130-180 ms de transition souple
+        let diff = self.target - self.progress;
+        let max_step = speed * dt;
+        if diff.abs() <= max_step {
+            self.progress = self.target;
+        } else {
+            self.progress += diff.signum() * max_step;
+        }
+    }
+
+    pub fn eased(&self) -> f32 {
+        let t = self.progress.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.progress > 0.005
+    }
+}
+
+/// État interactif des tiroirs/dossiers
+#[derive(Clone, Copy, Debug)]
+pub struct FolderNavigationState {
+    pub active_folder: ActiveFolderKind,
+    pub selected_idx: usize,
+    pub category_filter_idx: usize,
+    pub transition: FolderTransition,
+}
+
+impl Default for FolderNavigationState {
+    fn default() -> Self {
+        Self {
+            active_folder: ActiveFolderKind::None,
+            selected_idx: 0,
+            category_filter_idx: 0,
+            transition: FolderTransition::new(),
+        }
+    }
+}
+
+impl FolderNavigationState {
+    pub fn is_open(&self) -> bool {
+        self.active_folder != ActiveFolderKind::None || self.transition.is_visible()
+    }
+
+    pub fn open(&mut self, folder: ActiveFolderKind) {
+        self.active_folder = folder;
+        self.selected_idx = 0;
+        self.transition.set_open(true);
+    }
+
+    pub fn close(&mut self) {
+        self.transition.set_open(false);
+    }
+
+    pub fn tick(&mut self, dt: f32) {
+        self.transition.step(dt);
+        if !self.transition.is_visible() && self.transition.target == 0.0 {
+            self.active_folder = ActiveFolderKind::None;
+        }
+    }
+
+    pub fn move_grid(&mut self, dcol: i32, drow: i32) {
+        let (len, cols): (i32, i32) = match self.active_folder {
+            ActiveFolderKind::None => return,
+            ActiveFolderKind::Video => (VIDEO_APPS.len() as i32, 3),
+            ActiveFolderKind::Games => (GAME_HUB_ITEMS.len() as i32, 4),
+            ActiveFolderKind::Gaia => (GAIA_MODULES.len() as i32, 3),
+            ActiveFolderKind::TvInputs => (TV_INPUT_ITEMS.len() as i32, 3),
+            ActiveFolderKind::WeatherDetail => (3, 3),
+            ActiveFolderKind::CalendarDetail => (6, 2),
+        };
+        if len <= 0 { return; }
+        if cols == len && drow != 0 && dcol == 0 {
+            return;
+        }
+        let delta = dcol + drow * cols;
+        self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+    }
+
+    pub fn move_selection(&mut self, delta: i32) {
+        match self.active_folder {
+            ActiveFolderKind::None => {}
+            ActiveFolderKind::Video => {
+                let len = VIDEO_APPS.len() as i32;
+                self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+            }
+            ActiveFolderKind::Games => {
+                let len = GAME_HUB_ITEMS.len() as i32;
+                self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+            }
+            ActiveFolderKind::Gaia => {
+                let len = GAIA_MODULES.len() as i32;
+                self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+            }
+            ActiveFolderKind::TvInputs => {
+                let len = TV_INPUT_ITEMS.len() as i32;
+                self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+            }
+            ActiveFolderKind::WeatherDetail => {
+                self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(3) as usize;
+            }
+            ActiveFolderKind::CalendarDetail => {
+                self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(6) as usize;
+            }
+        }
+    }
+
+    pub fn current_video_app(&self) -> VideoAppItem {
+        VIDEO_APPS[self.selected_idx.min(VIDEO_APPS.len() - 1)]
+    }
+
+    pub fn current_game(&self) -> GameHubItem {
+        GAME_HUB_ITEMS[self.selected_idx.min(GAME_HUB_ITEMS.len() - 1)]
+    }
+
+    pub fn current_gaia_module(&self) -> GaiaModuleItem {
+        GAIA_MODULES[self.selected_idx.min(GAIA_MODULES.len() - 1)]
+    }
+
+    pub fn current_tv_input(&self) -> TvInputItem {
+        TV_INPUT_ITEMS[self.selected_idx.min(TV_INPUT_ITEMS.len() - 1)]
+    }
+
+    pub fn current_launch_target(&self) -> LaunchTarget {
+        match self.active_folder {
+            ActiveFolderKind::None => LaunchTarget::None,
+            ActiveFolderKind::Video => {
+                let app = self.current_video_app();
+                LaunchTarget::AndroidApp(app.package_target)
+            }
+            ActiveFolderKind::Games => {
+                let game = self.current_game();
+                if game.is_wad {
+                    let start_map = if game.target.contains("DOOM2") || game.target.contains("PLUTONIA") || game.target.contains("TNT") || game.target.contains("HEXEN") {
+                        "MAP01"
+                    } else {
+                        "E1M1"
+                    };
+                    LaunchTarget::DoomWad(game.target, start_map)
+                } else {
+                    LaunchTarget::RetroGame(game.id, game.system, game.core, game.rom_tag)
+                }
+            }
+            ActiveFolderKind::Gaia => {
+                let module = self.current_gaia_module();
+                LaunchTarget::SystemAction(module.action_cmd)
+            }
+            ActiveFolderKind::TvInputs => {
+                let item = self.current_tv_input();
+                LaunchTarget::TvSource(item.target)
+            }
+            ActiveFolderKind::WeatherDetail => LaunchTarget::None,
+            ActiveFolderKind::CalendarDetail => LaunchTarget::None,
+        }
+    }
+}

@@ -3754,7 +3754,7 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
             let grid_x0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
             let grid_y0 = py0 + 88.0 * sy;
 
-            const GAIA_TAGS: [&str; 6] = ["CONFIG", "LIGHT", "SOC", "NET", "GLOBE", "VAULT"];
+            const GAIA_TAGS: [&str; 6] = ["LED", "CRAIE", "QR:8080", "3D", "24H", "ROMS"];
 
             // 1. Fonds des modules GAIA en Liquid Glass SDF arrondi
             for (i, m) in GAIA_MODULES.iter().enumerate() {
@@ -3773,12 +3773,12 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
             // 2. Icônes des modules GAIA proportionnées (70×70 à gauche)
             pipe.hud_overlay.begin();
             let gaia_manga_icons = [
-                crate::hud_data::UiIcon::Settings,
-                crate::hud_data::UiIcon::WxSnowSun,
+                crate::hud_data::UiIcon::SmartHome,
                 crate::hud_data::UiIcon::LogoGaia,
                 crate::hud_data::UiIcon::Wifi6,
                 crate::hud_data::UiIcon::GlassEarth,
-                crate::hud_data::UiIcon::SmartHome,
+                crate::hud_data::UiIcon::WxSnowSun,
+                crate::hud_data::UiIcon::Settings,
             ];
             for (i, _) in GAIA_MODULES.iter().enumerate() {
                 let c = i % cols;
@@ -3793,7 +3793,7 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
 
             // 3. Textes des modules GAIA
             fonts.begin();
-            fonts.queue_text("GAIA  ·  MODULES SYSTEME", px0 + 36.0 * sx, py0 + 26.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("GAIA  ·  MODULES SYSTÈME", px0 + 36.0 * sx, py0 + 26.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
             fonts.queue_text("6 MODULES", px0 + 470.0 * sx, py0 + 30.0 * sy, 15.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
             fonts.queue_text("[OK] OUVRIR   [B] RETOUR", px0 + panel_w - 300.0 * sx, py0 + 30.0 * sy, 18.0 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
 
