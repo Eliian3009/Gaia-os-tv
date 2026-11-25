@@ -745,7 +745,7 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
     float eclipse_shadow = 1.0;
     if (proj_m < 0.0) {
         float d_perp = length(to_moon - proj_m * sun_dir);
-        eclipse_shadow = smoothstep(0.18, 0.42, d_perp);
+        eclipse_shadow = mix(0.45, 1.0, smoothstep(0.06, 0.22, d_perp));
     }
     vec3 sun_col = mix(vec3(1.0, 0.98, 0.95), vec3(1.0, 0.52, 0.22), twilight * 0.75) * eclipse_shadow;
     vec3 ambient_light = mix(vec3(0.06, 0.10, 0.18), vec3(0.08, 0.12, 0.18), day_factor);
@@ -876,16 +876,14 @@ void main() {
                     vec3 halo_col = mix(vec3(0.08, 0.22, 0.65), vec3(0.20, 0.50, 1.0), sun_facing);
                     col += halo_col * outer_halo * (0.2 + 0.8 * sun_facing) * 0.45;
                 }
-                // Ceintures de radiation de Van Allen & Lignes dipolaires r = L * cos^2(lambda)
-                if (d_sq > 1.02 && d_sq < 2.80) {
+                // Halo magnétique discret (sans lignes coupées dans l'espace)
+                if (d_sq > 1.02 && d_sq < 2.20) {
                     float r_field = sqrt(d_sq);
                     vec3 dir_f = closest / r_field;
                     float cos_lat2 = max(1.0 - dir_f.y * dir_f.y, 0.05);
                     float L_shell = r_field / cos_lat2;
-                    float line1 = exp(-pow((L_shell - 1.38) / 0.016, 2.0));
-                    float line2 = exp(-pow((L_shell - 1.72) / 0.016, 2.0));
-                    float van_allen = exp(-pow((L_shell - 1.55) / 0.16, 2.0)) * cos_lat2 * 0.055;
-                    col += vec3(0.18, 0.72, 0.95) * (line1 * 0.12 + line2 * 0.08) + vec3(0.45, 0.28, 0.88) * van_allen;
+                    float van_allen = exp(-pow((L_shell - 1.55) / 0.16, 2.0)) * cos_lat2 * 0.035;
+                    col += vec3(0.45, 0.28, 0.88) * van_allen;
                 }
                 // Satellites orbitaux (ISS, Hubble, GPS) avec entrée dans l'ombre de la Terre
                 float t_sat = mod(u_time, 360.0);

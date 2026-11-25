@@ -153,7 +153,7 @@ pub const GAIA_MODULES: [GaiaModuleItem; 6] = [
     GaiaModuleItem {
         id: "solar_tour",
         title: "Cycle Solaire 24h",
-        subtitle: "Défilement diurne complet Québec",
+        subtitle: "Cycle diurne Québec (8 phases)",
         action_cmd: "gaia_solar_tour",
         accent_rgb: [0.98, 0.78, 0.25],
     },

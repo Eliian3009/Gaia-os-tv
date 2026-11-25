@@ -3054,7 +3054,7 @@ pub unsafe fn render_live_home_ui(
     // Petit logo texte au pied de l'arbre
     let brand_w = fonts.measure_text("GAIA-TV OS", 13.0 * sy);
     let brand_x = (48.0 + 24.0) * sx - brand_w * 0.5;
-    fonts.queue_text("GAIA-TV OS", brand_x, 58.0 * sy, 13.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.90]);
+    fonts.queue_text("GAIA-TV OS", brand_x, 53.0 * sy, 13.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.92]);
 
     // Heure plus grosse et Date plus grosse, centrées ensemble dans le bandeau
     let clock_str = shell.left_header.clock.as_str();
@@ -3673,9 +3673,9 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
     let sx = vp_w / 1920.0;
     let sy = vp_h / 1080.0;
 
-    // 1. Voile assombrissant léger d'arrière-plan (laisse transparaître le décor diurne)
+    // 1. Voile assombrissant d'arrière-plan (évite que l'agenda ne coupe sous les modales)
     batcher.begin();
-    batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.008, 0.012, 0.020, 0.58 * modal_tf.backdrop_dim]);
+    batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.008, 0.012, 0.020, 0.80 * modal_tf.backdrop_dim]);
     batcher.flush(gl);
 
     // Tuile dossier centrée compacte aux proportions équilibrées
@@ -3930,10 +3930,10 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
 
                 let hi_acc = [accent[0] * 0.45 + 0.55, accent[1] * 0.45 + 0.55, accent[2] * 0.45 + 0.55, 1.0];
                 fonts.queue_text(tag, x + cw - 52.0 * sx, y + 19.0 * sy, 12.0 * sy, vp_w, vp_h, hi_acc);
-                fonts.queue_text(game.category, x + 70.0 * sx, y + 14.0 * sy, 11.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.76, 0.92]);
-                fonts.queue_text(game.title, x + 70.0 * sx, y + 36.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+                fonts.queue_text(game.category, x + 68.0 * sx, y + 14.0 * sy, 11.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.76, 0.92]);
+                fonts.queue_text(game.title, x + 68.0 * sx, y + 36.0 * sy, 12.2 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
                 let sys_label = if game.is_wad { "PrBoom+ · 60 FPS" } else { game.system };
-                fonts.queue_text(sys_label, x + 70.0 * sx, y + 60.0 * sy, 12.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.94, 0.90]);
+                fonts.queue_text(sys_label, x + 68.0 * sx, y + 60.0 * sy, 12.0 * sy, vp_w, vp_h, [0.78, 0.84, 0.94, 0.90]);
 
                 if idx == sel {
                     fonts.queue_text(">> JOUER [OK] <<", x + 70.0 * sx, y + ch - 22.0 * sy, 11.5 * sy, vp_w, vp_h, hi_acc);
