@@ -348,6 +348,8 @@ pub struct AppShellState {
     pub solar: crate::solar_globe::SolarGlobeState,
     pub solar_hud: crate::solar_globe::SolarHudBannerBuf,
     pub future: crate::gaia_future::GaiaFutureState,
+    pub solar_tour_active: bool,
+    pub solar_tour_progress: f32,
 }
 
 impl Default for AppShellState {
@@ -376,7 +378,33 @@ impl Default for AppShellState {
             solar: crate::solar_globe::SolarGlobeState::default(),
             solar_hud: crate::solar_globe::SolarHudBannerBuf::new(),
             future: crate::gaia_future::GaiaFutureState::default(),
+            solar_tour_active: false,
+            solar_tour_progress: 0.0,
         }
+    }
+}
+
+impl AppShellState {
+    pub fn trigger_solar_tour(&mut self) {
+        self.solar_tour_active = true;
+        self.solar_tour_progress = 0.0;
+    }
+
+    /// Avance l'animation du tour solaire (24h en ~9s) et retourne le décalage en secondes.
+    pub fn tick_solar_tour(&mut self, dt: f32) -> i64 {
+        if !self.solar_tour_active {
+            return 0;
+        }
+        self.solar_tour_progress += dt.max(0.001) / 9.0;
+        if self.solar_tour_progress >= 1.0 {
+            self.solar_tour_active = false;
+            self.solar_tour_progress = 0.0;
+            return 0;
+        }
+        let p = self.solar_tour_progress.clamp(0.0, 1.0);
+        // Courbe douce (accélération puis décélération en douceur jusqu'à l'heure réelle)
+        let eased = p * p * (3.0 - 2.0 * p);
+        (eased * 86_400.0).round() as i64
     }
 }
 

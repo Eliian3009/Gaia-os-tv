@@ -2677,7 +2677,14 @@ pub unsafe fn render_live_home_ui(
 
     pipe.poll_now_playing_if_needed();
 
-    let w_snap = crate::live_weather::read_live_weather_snapshot(); let (_, _, w_cloud_01) = if w_snap.ready { crate::renderer::wmo_to_weather_fx(w_snap.current_wmo) } else { (0.0, 0.0, 0.0) }; let mut atmo = crate::day_cycle::compute_real_day_atmosphere(-5, w_cloud_01);
+    let tour_offset_secs = shell.tick_solar_tour(0.016);
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let w_snap = crate::live_weather::read_live_weather_snapshot();
+    let (_, _, w_cloud_01) = if w_snap.ready { crate::renderer::wmo_to_weather_fx(w_snap.current_wmo) } else { (0.0, 0.0, 0.0) };
+    let mut atmo = crate::day_cycle::compute_day_atmosphere_at(now_secs + tour_offset_secs, -5, w_cloud_01);
     atmo.exposure = (atmo.exposure * shell.future.settings.color_profile.exposure_bias()).clamp(0.45, 1.35);
     let weather = crate::live_weather::read_live_weather_snapshot();
     let (weather_rain, weather_snow, weather_cloud) = if weather.ready {
@@ -2948,11 +2955,68 @@ pub unsafe fn render_live_home_ui(
     }
     pipe.hud_overlay.flush(gl, vp_w, vp_h);
 
-
+    // Bouton Cycle Solaire 24h en haut à droite, à gauche du Wi-Fi (1580, 20, 236, 44)
+    {
+        let bx = 1580.0 * sx;
+        let by = 20.0 * sy;
+        let bw = 236.0 * sx;
+        let bh = 44.0 * sy;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        let bg = if shell.solar_tour_active {
+            [0.18, 0.14, 0.06, 0.86]
+        } else {
+            [0.06, 0.10, 0.18, 0.72]
+        };
+        let border = if shell.solar_tour_active {
+            [1.00, 0.80, 0.30, 0.92]
+        } else {
+            [0.72, 0.84, 1.00, 0.45]
+        };
+        batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, bg);
+        batcher.push_px_quad(bx, by, bw, 1.5 * sy, vp_w, vp_h, border);
+        batcher.push_px_quad(bx, by + bh - 1.5 * sy, bw, 1.5 * sy, vp_w, vp_h, border);
+        batcher.push_px_quad(bx, by, 1.5 * sx, bh, vp_w, vp_h, border);
+        batcher.push_px_quad(bx + bw - 1.5 * sx, by, 1.5 * sx, bh, vp_w, vp_h, border);
+        // Pastille soleil dorée à gauche du libellé
+        batcher.push_px_quad(bx + 14.0 * sx, by + 16.0 * sy, 12.0 * sx, 12.0 * sy, vp_w, vp_h, [1.0, 0.82, 0.30, 0.95]);
+        if shell.solar_tour_active {
+            batcher.push_px_quad(
+                bx + 2.0 * sx,
+                by + bh - 4.0 * sy,
+                (bw - 4.0 * sx) * shell.solar_tour_progress.clamp(0.0, 1.0),
+                2.5 * sy,
+                vp_w,
+                vp_h,
+                [1.0, 0.82, 0.30, 0.98],
+            );
+        }
+        batcher.flush(gl);
+    }
 
     // --- PASSE 5 : Textes & Typographie VisionOS (1080p Natif) ---
 
     fonts.begin();
+
+    // Libellé du bouton Cycle Solaire 24h en haut à droite
+    {
+        let bx = 1580.0 * sx;
+        let by = 20.0 * sy;
+        if shell.solar_tour_active {
+            let hh = atmo.hour_f.rem_euclid(24.0);
+            let hr = hh.floor() as u32;
+            let mn = ((hh - (hr as f32)) * 60.0).round() as u32 % 60;
+            let mut sbuf = StackBuf::<32>::new();
+            {
+                use core::fmt::Write;
+                let _ = write!(sbuf, "Cycle 24h · {:02}h{:02}", hr, mn);
+            }
+            fonts.queue_text(sbuf.as_str(), bx + 36.0 * sx, by + 12.0 * sy, 15.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 1.0]);
+        } else {
+            fonts.queue_text("Cycle Solaire · 24h", bx + 36.0 * sx, by + 12.0 * sy, 15.5 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.95]);
+        }
+    }
 
 
 

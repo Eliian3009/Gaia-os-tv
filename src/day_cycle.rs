@@ -1,0 +1,257 @@
+//! GAIA-TV OS — Cycle Solaire Réel & Saisons sur Québec (46.8139° N, -71.2080° W)
+//! Utilise l'heure système réelle, l'éphéméride solaire saisonnière et la couverture nuageuse Open-Meteo.
+//! Zéro simulation, zéro allocation dynamique par frame.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DayPhase {
+    Dawn = 0,
+    Morning = 1,
+    Zenith = 2,
+    GoldenHour = 3,
+    Sunset = 4,
+    BlueHour = 5,
+    MidnightStar = 6,
+    DeepNight = 7,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DayAtmosphere {
+    pub idx_a: usize,
+    pub idx_b: usize,
+    pub phase: DayPhase,
+    pub next_phase: DayPhase,
+    pub blend_t: f32,
+    pub hour_f: f32,
+    pub day_of_year: u16,
+    pub solar_elevation_deg: f32,
+    pub insolation_factor: f32,
+    pub sky_top: [f32; 3],
+    pub sky_horizon: [f32; 3],
+    pub sun_color: [f32; 3],
+    pub sun_pos_uv: [f32; 2],
+    pub star_alpha: f32,
+    pub glass_tint: [f32; 4],
+    pub glass_border: [f32; 3],
+    pub exposure: f32,
+    pub sunrise_local_h: f32,
+    pub solar_noon_local_h: f32,
+    pub sunset_local_h: f32,
+}
+
+#[inline]
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t.clamp(0.0, 1.0)
+}
+
+#[inline]
+fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
+}
+
+#[inline]
+fn lerp4(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    [
+        lerp(a[0], b[0], t),
+        lerp(a[1], b[1], t),
+        lerp(a[2], b[2], t),
+        lerp(a[3], b[3], t),
+    ]
+}
+
+#[derive(Clone, Copy)]
+pub struct DiurnalSlot {
+    pub hour: f32,
+    pub file: &'static str,
+    pub label: &'static str,
+    pub glass_tint: [f32; 4],
+    pub sun_pos_uv: [f32; 2],
+    pub sun_color: [f32; 3],
+    pub exposure: f32,
+    pub sky_top: [f32; 3],
+    pub sky_horizon: [f32; 3],
+}
+
+// Voile léger (alpha 0.10..0.18) pour maximiser la visibilité des images diurnes en arrière-plan
+pub const DIURNAL_PHASES: [DiurnalSlot; 13] = [
+    DiurnalSlot { hour: 1.50,  file: "00_01h30.ktx", label: "01h30 · Nuit Québec",        glass_tint: [0.06, 0.08, 0.14, 0.16], sun_pos_uv: [0.45, 0.82], sun_color: [0.85, 0.90, 1.00], exposure: 0.65, sky_top: [0.015, 0.025, 0.065], sky_horizon: [0.035, 0.055, 0.12] },
+    DiurnalSlot { hour: 4.00,  file: "01_04h00.ktx", label: "04h00 · Fin de Nuit",        glass_tint: [0.08, 0.10, 0.18, 0.15], sun_pos_uv: [0.30, 0.70], sun_color: [0.90, 0.88, 0.80], exposure: 0.72, sky_top: [0.020, 0.035, 0.085], sky_horizon: [0.050, 0.075, 0.16] },
+    DiurnalSlot { hour: 6.00,  file: "02_06h00.ktx", label: "06h00 · Aube Québec",        glass_tint: [0.16, 0.14, 0.22, 0.12], sun_pos_uv: [0.20, 0.56], sun_color: [1.00, 0.76, 0.54], exposure: 0.92, sky_top: [0.080, 0.090, 0.220], sky_horizon: [0.550, 0.320, 0.30] },
+    DiurnalSlot { hour: 7.50,  file: "03_07h30.ktx", label: "07h30 · Lever Solaire",      glass_tint: [0.14, 0.15, 0.22, 0.11], sun_pos_uv: [0.28, 0.68], sun_color: [1.00, 0.86, 0.65], exposure: 0.98, sky_top: [0.120, 0.180, 0.400], sky_horizon: [0.850, 0.520, 0.36] },
+    DiurnalSlot { hour: 9.00,  file: "04_09h00.ktx", label: "09h00 · Matinée Québec",     glass_tint: [0.10, 0.14, 0.20, 0.10], sun_pos_uv: [0.38, 0.78], sun_color: [1.00, 0.95, 0.82], exposure: 1.04, sky_top: [0.100, 0.320, 0.700], sky_horizon: [0.600, 0.760, 0.92] },
+    DiurnalSlot { hour: 12.00, file: "05_12h00.ktx", label: "12h00 · Zénith Solaire",     glass_tint: [0.10, 0.14, 0.20, 0.10], sun_pos_uv: [0.50, 0.88], sun_color: [1.00, 0.98, 0.92], exposure: 1.12, sky_top: [0.080, 0.350, 0.760], sky_horizon: [0.620, 0.800, 0.96] },
+    DiurnalSlot { hour: 14.25, file: "06_14h15.ktx", label: "14h15 · Après-Midi Québec",  glass_tint: [0.12, 0.14, 0.20, 0.10], sun_pos_uv: [0.62, 0.80], sun_color: [1.00, 0.92, 0.78], exposure: 1.06, sky_top: [0.090, 0.340, 0.740], sky_horizon: [0.600, 0.780, 0.94] },
+    DiurnalSlot { hour: 16.50, file: "07_16h30.ktx", label: "16h30 · Lumière Basse",      glass_tint: [0.15, 0.14, 0.20, 0.12], sun_pos_uv: [0.72, 0.68], sun_color: [1.00, 0.82, 0.45], exposure: 0.98, sky_top: [0.140, 0.280, 0.600], sky_horizon: [0.800, 0.640, 0.42] },
+    DiurnalSlot { hour: 17.75, file: "08_17h45.ktx", label: "17h45 · Déclin Solaire",     glass_tint: [0.17, 0.14, 0.22, 0.13], sun_pos_uv: [0.78, 0.60], sun_color: [1.00, 0.68, 0.38], exposure: 0.90, sky_top: [0.180, 0.200, 0.480], sky_horizon: [0.920, 0.480, 0.24] },
+    DiurnalSlot { hour: 18.75, file: "09_18h45.ktx", label: "18h45 · Crépuscule",         glass_tint: [0.18, 0.14, 0.22, 0.14], sun_pos_uv: [0.82, 0.54], sun_color: [0.98, 0.55, 0.32], exposure: 0.82, sky_top: [0.160, 0.120, 0.350], sky_horizon: [0.820, 0.350, 0.28] },
+    DiurnalSlot { hour: 19.50, file: "10_19h30.ktx", label: "19h30 · Fin de Jour",        glass_tint: [0.14, 0.13, 0.20, 0.15], sun_pos_uv: [0.78, 0.62], sun_color: [0.92, 0.60, 0.48], exposure: 0.76, sky_top: [0.080, 0.080, 0.240], sky_horizon: [0.380, 0.200, 0.30] },
+    DiurnalSlot { hour: 20.50, file: "11_20h30.ktx", label: "20h30 · Crépuscule Tardif",  glass_tint: [0.10, 0.12, 0.18, 0.16], sun_pos_uv: [0.68, 0.72], sun_color: [0.90, 0.85, 0.95], exposure: 0.70, sky_top: [0.035, 0.050, 0.150], sky_horizon: [0.140, 0.100, 0.20] },
+    DiurnalSlot { hour: 23.50, file: "12_23h30.ktx", label: "23h30 · Nuit Étoilée",       glass_tint: [0.06, 0.08, 0.14, 0.17], sun_pos_uv: [0.55, 0.82], sun_color: [0.85, 0.92, 1.00], exposure: 0.64, sky_top: [0.015, 0.025, 0.065], sky_horizon: [0.035, 0.055, 0.12] },
+];
+
+/// Calcule l'élévation solaire réelle, le jour de l'année et l'indice d'ensoleillement saisonnier à Québec
+pub fn compute_quebec_solar_cycle(secs: i64) -> (usize, usize, f32, f32, u16, f32) {
+    let total_days = secs.div_euclid(86_400);
+    let utc_sec = secs.rem_euclid(86_400);
+    let utc_hour_f = (utc_sec as f32) / 3600.0;
+
+    let z = total_days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy_mar = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy_mar + 2) / 153;
+    let d = (doy_mar - (153 * mp + 2) / 5 + 1) as i32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yr = if m <= 2 { y + 1 } else { y };
+    let is_leap = if (yr % 4 == 0 && yr % 100 != 0) || (yr % 400 == 0) { 1 } else { 0 };
+    let days_before = [0, 31, 59 + is_leap, 90 + is_leap, 120 + is_leap, 151 + is_leap, 181 + is_leap, 212 + is_leap, 243 + is_leap, 273 + is_leap, 304 + is_leap, 334 + is_leap];
+    let doy_u16 = (days_before[(m - 1).clamp(0, 11) as usize] + d).clamp(1, 366) as u16;
+    let doy = doy_u16 as f32;
+
+    let lat_rad = 46.8139f32.to_radians();
+    let lon_deg = -71.2080f32;
+
+    let b_rad = 2.0 * std::f32::consts::PI * (doy - 81.0) / 365.0;
+    let eot_min = 9.87 * (2.0 * b_rad).sin() - 7.53 * b_rad.cos() - 1.5 * b_rad.sin();
+    let decl_rad = (23.44 * b_rad.sin()).to_radians();
+
+    let solar_time = (utc_hour_f + lon_deg / 15.0 + eot_min / 60.0).rem_euclid(24.0);
+    let ha_rad = ((solar_time - 12.0) * 15.0).to_radians();
+    let sin_alpha = lat_rad.sin() * decl_rad.sin() + lat_rad.cos() * decl_rad.cos() * ha_rad.cos();
+    let alpha_deg = sin_alpha.clamp(-1.0, 1.0).asin().to_degrees();
+
+    let cos_h0 = ((-0.8333f32).to_radians().sin() - lat_rad.sin() * decl_rad.sin()) / (lat_rad.cos() * decl_rad.cos());
+    let h0 = cos_h0.clamp(-1.0, 1.0).acos().to_degrees() / 15.0;
+
+    let sunrise = 12.0 - h0;
+    let sunset = 12.0 + h0;
+    let civil_t = 0.55;
+    let naut_t = 1.15;
+    let astro_t = 1.85;
+
+    let milestones: [(f32, usize); 14] = [
+        (0.0, 0),
+        (sunrise - astro_t, 1),
+        (sunrise - naut_t, 2),
+        (sunrise - civil_t, 3),
+        (sunrise, 3),
+        (sunrise + h0 * 0.40, 4),
+        (12.0, 5),
+        (12.0 + h0 * 0.45, 6),
+        (sunset - 0.75, 7),
+        (sunset, 8),
+        (sunset + civil_t, 9),
+        (sunset + naut_t, 10),
+        (sunset + astro_t, 11),
+        (24.0, 12),
+    ];
+
+    let mut a = 0usize;
+    let mut b = 1usize;
+    let mut t_blend = 0.0f32;
+
+    for i in 0..(milestones.len() - 1) {
+        let t0 = milestones[i].0;
+        let t1 = milestones[i + 1].0;
+        if solar_time >= t0 && solar_time <= t1 {
+            a = milestones[i].1;
+            b = milestones[i + 1].1;
+            let ratio = if (t1 - t0) > 1e-4 { (solar_time - t0) / (t1 - t0) } else { 0.0 };
+            t_blend = ratio.clamp(0.0, 1.0);
+            break;
+        }
+    }
+    if solar_time > milestones[milestones.len() - 1].0 {
+        a = 12;
+        b = 0;
+        t_blend = 0.0;
+    }
+
+    let hermite = t_blend * t_blend * (3.0 - 2.0 * t_blend);
+    let insolation = if alpha_deg > 0.0 {
+        (sin_alpha.max(0.0) * 0.85 + 0.15).clamp(0.15, 1.0)
+    } else if alpha_deg > -6.0 {
+        // Crépuscule civil : transition douce de 15% à 0% au lieu d'une coupure sèche à l'horizon
+        (((alpha_deg + 6.0) / 6.0) * 0.15).clamp(0.0, 0.15)
+    } else {
+        0.0
+    };
+
+    (a, b, hermite, alpha_deg, doy_u16, insolation)
+}
+
+pub fn compute_diurnal_blend(_hour_f: f32) -> (usize, usize, f32) {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (a, b, w, _, _, _) = compute_quebec_solar_cycle(secs);
+    (a, b, w)
+}
+
+pub fn compute_real_day_atmosphere(utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    compute_day_atmosphere_at(secs, utc_offset_hours, cloud_cover_0_1)
+}
+
+pub fn compute_day_atmosphere_at(secs: i64, utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
+    let local_secs = (secs + utc_offset_hours * 3600).rem_euclid(86_400);
+    let hour_f = (local_secs as f32) / 3600.0;
+
+    let (idx_a, idx_b, hermite_w, alpha_deg, day_of_year, base_insolation) = compute_quebec_solar_cycle(secs);
+    let b_rad = 2.0 * std::f32::consts::PI * ((day_of_year as f32) - 81.0) / 365.0;
+    let eot_min = 9.87 * (2.0 * b_rad).sin() - 7.53 * b_rad.cos() - 1.5 * b_rad.sin();
+    let decl_rad = (23.44 * b_rad.sin()).to_radians();
+    let lat_rad = 46.8139f32.to_radians();
+    let cos_h0 = ((-0.8333f32).to_radians().sin() - lat_rad.sin() * decl_rad.sin()) / (lat_rad.cos() * decl_rad.cos());
+    let h0 = cos_h0.clamp(-1.0, 1.0).acos().to_degrees() / 15.0;
+    let solar_noon_local_h = (12.0 + (utc_offset_hours as f32) - (-71.2080f32 / 15.0) - eot_min / 60.0).rem_euclid(24.0);
+    let sunrise_local_h = (solar_noon_local_h - h0).rem_euclid(24.0);
+    let sunset_local_h = (solar_noon_local_h + h0).rem_euclid(24.0);
+    let sa = &DIURNAL_PHASES[idx_a];
+    let sb = &DIURNAL_PHASES[idx_b];
+
+    let cloud_attenuation = (1.0 - cloud_cover_0_1.clamp(0.0, 1.0) * 0.65).clamp(0.35, 1.0);
+    let insolation_factor = base_insolation * cloud_attenuation;
+
+    let star_alpha = if alpha_deg < -6.0 {
+        (((-alpha_deg - 6.0) / 12.0) * (1.0 - cloud_cover_0_1.clamp(0.0, 1.0) * 0.75)).clamp(0.0, 0.95)
+    } else {
+        0.0
+    };
+
+    let base_exp = lerp(sa.exposure, sb.exposure, hermite_w);
+    let exposure = (base_exp * (0.65 + 0.45 * insolation_factor)).clamp(0.45, 1.25);
+
+    DayAtmosphere {
+        idx_a,
+        idx_b,
+        phase: DayPhase::Dawn,
+        next_phase: DayPhase::Morning,
+        blend_t: hermite_w,
+        hour_f,
+        day_of_year,
+        solar_elevation_deg: alpha_deg,
+        insolation_factor,
+        sky_top: lerp3(sa.sky_top, sb.sky_top, hermite_w),
+        sky_horizon: lerp3(sa.sky_horizon, sb.sky_horizon, hermite_w),
+        sun_color: lerp3(sa.sun_color, sb.sun_color, hermite_w),
+        sun_pos_uv: [
+            lerp(sa.sun_pos_uv[0], sb.sun_pos_uv[0], hermite_w),
+            lerp(sa.sun_pos_uv[1], sb.sun_pos_uv[1], hermite_w),
+        ],
+        star_alpha,
+        glass_tint: lerp4(sa.glass_tint, sb.glass_tint, hermite_w),
+        glass_border: [0.92, 0.96, 1.00],
+        exposure,
+        sunrise_local_h,
+        solar_noon_local_h,
+        sunset_local_h,
+    }
+}
