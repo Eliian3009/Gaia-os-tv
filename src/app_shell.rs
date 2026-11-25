@@ -350,6 +350,9 @@ pub struct AppShellState {
     pub future: crate::gaia_future::GaiaFutureState,
     pub solar_tour_active: bool,
     pub solar_tour_progress: f32,
+    pub qr_modal_open: bool,
+    pub qr_url: String,
+    pub qr_matrix: [u32; 25],
 }
 
 impl Default for AppShellState {
@@ -380,11 +383,23 @@ impl Default for AppShellState {
             future: crate::gaia_future::GaiaFutureState::default(),
             solar_tour_active: false,
             solar_tour_progress: 0.0,
+            qr_modal_open: false,
+            qr_url: String::new(),
+            qr_matrix: [0u32; 25],
         }
     }
 }
 
 impl AppShellState {
+    pub fn toggle_qr_modal(&mut self) {
+        self.qr_modal_open = !self.qr_modal_open;
+        if self.qr_modal_open && self.qr_url.is_empty() {
+            let ip = crate::qr_remote::detect_lan_ip();
+            let url = format!("http://{}:8080", ip);
+            self.qr_matrix = crate::qr_remote::encode_qr_v2_l(&url);
+            self.qr_url = url;
+        }
+    }
     pub fn trigger_solar_tour(&mut self) {
         self.solar_tour_active = true;
         self.solar_tour_progress = 0.0;

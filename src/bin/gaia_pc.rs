@@ -471,7 +471,13 @@ impl ApplicationHandler for AppDesktop {
                     MouseButton::Left => {
                         let [lx, ly] = self.cursor_px;
                         if self.state.view_mode == ViewMode::HomeGrid {
-                            if self.state.folders.is_open() {
+                            if self.state.qr_modal_open {
+                                let mx = (1920.0 - 460.0) * 0.5;
+                                let my = (1080.0 - 520.0) * 0.5;
+                                if lx < mx || lx > mx + 460.0 || ly < my || ly > my + 520.0 {
+                                    self.state.qr_modal_open = false;
+                                }
+                            } else if self.state.folders.is_open() {
                                 if let Some(idx) = hit_test_modal_card(self.state.folders.active_folder, self.state.folders.selected_idx, lx, ly) {
                                     self.state.folders.selected_idx = idx;
                                     self.handle_confirm();
@@ -482,7 +488,9 @@ impl ApplicationHandler for AppDesktop {
                                         self.state.on_back();
                                     }
                                 }
-                            } else if lx >= 1682.0 && lx <= 1820.0 && ly >= 24.0 && ly <= 58.0 {
+                            } else if lx >= 1536.0 && lx <= 1668.0 && ly >= 22.0 && ly <= 60.0 {
+                                self.state.toggle_qr_modal();
+                            } else if lx >= 1682.0 && lx <= 1820.0 && ly >= 22.0 && ly <= 60.0 {
                                 self.state.trigger_solar_tour();
                             } else {
                                 for (i, tile) in BENTO_TILES.iter().enumerate() {
@@ -585,6 +593,9 @@ impl ApplicationHandler for AppDesktop {
                         let prev = gaia::renderer::ASTRO_NIGHT_RED.load(std::sync::atomic::Ordering::Relaxed);
                         gaia::renderer::ASTRO_NIGHT_RED.store(!prev, std::sync::atomic::Ordering::Relaxed);
                     }
+                    KeyCode::KeyQ => {
+                        self.state.toggle_qr_modal();
+                    }
                     KeyCode::KeyP => {
                         self.screenshot_requested = true;
                     }
@@ -598,10 +609,25 @@ impl ApplicationHandler for AppDesktop {
                 self.frame_counter += 1;
 
                 match self.web_remote.take_command() {
-                    RemoteCommand::NavNext => self.state.nav_right(),
-                    RemoteCommand::NavPrev => self.state.nav_left(),
+                    RemoteCommand::NavUp => self.state.nav_up(),
+                    RemoteCommand::NavDown => self.state.nav_down(),
+                    RemoteCommand::NavLeft | RemoteCommand::NavPrev => self.state.nav_left(),
+                    RemoteCommand::NavRight | RemoteCommand::NavNext => self.state.nav_right(),
                     RemoteCommand::NavSelect => self.handle_confirm(),
-                    RemoteCommand::NavBack => self.state.on_back(),
+                    RemoteCommand::NavBack => {
+                        if self.state.qr_modal_open {
+                            self.state.qr_modal_open = false;
+                        } else {
+                            self.state.on_back();
+                        }
+                    }
+                    RemoteCommand::SolarCycle24h => {
+                        self.state.view_mode = ViewMode::HomeGrid;
+                        self.state.trigger_solar_tour();
+                    }
+                    RemoteCommand::OpenChalkboard => {
+                        self.state.view_mode = ViewMode::ChalkboardScreensaver;
+                    }
                     RemoteCommand::OpenSolarGlobe => {
                         self.state.view_mode = ViewMode::ChalkboardScreensaver;
                         self.state.selected_note = 6;
@@ -750,6 +776,11 @@ impl ApplicationHandler for AppDesktop {
                             match self.frame_counter {
                                 10 => {
                                     self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_01_home");
+                                    self.state.toggle_qr_modal();
+                                }
+                                18 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_08_qr_remote");
+                                    self.state.qr_modal_open = false;
                                     self.state.folders.open(ActiveFolderKind::Video);
                                 }
                                 30 => {

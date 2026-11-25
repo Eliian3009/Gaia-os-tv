@@ -2860,6 +2860,19 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.04, 0.07, 0.14, bg_a]);
         batcher.flush(gl);
+
+        // Pilule QR Mobile (1536, 22, 132, 38, r=19)
+        let qx = 1536.0 * sx;
+        let qy = 22.0 * sy;
+        let qw = 132.0 * sx;
+        let qh = 38.0 * sy;
+        let q_focus = if shell.qr_modal_open { 0.92 } else { 0.36 };
+        let q_tint = if shell.qr_modal_open { [0.35, 0.88, 1.00] } else { [0.88, 0.94, 1.00] };
+        let q_a = if shell.qr_modal_open { 0.44 } else { 0.30 };
+        pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 19.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(qx, qy, qw, qh, vp_w, vp_h, [0.04, 0.07, 0.14, q_a]);
+        batcher.flush(gl);
     }
 
     // --- PASSE 4B : Icônes vectorielles UI & Médaillons diamant transparents ---
@@ -2867,6 +2880,7 @@ pub unsafe fn render_live_home_ui(
 
     // Bandeau supérieur
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::LogoGaia, 48.0 * sx, 8.0 * sy, 48.0 * sx, 48.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1546.0 * sx, 29.0 * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 1692.0 * sx, 30.0 * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1842.0 * sx, 20.0 * sy, 42.0 * sx, 42.0 * sy, [0, 0, 0, 0]);
 
@@ -2991,10 +3005,15 @@ pub unsafe fn render_live_home_ui(
 
     fonts.begin();
 
-    // Libellé discret de la pilule Cycle Solaire 24h en haut à droite
+    // Libellé discret de la pilule QR Mobile & Cycle Solaire 24h en haut à droite
     {
+        let qx = 1536.0 * sx;
+        let qy = 22.0 * sy;
+        let q_col = if shell.qr_modal_open { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.92] };
+        fonts.queue_text("QR Mobile", qx + 40.0 * sx, qy + 10.0 * sy, 14.5 * sy, vp_w, vp_h, q_col);
+
         let bx = 1682.0 * sx;
-        let by = 24.0 * sy;
+        let by = 22.0 * sy;
         if shell.solar_tour_active {
             let hh = atmo.hour_f.rem_euclid(24.0);
             let hr = hh.floor() as u32;
@@ -3237,6 +3256,73 @@ pub unsafe fn render_live_home_ui(
 
     if modal_tf.should_draw {
         render_large_glass_folder_modal(gl, pipe, batcher, fonts, shell, &atmo, t, vp_w, vp_h, modal_tf);
+    }
+
+    // Modale Liquid Glass — QR Code Télécommande Mobile (:8080)
+    if shell.qr_modal_open {
+        let mw = 460.0 * sx;
+        let mh = 520.0 * sy;
+        let mx = (vp_w - mw) * 0.5;
+        let my = (vp_h - mh) * 0.5;
+
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.008, 0.012, 0.022, 0.62]);
+        batcher.flush(gl);
+
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+        pipe.glass_u.upload_sun(gl, 0.0, [0.10, 0.16, 0.28], 0.86, mw, mh, 28.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
+        batcher.begin();
+        batcher.push_px_quad(mx, my, mw, mh, vp_w, vp_h, [0.05, 0.09, 0.16, 0.86]);
+        batcher.flush_with_current_program(gl);
+
+        // Fond blanc pur (quiet-zone) + modules noirs 25x25 du QR Code (flush par ligne pour ne jamais saturer MAX_UI_VERTICES)
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        let q_box = 300.0 * sy;
+        let qx0 = mx + (mw - q_box) * 0.5;
+        let qy0 = my + 92.0 * sy;
+        let mod_sz = 10.0 * sy;
+        let qr_origin_x = qx0 + 25.0 * sy;
+        let qr_origin_y = qy0 + 25.0 * sy;
+        batcher.begin();
+        batcher.push_px_quad(qx0, qy0, q_box, q_box, vp_w, vp_h, [0.99, 0.99, 1.0, 1.0]);
+        batcher.flush(gl);
+        for r in 0..25usize {
+            let row_bits = shell.qr_matrix[r];
+            batcher.begin();
+            for c in 0..25usize {
+                if ((row_bits >> c) & 1) != 0 {
+                    batcher.push_px_quad(
+                        qr_origin_x + (c as f32) * mod_sz,
+                        qr_origin_y + (r as f32) * mod_sz,
+                        mod_sz + 0.35,
+                        mod_sz + 0.35,
+                        vp_w,
+                        vp_h,
+                        [0.03, 0.04, 0.07, 1.0],
+                    );
+                }
+            }
+            batcher.flush(gl);
+        }
+
+        fonts.begin();
+        let t_hdr = "Télécommande Mobile";
+        let tw = fonts.measure_text(t_hdr, 24.0 * sy);
+        fonts.queue_text(t_hdr, mx + (mw - tw) * 0.5, my + 26.0 * sy, 24.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        let sub = "Scannez avec votre téléphone (même Wi-Fi)";
+        let sw = fonts.measure_text(sub, 14.0 * sy);
+        fonts.queue_text(sub, mx + (mw - sw) * 0.5, my + 58.0 * sy, 14.0 * sy, vp_w, vp_h, [0.78, 0.88, 1.0, 0.90]);
+        let uw = fonts.measure_text(&shell.qr_url, 18.0 * sy);
+        fonts.queue_text(&shell.qr_url, mx + (mw - uw) * 0.5, qy0 + q_box + 22.0 * sy, 18.0 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 1.0]);
+        let hint = "Serveur HTTP :8080 Actif · [Q / Échap] Fermer";
+        let hw = fonts.measure_text(hint, 13.0 * sy);
+        fonts.queue_text(hint, mx + (mw - hw) * 0.5, qy0 + q_box + 56.0 * sy, 13.0 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.82]);
+        fonts.flush(gl);
     }
 
     // --- PHASES 8, 18 & 20 : Toast Notification, OSD Volume eARC & Overlay Diagnostic [F12] ---

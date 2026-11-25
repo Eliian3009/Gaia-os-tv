@@ -53,6 +53,7 @@ pub mod powervr_cache;
 pub mod usb_scanner;
 pub mod jni_bridge;
 pub mod web_remote;
+pub mod qr_remote;
 pub mod world_news_bridge;
 pub mod engine3d_core;
 pub mod folder_navigation;
