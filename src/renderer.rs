@@ -2849,7 +2849,21 @@ pub unsafe fn render_live_home_ui(
         batcher.flush(gl);
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
 
-        let bx = 1682.0 * sx;
+        // Pilule QR Mobile (1400, 22, 132, 38, r=19)
+        let qx = 1400.0 * sx;
+        let qy = 22.0 * sy;
+        let qw = 132.0 * sx;
+        let qh = 38.0 * sy;
+        let q_focus = if shell.qr_modal_open { 0.92 } else { 0.36 };
+        let q_tint = if shell.qr_modal_open { [0.35, 0.88, 1.00] } else { [0.88, 0.94, 1.00] };
+        let q_a = if shell.qr_modal_open { 0.44 } else { 0.30 };
+        pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 19.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(qx, qy, qw, qh, vp_w, vp_h, [0.04, 0.07, 0.14, q_a]);
+        batcher.flush(gl);
+
+        // Pilule Cycle Solaire 24h (1544, 22, 138, 38, r=19)
+        let bx = 1544.0 * sx;
         let by = 22.0 * sy;
         let bw = 138.0 * sx;
         let bh = 38.0 * sy;
@@ -2861,17 +2875,14 @@ pub unsafe fn render_live_home_ui(
         batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.04, 0.07, 0.14, bg_a]);
         batcher.flush(gl);
 
-        // Pilule QR Mobile (1536, 22, 132, 38, r=19)
-        let qx = 1536.0 * sx;
-        let qy = 22.0 * sy;
-        let qw = 132.0 * sx;
-        let qh = 38.0 * sy;
-        let q_focus = if shell.qr_modal_open { 0.92 } else { 0.36 };
-        let q_tint = if shell.qr_modal_open { [0.35, 0.88, 1.00] } else { [0.88, 0.94, 1.00] };
-        let q_a = if shell.qr_modal_open { 0.44 } else { 0.30 };
-        pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 19.0 * sy, vp_w, vp_h);
+        // Pilule Terre en Verre 3D juste à côté du Wi-Fi (1694, 22, 132, 38, r=19)
+        let gx = 1694.0 * sx;
+        let gy = 22.0 * sy;
+        let gw = 132.0 * sx;
+        let gh = 38.0 * sy;
+        pipe.glass_u.upload(gl, t, 0.42, [0.35, 0.88, 1.00], gw, gh, 19.0 * sy, vp_w, vp_h);
         batcher.begin();
-        batcher.push_px_quad(qx, qy, qw, qh, vp_w, vp_h, [0.04, 0.07, 0.14, q_a]);
+        batcher.push_px_quad(gx, gy, gw, gh, vp_w, vp_h, [0.04, 0.08, 0.16, 0.34]);
         batcher.flush(gl);
     }
 
@@ -2880,8 +2891,9 @@ pub unsafe fn render_live_home_ui(
 
     // Bandeau supérieur
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::LogoGaia, 48.0 * sx, 8.0 * sy, 48.0 * sx, 48.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1546.0 * sx, 29.0 * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 1692.0 * sx, 30.0 * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1410.0 * sx, 29.0 * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 1554.0 * sx, 30.0 * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::GlassEarth, 1703.0 * sx, 27.0 * sy, 28.0 * sx, 28.0 * sx, [0, 0, 0, 0]);
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1842.0 * sx, 20.0 * sy, 42.0 * sx, 42.0 * sy, [0, 0, 0, 0]);
 
     // Météo Québec (Grand médaillon météo 110px à droite + 3 médaillons 54px en bas)
@@ -3005,14 +3017,14 @@ pub unsafe fn render_live_home_ui(
 
     fonts.begin();
 
-    // Libellé discret de la pilule QR Mobile & Cycle Solaire 24h en haut à droite
+    // Libellés discrets des pilules QR Mobile, Cycle Solaire 24h & Terre 3D en haut à droite
     {
-        let qx = 1536.0 * sx;
+        let qx = 1400.0 * sx;
         let qy = 22.0 * sy;
         let q_col = if shell.qr_modal_open { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.92] };
         fonts.queue_text("QR Mobile", qx + 40.0 * sx, qy + 10.0 * sy, 14.5 * sy, vp_w, vp_h, q_col);
 
-        let bx = 1682.0 * sx;
+        let bx = 1544.0 * sx;
         let by = 22.0 * sy;
         if shell.solar_tour_active {
             let hh = atmo.hour_f.rem_euclid(24.0);
@@ -3025,8 +3037,12 @@ pub unsafe fn render_live_home_ui(
             }
             fonts.queue_text(sbuf.as_str(), bx + 38.0 * sx, by + 8.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.98]);
         } else {
-            fonts.queue_text("Cycle 24h", bx + 42.0 * sx, by + 8.0 * sy, 14.5 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.88]);
+            fonts.queue_text("Cycle 24h", bx + 42.0 * sx, by + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.92]);
         }
+
+        let gx = 1694.0 * sx;
+        let gy = 22.0 * sy;
+        fonts.queue_text("Terre 3D", gx + 42.0 * sx, gy + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.96]);
     }
 
 
