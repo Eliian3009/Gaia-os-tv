@@ -8,6 +8,7 @@
 pub mod app_grid;
 pub mod gaia_phases_1_20;
 pub mod gaia_phases_21_30;
+pub mod gaia_future;
 pub mod radial_ui;
 pub mod chalkboard_news;
 #[cfg(target_os = "android")]

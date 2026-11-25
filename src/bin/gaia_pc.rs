@@ -520,6 +520,27 @@ impl ApplicationHandler for AppDesktop {
                     KeyCode::Escape | KeyCode::Backspace => {
                         self.state.on_back();
                     }
+                    KeyCode::F12 => {
+                        self.state.future.toggle_diag();
+                    }
+                    KeyCode::F10 => {
+                        self.state.future.cycle_profile();
+                    }
+                    KeyCode::F9 => {
+                        self.state.future.cycle_color_profile();
+                    }
+                    KeyCode::F8 => {
+                        let on = !self.state.future.smart_home[0].active;
+                        self.state.future.smart_home[0].active = on;
+                        let msg = if on { "Salon LED : ALLUMÉ (80%)" } else { "Salon LED : ÉTEINT" };
+                        self.state.future.notifications.push("Domotique (Phase 12)", msg, [0.35, 0.92, 0.68], 2.8);
+                    }
+                    KeyCode::PageUp | KeyCode::BracketRight => {
+                        self.state.future.cec_earc.adjust_volume(5);
+                    }
+                    KeyCode::PageDown | KeyCode::BracketLeft => {
+                        self.state.future.cec_earc.adjust_volume(-5);
+                    }
                     KeyCode::Tab | KeyCode::KeyT => {
                         self.state.view_mode = match self.state.view_mode {
                             ViewMode::HomeGrid => ViewMode::ChalkboardScreensaver,
@@ -547,7 +568,7 @@ impl ApplicationHandler for AppDesktop {
                         let prev = gaia::renderer::ASTRO_NIGHT_RED.load(std::sync::atomic::Ordering::Relaxed);
                         gaia::renderer::ASTRO_NIGHT_RED.store(!prev, std::sync::atomic::Ordering::Relaxed);
                     }
-                    KeyCode::KeyP | KeyCode::F12 => {
+                    KeyCode::KeyP => {
                         self.screenshot_requested = true;
                     }
                     _ => {}

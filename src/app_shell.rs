@@ -347,6 +347,7 @@ pub struct AppShellState {
     pub dpad_history: [u8; 4],
     pub solar: crate::solar_globe::SolarGlobeState,
     pub solar_hud: crate::solar_globe::SolarHudBannerBuf,
+    pub future: crate::gaia_future::GaiaFutureState,
 }
 
 impl Default for AppShellState {
@@ -374,6 +375,7 @@ impl Default for AppShellState {
             dpad_history: [0; 4],
             solar: crate::solar_globe::SolarGlobeState::default(),
             solar_hud: crate::solar_globe::SolarHudBannerBuf::new(),
+            future: crate::gaia_future::GaiaFutureState::default(),
         }
     }
 }
@@ -381,6 +383,10 @@ impl Default for AppShellState {
 impl AppShellState {
     pub fn tick(&mut self, dt: f32) {
         self.solar.tick(dt);
+        let wx = crate::live_weather::read_live_weather_snapshot();
+        let temp_c = if wx.ready { wx.current_temp_c } else { 0.0 };
+        let in_games = self.folders.active_folder == crate::folders::ActiveFolderKind::Games;
+        self.future.tick(dt, temp_c, in_games);
         let dt_c = dt.clamp(0.001, 0.05);
         self.folders.tick(dt_c);
         self.focus_energy = (self.focus_energy + (1.0 - self.focus_energy) * 8.0 * dt).clamp(0.0, 1.0);

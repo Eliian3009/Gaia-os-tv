@@ -3182,6 +3182,91 @@ pub unsafe fn render_live_home_ui(
         render_large_glass_folder_modal(gl, pipe, batcher, fonts, shell, &atmo, t, vp_w, vp_h, modal_tf);
     }
 
+    // --- PHASES 8, 18 & 20 : Toast Notification, OSD Volume eARC & Overlay Diagnostic [F12] ---
+    {
+        let draw_glass_hud = |batcher: &mut ZeroAllocUiBatcher, x: f32, y: f32, w: f32, h: f32, rad: f32, accent: [f32; 3], alpha: f32| {
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            gl.use_program(Some(pipe.glass_prog));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+            pipe.glass_u.upload_sun(gl, 0.72, accent, alpha, w, h, rad, vp_w, vp_h, atmo.sun_pos_uv);
+            batcher.begin();
+            batcher.push_px_quad(x, y, w, h, vp_w, vp_h, [accent[0], accent[1], accent[2], alpha]);
+            batcher.flush_with_current_program(gl);
+        };
+
+        // 1. Toast Notification (Phase 8) en haut à gauche sous le bandeau
+        if let Some(toast) = shell.future.notifications.active_toast() {
+            let tw = 380.0 * sx;
+            let th = 72.0 * sy;
+            let tx = 36.0 * sx;
+            let ty = 104.0 * sy;
+            draw_glass_hud(batcher, tx, ty, tw, th, 14.0 * sy, toast.accent, 0.72);
+            fonts.begin();
+            fonts.queue_text(toast.title.as_str(), tx + 18.0 * sx, ty + 14.0 * sy, 14.0 * sy, vp_w, vp_h, [1.0, 0.90, 0.55, 0.98]);
+            fonts.queue_text(toast.body.as_str(), tx + 18.0 * sx, ty + 38.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.flush(gl);
+        }
+
+        // 2. OSD Volume eARC (Phase 18) centré en bas au-dessus du calendrier
+        if shell.future.cec_earc.osd_timer_sec > 0.0 {
+            let ow = 360.0 * sx;
+            let oh = 58.0 * sy;
+            let ox = (vp_w - ow) * 0.5;
+            let oy = 596.0 * sy;
+            draw_glass_hud(batcher, ox, oy, ow, oh, 16.0 * sy, [0.10, 0.16, 0.28], 0.78);
+            let vol = shell.future.cec_earc.volume_pct as f32 / 100.0;
+            batcher.begin();
+            batcher.push_px_quad(ox + 18.0 * sx, oy + 38.0 * sy, ow - 36.0 * sx, 6.0 * sy, vp_w, vp_h, [0.20, 0.26, 0.38, 0.75]);
+            batcher.push_px_quad(ox + 18.0 * sx, oy + 38.0 * sy, (ow - 36.0 * sx) * vol, 6.0 * sy, vp_w, vp_h, [0.38, 0.78, 0.98, 0.98]);
+            batcher.flush(gl);
+            let mut vb = StackBuf::<48>::new();
+            {
+                use core::fmt::Write;
+                if shell.future.cec_earc.muted {
+                    let _ = write!(vb, "Audio eARC · MUET");
+                } else {
+                    let _ = write!(vb, "Audio eARC · Volume {}%", shell.future.cec_earc.volume_pct);
+                }
+            }
+            fonts.begin();
+            fonts.queue_text(vb.as_str(), ox + 18.0 * sx, oy + 12.0 * sy, 15.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.flush(gl);
+        }
+
+        // 3. Overlay Diagnostic Temps Réel [F12] (Phase 20)
+        if shell.future.diag.visible {
+            let dw = 420.0 * sx;
+            let dh = 228.0 * sy;
+            let dx = 36.0 * sx;
+            let dy = 192.0 * sy;
+            draw_glass_hud(batcher, dx, dy, dw, dh, 16.0 * sy, [0.06, 0.10, 0.18], 0.82);
+            let mut l1 = StackBuf::<64>::new();
+            let mut l2 = StackBuf::<64>::new();
+            let mut l3 = StackBuf::<64>::new();
+            let mut l4 = StackBuf::<64>::new();
+            let mut l5 = StackBuf::<64>::new();
+            {
+                use core::fmt::Write;
+                let _ = write!(l1, "FPS : {:.1} ({:.2} ms) · PSS ~{:.1} Mo", shell.future.diag.fps, shell.future.diag.frametime_ms, shell.future.diag.estimated_pss_mb);
+                let _ = write!(l2, "Profil [F10] : {} · Image [F9] : {}", shell.future.profile.label(), shell.future.settings.color_profile.label());
+                let _ = write!(l3, "Routine : {} · eARC : {}%", shell.future.routine.label(), shell.future.cec_earc.volume_pct);
+                let _ = write!(l4, "Domotique [F8] Salon LED : {} ({}%)", if shell.future.smart_home[0].active { "ON" } else { "OFF" }, shell.future.smart_home[0].value_c_or_pct);
+                let _ = write!(l5, "Offline Cache : OK · USB : {} films · LAN : Sync", shell.future.media_index.films_count);
+            }
+            fonts.begin();
+            fonts.queue_text("DIAGNOSTIC GAIA-TV OS (PHASES 7-20) [F12]", dx + 18.0 * sx, dy + 16.0 * sy, 14.5 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.98]);
+            fonts.queue_text(l1.as_str(), dx + 18.0 * sx, dy + 50.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+            fonts.queue_text(l2.as_str(), dx + 18.0 * sx, dy + 80.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 0.90, 0.58, 0.96]);
+            fonts.queue_text(l3.as_str(), dx + 18.0 * sx, dy + 110.0 * sy, 13.5 * sy, vp_w, vp_h, [0.85, 0.92, 1.0, 0.92]);
+            fonts.queue_text(l4.as_str(), dx + 18.0 * sx, dy + 140.0 * sy, 13.5 * sy, vp_w, vp_h, [0.55, 0.95, 0.72, 0.92]);
+            fonts.queue_text(l5.as_str(), dx + 18.0 * sx, dy + 170.0 * sy, 13.0 * sy, vp_w, vp_h, [0.78, 0.84, 0.94, 0.88]);
+            fonts.queue_text("Raccourcis : [F8] LED · [F9] Image · [F10] Profil · [PgUp/Dn] Vol", dx + 18.0 * sx, dy + 198.0 * sy, 11.5 * sy, vp_w, vp_h, [0.65, 0.72, 0.85, 0.82]);
+            fonts.flush(gl);
+        }
+    }
+
     // Mode Nuit Rouge Astronomie (OLED 650nm) activable par touche [N]
     if ASTRO_NIGHT_RED.load(std::sync::atomic::Ordering::Relaxed) {
         gl.enable(glow::BLEND);
@@ -4212,13 +4297,18 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
 
 
-    // Points de toutes les villes mondiales sur la carte
+    // Points de toutes les villes mondiales alignés sur la carte NASA 2K sur PC (554+45..1304-45, 320+53..760-53)
+    let (pin_mx, pin_my, pin_mw, pin_mh) = if cfg!(target_os = "android") {
+        (map_x, map_y, map_w, map_h)
+    } else {
+        (554.0 + 750.0 * 0.06, 320.0 + 440.0 * 0.12, 750.0 * 0.88, 440.0 * 0.76)
+    };
 
     for (idx, it) in WORLD_TELEMETRY_ITEMS.iter().enumerate() {
 
-        let px = map_x + it.map_rel[0] * map_w;
+        let px = pin_mx + it.map_rel[0] * pin_mw;
 
-        let py = map_y + it.map_rel[1] * map_h;
+        let py = pin_my + it.map_rel[1] * pin_mh;
 
         let is_cur = idx == city_idx;
 
@@ -4234,9 +4324,9 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
     // Réticule radar haute précision ciblant la ville active
 
-    let pin_x = map_x + cur_item.map_rel[0] * map_w;
+    let pin_x = pin_mx + cur_item.map_rel[0] * pin_mw;
 
-    let pin_y = map_y + cur_item.map_rel[1] * map_h;
+    let pin_y = pin_my + cur_item.map_rel[1] * pin_mh;
 
     let pulse_rad = 22.0 + 8.0 * (time_sec * 3.5).sin().abs();
 
