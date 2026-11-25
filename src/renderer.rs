@@ -2720,12 +2720,42 @@ pub unsafe fn render_live_home_ui(
 
     // A & B: Vignettes Vidéos & Sous-tuiles Modules rendues nativement en verre dépoli (BentoRenderer) et affiches HD (HudOverlay)
 
-    // C. CALENDRIER : 4 rangées complètes (hauteur doublée 380×368)
+    // C. CALENDRIER STANDARD + RDV (1428×368 : Grille mensuelle à gauche + 4 RDV à droite)
+    let (cal_year, cal_month, cal_today, cal_first_wd, cal_days_in_month) = {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0)
+            - 5 * 3600; // UTC-5 Québec
+        let z = secs.div_euclid(86400) + 719_468;
+        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+        let doe = (z - era * 146_097) as u32;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+        let y = (yoe as i64) + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
+        let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+        let dim = match m {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31u32,
+            4 | 6 | 9 | 11 => 30u32,
+            2 => if leap { 29 } else { 28 },
+            _ => 30,
+        };
+        // Jour de semaine du 1er du mois (0=Dim..6=Sam) : 1970-01-01 était Jeudi (4)
+        let days_since_epoch = secs.div_euclid(86400);
+        let today_wd = ((days_since_epoch + 4).rem_euclid(7)) as u32;
+        let first_wd = (today_wd + 35 - ((d - 1) % 7)) % 7;
+        (year, m, d, first_wd, dim)
+    };
     {
         let cal_rect = &BENTO_TILES[3].rect;
         let x0 = cal_rect.x * sx;
         let y0 = cal_rect.y * sy;
-        let row_w = (cal_rect.w - 28.0) * sx;
+        let rdv_x0 = x0 + 754.0 * sx;
+        let row_w = (cal_rect.w - 774.0) * sx;
         let row_h = 66.0 * sy;
         let bar_cols = [
             [0.38, 0.66, 0.98, 0.95],
@@ -2734,12 +2764,36 @@ pub unsafe fn render_live_home_ui(
             [0.82, 0.55, 0.95, 0.95],
         ];
 
+        // Séparateur vertical + surbrillance du jour actuel dans la grille mensuelle
+        let cell_w = 96.0 * sx;
+        let cell_h = 40.0 * sy;
+        let grid_x = x0 + 28.0 * sx;
+        let grid_y = y0 + 96.0 * sy;
+        let today_idx = cal_first_wd + cal_today - 1;
+        let t_col = (today_idx % 7) as f32;
+        let t_row = (today_idx / 7) as f32;
+
+        pipe.glass_u.upload(gl, t, 0.6, [0.35, 0.72, 0.98], 46.0 * sx, 34.0 * sy, 10.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(
+            grid_x + t_col * cell_w + (cell_w - 46.0 * sx) * 0.5 - 12.0 * sx,
+            grid_y + t_row * cell_h - 4.0 * sy,
+            46.0 * sx,
+            34.0 * sy,
+            vp_w,
+            vp_h,
+            [0.24, 0.54, 0.92, 0.72],
+        );
+        batcher.flush(gl);
+
         pipe.glass_u.upload(gl, t, 0.0, [0.32, 0.36, 0.48], row_w, row_h, 10.0 * sy, vp_w, vp_h);
         batcher.begin();
         for r in 0..4 {
             let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
-            batcher.push_px_quad(x0 + 14.0 * sx, ry, row_w, row_h, vp_w, vp_h, [0.07, 0.09, 0.16, 0.56]);
+            batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.07, 0.09, 0.16, 0.56]);
         }
+        // Séparateur vertical entre grille mensuelle et liste RDV
+        batcher.push_px_quad(x0 + 732.0 * sx, y0 + 22.0 * sy, 1.5 * sx, (cal_rect.h - 44.0) * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
         batcher.flush(gl);
 
         let pill_w = 6.0 * sx;
@@ -2748,7 +2802,7 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         for r in 0..4 {
             let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
-            batcher.push_px_quad(x0 + 21.0 * sx, ry + 7.0 * sy, pill_w, pill_h, vp_w, vp_h, bar_cols[r]);
+            batcher.push_px_quad(rdv_x0 + 7.0 * sx, ry + 7.0 * sy, pill_w, pill_h, vp_w, vp_h, bar_cols[r]);
         }
         batcher.flush(gl);
     }
@@ -2773,8 +2827,8 @@ pub unsafe fn render_live_home_ui(
     pipe.hud_overlay.begin();
 
     // Bandeau supérieur
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::LogoGaia, 38.0 * sx, 16.0 * sy, 52.0 * sx, 52.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1654.0 * sx, 22.0 * sy, 40.0 * sx, 40.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::LogoGaia, 48.0 * sx, 8.0 * sy, 48.0 * sx, 48.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1842.0 * sx, 20.0 * sy, 42.0 * sx, 42.0 * sy, [0, 0, 0, 0]);
 
     // Météo Québec (Grand médaillon météo 110px à droite + 3 médaillons 54px en bas)
     {
@@ -2902,18 +2956,21 @@ pub unsafe fn render_live_home_ui(
 
 
     // 1. Bandeau Supérieur
-    fonts.queue_text("GAIA-TV OS", 102.0 * sx, 26.0 * sy, 32.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+    // Petit logo texte au pied de l'arbre
+    let brand_w = fonts.measure_text("GAIA-TV OS", 13.0 * sy);
+    let brand_x = (48.0 + 24.0) * sx - brand_w * 0.5;
+    fonts.queue_text("GAIA-TV OS", brand_x, 58.0 * sy, 13.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.90]);
 
-    // Heure en haut et Date à sa droite
+    // Heure plus grosse et Date plus grosse, centrées ensemble dans le bandeau
     let clock_str = shell.left_header.clock.as_str();
     let date_str = shell.left_header.date.as_str();
-    let clk_end = fonts.queue_text(clock_str, 760.0 * sx, 16.0 * sy, 52.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-    let dot_end = fonts.queue_text(" · ", clk_end + 10.0 * sx, 20.0 * sy, 38.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.75]);
-    fonts.queue_text(date_str, dot_end + 4.0 * sx, 24.0 * sy, 26.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.96]);
-
-    // Indicateurs à droite du bandeau
-    fonts.queue_text("Wi-Fi 6", 1704.0 * sx, 28.0 * sy, 24.0 * sy, vp_w, vp_h, [0.85, 0.88, 0.95, 0.90]);
-    fonts.queue_text("4K HDR", 1814.0 * sx, 28.0 * sy, 24.0 * sy, vp_w, vp_h, [1.0, 0.82, 0.35, 0.98]);
+    let clk_w = fonts.measure_text(clock_str, 64.0 * sy);
+    let dot_w = fonts.measure_text(" · ", 44.0 * sy);
+    let date_w = fonts.measure_text(date_str, 34.0 * sy);
+    let start_x = (vp_w - (clk_w + dot_w + date_w)) * 0.5;
+    let clk_end = fonts.queue_text(clock_str, start_x, 10.0 * sy, 64.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+    let dot_end = fonts.queue_text(" · ", clk_end + 4.0 * sx, 18.0 * sy, 44.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.75]);
+    fonts.queue_text(date_str, dot_end + 4.0 * sx, 24.0 * sy, 34.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.96]);
 
     // 2. Textes des 9 Tuiles Bento
 
@@ -2938,13 +2995,67 @@ pub unsafe fn render_live_home_ui(
         fonts.queue_text("1·2·3", (r.x + r.w - 42.0) * sx, (r.y + 10.0) * sy, 11.0 * sy, vp_w, vp_h, [0.72, 0.80, 0.92, 0.82]);
     }
 
-    // 3: Calendrier (bas-gauche double hauteur 380×368 — 4 rangées complètes)
+    // 3: Calendrier standard + RDV (1428×368)
     {
         let r = &BENTO_TILES[3].rect;
         let x0 = r.x * sx;
         let y0 = r.y * sy;
-        fonts.queue_text("Calendrier", x0 + 16.0 * sx, y0 + 12.0 * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
-        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 150.0) * sx, y0 + 16.0 * sy, 12.0 * sy, vp_w, vp_h, [0.82, 0.85, 0.92, 0.85]);
+
+        // En-tête gauche : Mois en cours & Année
+        let month_name = match cal_month {
+            1 => "Janvier", 2 => "Février", 3 => "Mars", 4 => "Avril",
+            5 => "Mai", 6 => "Juin", 7 => "Juillet", 8 => "Août",
+            9 => "Septembre", 10 => "Octobre", 11 => "Novembre", _ => "Décembre",
+        };
+        let mut cal_hdr = StackBuf::<48>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(cal_hdr, "{} {}", month_name, cal_year);
+        }
+        fonts.queue_text(cal_hdr.as_str(), x0 + 28.0 * sx, y0 + 16.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+
+        // Jours de la semaine
+        const WEEKDAYS: [&str; 7] = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+        let cell_w = 96.0 * sx;
+        let cell_h = 40.0 * sy;
+        let grid_x = x0 + 28.0 * sx;
+        let grid_y = y0 + 96.0 * sy;
+        for (c, wd) in WEEKDAYS.iter().enumerate() {
+            let wd_col = if c == 0 || c == 6 { [0.68, 0.78, 0.94, 0.80] } else { [0.80, 0.86, 0.96, 0.88] };
+            fonts.queue_text(wd, grid_x + (c as f32) * cell_w + 18.0 * sx, y0 + 58.0 * sy, 15.0 * sy, vp_w, vp_h, wd_col);
+        }
+
+        // Grille des jours 1..cal_days_in_month
+        for d in 1..=cal_days_in_month {
+            let idx = cal_first_wd + d - 1;
+            let c = (idx % 7) as f32;
+            let row = (idx / 7) as f32;
+            let mut dbuf = StackBuf::<4>::new();
+            {
+                use core::fmt::Write;
+                let _ = write!(dbuf, "{}", d);
+            }
+            let is_today = d == cal_today;
+            let is_rdv = d == 22 || d == 24;
+            let tx = grid_x + c * cell_w + (if d < 10 { 28.0 } else { 22.0 }) * sx;
+            let ty = grid_y + row * cell_h + 4.0 * sy;
+            let d_col = if is_today {
+                [1.0, 1.0, 1.0, 1.0]
+            } else if is_rdv {
+                [1.0, 0.88, 0.52, 0.98]
+            } else {
+                [0.88, 0.92, 0.98, 0.88]
+            };
+            fonts.queue_text(dbuf.as_str(), tx, ty, 18.0 * sy, vp_w, vp_h, d_col);
+            if is_rdv && !is_today {
+                fonts.queue_text("·", tx + 6.0 * sx, ty + 14.0 * sy, 18.0 * sy, vp_w, vp_h, [0.40, 0.80, 1.0, 0.95]);
+            }
+        }
+
+        // En-tête droite : Rendez-vous & compte
+        let rdv_x0 = x0 + 754.0 * sx;
+        fonts.queue_text("Rendez-vous", rdv_x0, y0 + 16.0 * sy, 21.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 178.0) * sx, y0 + 20.0 * sy, 13.0 * sy, vp_w, vp_h, [0.82, 0.85, 0.92, 0.85]);
 
         let default_events = [
             ("Dim 22 Nov", "20:00", "Nettoyage offre emploi", "Automatisme Gmail"),
@@ -2966,16 +3077,16 @@ pub unsafe fn render_live_home_ui(
                 default_events[row]
             };
 
-            let d_end = fonts.queue_text(date_str, x0 + 34.0 * sx, ry + 10.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.98]);
+            let d_end = fonts.queue_text(date_str, rdv_x0 + 22.0 * sx, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.98]);
             let tm_end = if !time_str.is_empty() {
-                let p_end = fonts.queue_text(" · ", d_end, ry + 10.0 * sy, 13.5 * sy, vp_w, vp_h, [0.80, 0.84, 0.92, 0.80]);
-                fonts.queue_text(time_str, p_end, ry + 10.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.98])
+                let p_end = fonts.queue_text(" · ", d_end, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.80, 0.84, 0.92, 0.80]);
+                fonts.queue_text(time_str, p_end, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.98])
             } else {
                 d_end
             };
-            let sep_end = fonts.queue_text(" — ", tm_end, ry + 10.0 * sy, 13.5 * sy, vp_w, vp_h, [0.85, 0.88, 0.95, 0.85]);
-            fonts.queue_text(title_str, sep_end, ry + 10.0 * sy, 14.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-            fonts.queue_text(loc_str, x0 + 34.0 * sx, ry + 36.0 * sy, 12.0 * sy, vp_w, vp_h, [0.72, 0.76, 0.86, 0.85]);
+            let sep_end = fonts.queue_text(" — ", tm_end, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.85, 0.88, 0.95, 0.85]);
+            fonts.queue_text(title_str, sep_end, ry + 10.0 * sy, 15.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text(loc_str, rdv_x0 + 22.0 * sx, ry + 36.0 * sy, 12.5 * sy, vp_w, vp_h, [0.72, 0.76, 0.86, 0.85]);
         }
     }
 
