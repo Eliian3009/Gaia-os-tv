@@ -354,6 +354,7 @@ pub struct AppShellState {
     pub qr_url: String,
     pub qr_matrix: [u32; 25],
     pub modules90: crate::modules_90::Modules90State,
+    pub washi_screensaver: bool,
 }
 
 impl Default for AppShellState {
@@ -388,6 +389,7 @@ impl Default for AppShellState {
             qr_url: String::new(),
             qr_matrix: [0u32; 25],
             modules90: crate::modules_90::Modules90State::default(),
+            washi_screensaver: true,
         }
     }
 }

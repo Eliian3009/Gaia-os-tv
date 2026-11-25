@@ -679,6 +679,9 @@ impl ApplicationHandler for AppDesktop {
                     KeyCode::KeyM => {
                         self.state.modules90.toggle_open();
                     }
+                    KeyCode::KeyV => {
+                        self.state.washi_screensaver = !self.state.washi_screensaver;
+                    }
                     KeyCode::KeyP => {
                         self.screenshot_requested = true;
                     }
@@ -796,6 +799,21 @@ impl ApplicationHandler for AppDesktop {
                                     fb_w as f32,
                                     fb_h as f32,
                                     &mut solar_text_fn,
+                                );
+                                fonts.flush(gl);
+                            } else if self.state.washi_screensaver {
+                                fonts.begin();
+                                let mut text_fn = |s: &str, x: f32, y: f32, scale: f32, col: [f32; 4]| {
+                                    fonts.queue_text(s, x, y, 20.0 * scale, fb_w as f32, fb_h as f32, col);
+                                };
+                                gaia::renderer::render_washi_sumie_screensaver(
+                                    gl,
+                                    batcher,
+                                    &mut self.state.left_header,
+                                    t,
+                                    fb_w as f32,
+                                    fb_h as f32,
+                                    &mut text_fn,
                                 );
                                 fonts.flush(gl);
                             } else {

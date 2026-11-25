@@ -2118,6 +2118,7 @@ impl GaiaApp {
                 }
                 21 => { self.shell.solar.cycle_country(-1); self.audio.trigger_footstep(); }
                 22 => { self.shell.solar.cycle_country(1); self.audio.trigger_footstep(); }
+                92 | 93 => { self.shell.washi_screensaver = !self.shell.washi_screensaver; self.audio.trigger_chime(); }
                 _ => {}
             }
             return;
@@ -2549,16 +2550,28 @@ impl GaiaApp {
                         (*fonts_ptr).queue_text(text, x, y, 20.0 * scale, 1920.0, 1080.0, col);
                     };
 
-                    crate::renderer::render_interactive_screensaver(
-                        &s.gl,
-                        &mut s.ui_batcher,
-                        &mut self.shell.left_header,
-                        self.shell.selected_note,
-                        t_now,
-                        1920.0,
-                        1080.0,
-                        &mut text_fn,
-                    );
+                    if self.shell.washi_screensaver {
+                        crate::renderer::render_washi_sumie_screensaver(
+                            &s.gl,
+                            &mut s.ui_batcher,
+                            &mut self.shell.left_header,
+                            t_now,
+                            1920.0,
+                            1080.0,
+                            &mut text_fn,
+                        );
+                    } else {
+                        crate::renderer::render_interactive_screensaver(
+                            &s.gl,
+                            &mut s.ui_batcher,
+                            &mut self.shell.left_header,
+                            self.shell.selected_note,
+                            t_now,
+                            1920.0,
+                            1080.0,
+                            &mut text_fn,
+                        );
+                    }
 
                     if self.shell.detail_view.open {
                         crate::renderer::render_chalkboard_detail_card(
