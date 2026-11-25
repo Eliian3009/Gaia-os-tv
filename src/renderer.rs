@@ -3344,6 +3344,126 @@ pub unsafe fn render_live_home_ui(
         fonts.flush(gl);
     }
 
+    // Catalogue Liquid Glass — 90 Modules (6 Familles × 15 Modules) [M]
+    if shell.modules90.open {
+        use crate::modules_90::{family_modules, ModuleFamily};
+        let fam_idx = shell.modules90.selected_family % 6;
+        let fam = ModuleFamily::ALL[fam_idx];
+        let accent = fam.accent_rgb();
+        let mods = family_modules(fam_idx);
+        let sel = shell.modules90.selected_idx.min(14);
+
+        let pw = 1320.0 * sx;
+        let ph = 700.0 * sy;
+        let px0 = (vp_w - pw) * 0.5;
+        let py0 = (vp_h - ph) * 0.5 + 14.0 * sy;
+
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.008, 0.012, 0.022, 0.66]);
+        batcher.flush(gl);
+
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+        pipe.glass_u.upload_sun(gl, 0.0, accent, 0.86, pw, ph, 26.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
+        batcher.begin();
+        batcher.push_px_quad(px0, py0, pw, ph, vp_w, vp_h, [0.04, 0.06, 0.12, 0.86]);
+        batcher.flush_with_current_program(gl);
+
+        // 6 Onglets Familles
+        let tab_w = 198.0 * sx;
+        let tab_h = 36.0 * sy;
+        let tab_gx = 12.0 * sx;
+        let tabs_x0 = px0 + 36.0 * sx;
+        let tabs_y = py0 + 62.0 * sy;
+        for f in 0..6 {
+            let tx = tabs_x0 + (f as f32) * (tab_w + tab_gx);
+            let f_acc = ModuleFamily::ALL[f].accent_rgb();
+            let is_f = f == fam_idx;
+            pipe.glass_u.upload_sun(gl, if is_f { 0.85 } else { 0.15 }, f_acc, if is_f { 0.72 } else { 0.34 }, tab_w, tab_h, 12.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
+            batcher.begin();
+            batcher.push_px_quad(tx, tabs_y, tab_w, tab_h, vp_w, vp_h, [f_acc[0], f_acc[1], f_acc[2], if is_f { 0.55 } else { 0.16 }]);
+            batcher.flush_with_current_program(gl);
+        }
+
+        // Grille 3×5 = 15 Modules
+        let (cw, ch, gx, gy) = (404.0 * sx, 98.0 * sy, 18.0 * sx, 14.0 * sy);
+        let gx0 = px0 + (pw - (cw * 3.0 + gx * 2.0)) * 0.5;
+        let gy0 = py0 + 116.0 * sy;
+        for (i, m) in mods.iter().enumerate() {
+            let c = (i % 3) as f32;
+            let r = (i / 3) as f32;
+            let x = gx0 + c * (cw + gx);
+            let y = gy0 + r * (ch + gy);
+            let is_sel = i == sel;
+            let is_on = shell.modules90.is_active(m.id);
+            let card_acc = if is_on { [0.22, 0.92, 0.64] } else { accent };
+            pipe.glass_u.upload_sun(gl, if is_sel { 0.90 } else { 0.20 }, card_acc, if is_sel { 0.74 } else { 0.42 }, cw, ch, 14.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
+            batcher.begin();
+            batcher.push_px_quad(x, y, cw, ch, vp_w, vp_h, [0.06, 0.09, 0.16, if is_sel { 0.74 } else { 0.48 }]);
+            batcher.flush_with_current_program(gl);
+        }
+
+        fonts.begin();
+        fonts.queue_text("GAIA-TV OS  ·  90 MODULES (6 FAMILLES × 15)", px0 + 36.0 * sx, py0 + 20.0 * sy, 22.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("[PageUp/Down] Famille   [OK/Clic] Activer   [M/Éch] Fermer", px0 + pw - 520.0 * sx, py0 + 24.0 * sy, 14.5 * sy, vp_w, vp_h, [0.85, 0.92, 1.0, 0.90]);
+        for f in 0..6 {
+            let tx = tabs_x0 + (f as f32) * (tab_w + tab_gx);
+            let lbl = ModuleFamily::ALL[f].label();
+            let col = if f == fam_idx { [1.0, 1.0, 1.0, 1.0] } else { [0.78, 0.85, 0.95, 0.85] };
+            fonts.queue_text(lbl, tx + 14.0 * sx, tabs_y + 9.0 * sy, 13.5 * sy, vp_w, vp_h, col);
+        }
+        for (i, m) in mods.iter().enumerate() {
+            let c = (i % 3) as f32;
+            let r = (i / 3) as f32;
+            let x = gx0 + c * (cw + gx);
+            let y = gy0 + r * (ch + gy);
+            let is_on = shell.modules90.is_active(m.id);
+            let mut title_buf = StackBuf::<48>::new();
+            {
+                use core::fmt::Write;
+                let _ = write!(title_buf, "#{:02} {}", m.id, m.name);
+            }
+            fonts.queue_text(title_buf.as_str(), x + 16.0 * sx, y + 14.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text(m.desc, x + 16.0 * sx, y + 48.0 * sy, 13.0 * sy, vp_w, vp_h, [0.80, 0.86, 0.95, 0.88]);
+            let badge = if is_on { "ACTIF" } else { m.tag };
+            let b_col = if is_on { [0.35, 0.98, 0.72, 1.0] } else { [accent[0] * 0.6 + 0.4, accent[1] * 0.6 + 0.4, accent[2] * 0.6 + 0.4, 0.95] };
+            let bw = fonts.measure_text(badge, 12.0 * sy);
+            fonts.queue_text(badge, x + cw - bw - 16.0 * sx, y + 16.0 * sy, 12.0 * sy, vp_w, vp_h, b_col);
+        }
+        fonts.flush(gl);
+    }
+
+    // Effets optiques temps réel des Modules 90 (#36 Filtre Bleu, #42 Crosshair, #76 Mire 4K)
+    if shell.modules90.is_active(36) || shell.modules90.is_active(42) || shell.modules90.is_active(76) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        if shell.modules90.is_active(36) {
+            batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [1.0, 0.68, 0.28, 0.14]);
+        }
+        if shell.modules90.is_active(42) {
+            let cx = vp_w * 0.5;
+            let cy = vp_h * 0.5;
+            batcher.push_px_quad(cx - 12.0 * sx, cy - 1.5 * sy, 24.0 * sx, 3.0 * sy, vp_w, vp_h, [0.35, 0.98, 0.65, 0.90]);
+            batcher.push_px_quad(cx - 1.5 * sx, cy - 12.0 * sy, 3.0 * sx, 24.0 * sy, vp_w, vp_h, [0.35, 0.98, 0.65, 0.90]);
+        }
+        if shell.modules90.is_active(76) {
+            let m_x = vp_w * 0.04;
+            let m_y = vp_h * 0.04;
+            let m_w = vp_w * 0.92;
+            let m_h = vp_h * 0.92;
+            batcher.push_px_quad(m_x, m_y, m_w, 2.0, vp_w, vp_h, [0.35, 0.90, 1.0, 0.85]);
+            batcher.push_px_quad(m_x, m_y + m_h - 2.0, m_w, 2.0, vp_w, vp_h, [0.35, 0.90, 1.0, 0.85]);
+            batcher.push_px_quad(m_x, m_y, 2.0, m_h, vp_w, vp_h, [0.35, 0.90, 1.0, 0.85]);
+            batcher.push_px_quad(m_x + m_w - 2.0, m_y, 2.0, m_h, vp_w, vp_h, [0.35, 0.90, 1.0, 0.85]);
+        }
+        batcher.flush(gl);
+    }
+
     // --- PHASES 8, 18 & 20 : Toast Notification, OSD Volume eARC & Overlay Diagnostic [F12] ---
     {
         let draw_glass_hud = |batcher: &mut ZeroAllocUiBatcher, x: f32, y: f32, w: f32, h: f32, rad: f32, accent: [f32; 3], alpha: f32| {

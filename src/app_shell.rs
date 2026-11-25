@@ -353,6 +353,7 @@ pub struct AppShellState {
     pub qr_modal_open: bool,
     pub qr_url: String,
     pub qr_matrix: [u32; 25],
+    pub modules90: crate::modules_90::Modules90State,
 }
 
 impl Default for AppShellState {
@@ -386,6 +387,7 @@ impl Default for AppShellState {
             qr_modal_open: false,
             qr_url: String::new(),
             qr_matrix: [0u32; 25],
+            modules90: crate::modules_90::Modules90State::default(),
         }
     }
 }
@@ -431,6 +433,9 @@ impl AppShellState {
         let in_games = self.folders.active_folder == crate::folders::ActiveFolderKind::Games;
         self.future.tick(dt, temp_c, in_games);
         let dt_c = dt.clamp(0.001, 0.05);
+        if let Some((title, msg)) = self.modules90.tick(dt_c) {
+            self.future.notifications.push(title, msg, [0.35, 0.88, 0.98], 3.5);
+        }
         self.folders.tick(dt_c);
         self.focus_energy = (self.focus_energy + (1.0 - self.focus_energy) * 8.0 * dt).clamp(0.0, 1.0);
         for i in 0..7 {

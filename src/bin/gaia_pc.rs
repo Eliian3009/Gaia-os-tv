@@ -488,7 +488,44 @@ impl ApplicationHandler for AppDesktop {
                     MouseButton::Left => {
                         let [lx, ly] = self.cursor_px;
                         if self.state.view_mode == ViewMode::HomeGrid {
-                            if self.state.qr_modal_open {
+                            if self.state.modules90.open {
+                                let pw = 1320.0;
+                                let ph = 700.0;
+                                let px0 = (1920.0 - pw) * 0.5;
+                                let py0 = (1080.0 - ph) * 0.5 + 14.0;
+                                if lx < px0 || lx > px0 + pw || ly < py0 || ly > py0 + ph {
+                                    self.state.modules90.open = false;
+                                } else {
+                                    let (tab_w, tab_h, tab_gx, tabs_x0, tabs_y) = (198.0, 36.0, 12.0, px0 + 36.0, py0 + 62.0);
+                                    let mut hit = false;
+                                    for f in 0..6 {
+                                        let tx = tabs_x0 + (f as f32) * (tab_w + tab_gx);
+                                        if lx >= tx && lx <= tx + tab_w && ly >= tabs_y && ly <= tabs_y + tab_h {
+                                            self.state.modules90.selected_family = f;
+                                            hit = true;
+                                            break;
+                                        }
+                                    }
+                                    if !hit {
+                                        let (cw, ch, gx, gy) = (404.0, 98.0, 18.0, 14.0);
+                                        let gx0 = px0 + (pw - (cw * 3.0 + gx * 2.0)) * 0.5;
+                                        let gy0 = py0 + 116.0;
+                                        for i in 0..15 {
+                                            let x = gx0 + ((i % 3) as f32) * (cw + gx);
+                                            let y = gy0 + ((i / 3) as f32) * (ch + gy);
+                                            if lx >= x && lx <= x + cw && ly >= y && ly <= y + ch {
+                                                self.state.modules90.selected_idx = i;
+                                                let fam = self.state.modules90.selected_family;
+                                                let spec = gaia::modules_90::family_modules(fam)[i];
+                                                let (title, msg) = self.state.modules90.execute_module(spec.id);
+                                                let col = gaia::modules_90::ModuleFamily::ALL[fam % 6].accent_rgb();
+                                                self.state.future.notifications.push(title, msg, col, 3.0);
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if self.state.qr_modal_open {
                                 let mx = (1920.0 - 460.0) * 0.5;
                                 let my = (1080.0 - 520.0) * 0.5;
                                 if lx < mx || lx > mx + 460.0 || ly < my || ly > my + 520.0 {
@@ -545,6 +582,27 @@ impl ApplicationHandler for AppDesktop {
                     },
                 ..
             } => {
+                if self.state.modules90.open {
+                    match key_code {
+                        KeyCode::Escape | KeyCode::Backspace | KeyCode::KeyM => self.state.modules90.open = false,
+                        KeyCode::ArrowLeft => self.state.modules90.move_grid(-1, 0),
+                        KeyCode::ArrowRight => self.state.modules90.move_grid(1, 0),
+                        KeyCode::ArrowUp => self.state.modules90.move_grid(0, -1),
+                        KeyCode::ArrowDown => self.state.modules90.move_grid(0, 1),
+                        KeyCode::PageUp | KeyCode::BracketRight => self.state.modules90.next_family(1),
+                        KeyCode::PageDown | KeyCode::BracketLeft => self.state.modules90.next_family(-1),
+                        KeyCode::Enter | KeyCode::Space => {
+                            let fam = self.state.modules90.selected_family;
+                            let idx = self.state.modules90.selected_idx.min(14);
+                            let spec = gaia::modules_90::family_modules(fam)[idx];
+                            let (title, msg) = self.state.modules90.execute_module(spec.id);
+                            let col = gaia::modules_90::ModuleFamily::ALL[fam % 6].accent_rgb();
+                            self.state.future.notifications.push(title, msg, col, 3.0);
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
                 match key_code {
                     KeyCode::ArrowLeft => {
                         self.state.nav_left();
@@ -618,6 +676,9 @@ impl ApplicationHandler for AppDesktop {
                     KeyCode::KeyQ => {
                         self.state.toggle_qr_modal();
                     }
+                    KeyCode::KeyM => {
+                        self.state.modules90.toggle_open();
+                    }
                     KeyCode::KeyP => {
                         self.screenshot_requested = true;
                     }
@@ -649,6 +710,10 @@ impl ApplicationHandler for AppDesktop {
                     }
                     RemoteCommand::OpenChalkboard => {
                         self.state.view_mode = ViewMode::ChalkboardScreensaver;
+                    }
+                    RemoteCommand::OpenModules90 => {
+                        self.state.view_mode = ViewMode::HomeGrid;
+                        self.state.modules90.open = true;
                     }
                     RemoteCommand::OpenSolarGlobe => {
                         self.state.view_mode = ViewMode::ChalkboardScreensaver;
@@ -803,6 +868,11 @@ impl ApplicationHandler for AppDesktop {
                                 18 => {
                                     self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_08_qr_remote");
                                     self.state.qr_modal_open = false;
+                                    self.state.modules90.open = true;
+                                }
+                                24 => {
+                                    self.save_screenshot_named(gl, fb_w, fb_h, "screen_pc_09_modules90");
+                                    self.state.modules90.open = false;
                                     self.state.folders.open(ActiveFolderKind::Video);
                                 }
                                 30 => {

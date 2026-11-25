@@ -54,6 +54,7 @@ pub mod usb_scanner;
 pub mod jni_bridge;
 pub mod web_remote;
 pub mod qr_remote;
+pub mod modules_90;
 pub mod world_news_bridge;
 pub mod engine3d_core;
 pub mod folder_navigation;
@@ -1945,6 +1946,32 @@ impl GaiaApp {
             if matches!(key_code, 4 | 111 | 97 | 189 | 23 | 66 | 96) {
                 self.shell.qr_modal_open = false;
                 self.audio.trigger_chime();
+            }
+            return;
+        }
+
+        if self.shell.modules90.open {
+            match key_code {
+                4 | 111 | 97 | 189 => {
+                    self.shell.modules90.open = false;
+                    self.audio.trigger_chime();
+                }
+                21 => self.shell.modules90.move_grid(-1, 0),
+                22 => self.shell.modules90.move_grid(1, 0),
+                19 => self.shell.modules90.move_grid(0, -1),
+                20 => self.shell.modules90.move_grid(0, 1),
+                102 => self.shell.modules90.next_family(-1),
+                103 => self.shell.modules90.next_family(1),
+                23 | 66 | 96 => {
+                    let fam = self.shell.modules90.selected_family;
+                    let idx = self.shell.modules90.selected_idx.min(14);
+                    let spec = crate::modules_90::family_modules(fam)[idx];
+                    let (title, msg) = self.shell.modules90.execute_module(spec.id);
+                    let col = crate::modules_90::ModuleFamily::ALL[fam % 6].accent_rgb();
+                    self.shell.future.notifications.push(title, msg, col, 3.0);
+                    self.audio.trigger_door_open();
+                }
+                _ => {}
             }
             return;
         }

@@ -30,6 +30,7 @@ pub enum RemoteCommand {
     NavRight,
     SolarCycle24h,
     OpenChalkboard,
+    OpenModules90,
 }
 
 impl RemoteCommand {
@@ -59,6 +60,7 @@ impl RemoteCommand {
             Self::NavRight => 20 << 16,
             Self::SolarCycle24h => 21 << 16,
             Self::OpenChalkboard => 22 << 16,
+            Self::OpenModules90 => 23 << 16,
         }
     }
 
@@ -89,6 +91,7 @@ impl RemoteCommand {
             20 => Self::NavRight,
             21 => Self::SolarCycle24h,
             22 => Self::OpenChalkboard,
+            23 => Self::OpenModules90,
             _ => Self::None,
         }
     }
@@ -176,6 +179,7 @@ impl WebRemoteState {
                                 else if req.contains("op=back") { RemoteCommand::NavBack }
                                 else if req.contains("op=cycle") { RemoteCommand::SolarCycle24h }
                                 else if req.contains("op=chalk") { RemoteCommand::OpenChalkboard }
+                                else if req.contains("op=m90") { RemoteCommand::OpenModules90 }
                                 else if req.contains("op=globe") { RemoteCommand::OpenSolarGlobe }
                                 else if req.contains("op=games") { RemoteCommand::OpenGameHub }
                                 else { RemoteCommand::None };
@@ -186,7 +190,7 @@ impl WebRemoteState {
                             let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
                             let _ = stream.write_all(resp.as_bytes());
                         } else {
-                            let html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'><title>GAIA-TV Remote</title><style>body{margin:0;background:#080c14;color:#eef4ff;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;gap:14px}h2{margin:0 0 6px;font-weight:600;letter-spacing:1px}.pad{display:grid;grid-template-columns:repeat(3,78px);gap:10px}.b{height:64px;border-radius:16px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;font-size:20px;font-weight:600;cursor:pointer}.b:active{background:rgba(90,170,255,.35)}.ok{background:rgba(60,145,255,.32);border-color:rgba(120,190,255,.55)}.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:290px}.pill{padding:12px 16px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:#dce8ff;font-size:14px;font-weight:600}</style></head><body><h2>GAIA-TV OS</h2><div class='pad'><div></div><button class='b' onclick=\"c('up')\">▲</button><div></div><button class='b' onclick=\"c('left')\">◄</button><button class='b ok' onclick=\"c('select')\">OK</button><button class='b' onclick=\"c('right')\">►</button><div></div><button class='b' onclick=\"c('down')\">▼</button><div></div></div><div class='row'><button class='pill' onclick=\"c('back')\">↩ Retour</button><button class='pill' onclick=\"c('cycle')\">☀ Cycle 24h</button><button class='pill' onclick=\"c('chalk')\">📰 Télémétrie</button><button class='pill' onclick=\"c('globe')\">🌍 Globe 3D</button></div><script>function c(op){fetch('/cmd?op='+op)}</script></body></html>";
+                            let html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'><title>GAIA-TV Remote</title><style>body{margin:0;background:#080c14;color:#eef4ff;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;gap:14px}h2{margin:0 0 6px;font-weight:600;letter-spacing:1px}.pad{display:grid;grid-template-columns:repeat(3,78px);gap:10px}.b{height:64px;border-radius:16px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;font-size:20px;font-weight:600;cursor:pointer}.b:active{background:rgba(90,170,255,.35)}.ok{background:rgba(60,145,255,.32);border-color:rgba(120,190,255,.55)}.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:290px}.pill{padding:12px 16px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:#dce8ff;font-size:14px;font-weight:600}</style></head><body><h2>GAIA-TV OS</h2><div class='pad'><div></div><button class='b' onclick=\"c('up')\">▲</button><div></div><button class='b' onclick=\"c('left')\">◄</button><button class='b ok' onclick=\"c('select')\">OK</button><button class='b' onclick=\"c('right')\">►</button><div></div><button class='b' onclick=\"c('down')\">▼</button><div></div></div><div class='row'><button class='pill' onclick=\"c('back')\">↩ Retour</button><button class='pill' onclick=\"c('cycle')\">☀ Cycle 24h</button><button class='pill' onclick=\"c('chalk')\">📰 Télémétrie</button><button class='pill' onclick=\"c('globe')\">🌍 Globe 3D</button><button class='pill' onclick=\"c('m90')\">🧩 90 Modules</button></div><script>function c(op){fetch('/cmd?op='+op)}</script></body></html>";
                             let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", html.len(), html);
                             let _ = stream.write_all(resp.as_bytes());
                         }
