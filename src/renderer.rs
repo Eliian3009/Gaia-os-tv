@@ -3185,11 +3185,16 @@ pub unsafe fn render_live_home_ui(
         }
     }
 
-    // 4: Météo Québec (haut-droit compact 250×136)
+    // 4: Météo Québec (haut-droit compact 250×136) — Scrim sombre local pour contraste sur ciel lumineux
     {
         let r = &BENTO_TILES[4].rect;
         let x0 = r.x * sx;
         let y0 = r.y * sy;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(x0 + 4.0 * sx, y0 + 4.0 * sy, (r.w - 8.0) * sx, (r.h - 8.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.34]);
+        batcher.flush(gl);
         fonts.queue_text("Météo Québec", x0 + 16.0 * sx, y0 + 12.0 * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
 
         let mut b_sub = StackBuf::<64>::new();
@@ -3447,13 +3452,28 @@ pub unsafe fn render_live_home_ui(
         fonts.flush(gl);
     }
 
-    // Effets optiques temps réel des Modules 90 (#36 Filtre Bleu, #42 Crosshair, #76 Mire 4K)
-    if shell.modules90.is_active(36) || shell.modules90.is_active(42) || shell.modules90.is_active(76) {
+    // Effets optiques & télémétrie temps réel des Modules 90 (#36 Bleu, #42 Aim, #43 FPS, #47 CRT, #76 Mire 4K, #80 Éco, #87 CPU°C)
+    if shell.modules90.is_active(36)
+        || shell.modules90.is_active(42)
+        || shell.modules90.is_active(47)
+        || shell.modules90.is_active(76)
+        || shell.modules90.is_active(80)
+    {
         gl.enable(glow::BLEND);
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
+        if shell.modules90.is_active(80) {
+            batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.0, 0.0, 0.0, 0.30]);
+        }
         if shell.modules90.is_active(36) {
             batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [1.0, 0.68, 0.28, 0.14]);
+        }
+        if shell.modules90.is_active(47) {
+            let mut sy_line = 0.0f32;
+            while sy_line < vp_h {
+                batcher.push_px_quad(0.0, sy_line, vp_w, 1.5, vp_w, vp_h, [0.0, 0.0, 0.0, 0.22]);
+                sy_line += 6.0;
+            }
         }
         if shell.modules90.is_active(42) {
             let cx = vp_w * 0.5;
@@ -3472,6 +3492,31 @@ pub unsafe fn render_live_home_ui(
             batcher.push_px_quad(m_x + m_w - 2.0, m_y, 2.0, m_h, vp_w, vp_h, [0.35, 0.90, 1.0, 0.85]);
         }
         batcher.flush(gl);
+    }
+    if shell.modules90.is_active(43) || shell.modules90.is_active(87) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(24.0 * sx, 76.0 * sy, 330.0 * sx, 30.0 * sy, vp_w, vp_h, [0.03, 0.05, 0.10, 0.78]);
+        batcher.flush(gl);
+        fonts.begin();
+        let mut hud_line = StackBuf::<64>::new();
+        {
+            use core::fmt::Write;
+            if shell.modules90.is_active(43) && shell.modules90.is_active(87) {
+                let soc_c = crate::hardware::read_soc_temp_celsius();
+                let _ = write!(hud_line, "{:.0} FPS · SoC {:.0}C", shell.future.diag.fps, soc_c);
+            } else if shell.modules90.is_active(43) {
+                let fps = shell.future.diag.fps.max(1.0);
+                let _ = write!(hud_line, "{:.0} FPS ({:.1} ms)", fps, shell.future.diag.frametime_ms);
+            } else {
+                let soc_c = crate::hardware::read_soc_temp_celsius();
+                let ram_mb = crate::hardware::read_free_ram_mb();
+                let _ = write!(hud_line, "SoC {:.0}C · RAM libre {} Mo", soc_c, ram_mb);
+            }
+        }
+        fonts.queue_text(hud_line.as_str(), 36.0 * sx, 83.0 * sy, 14.0 * sy, vp_w, vp_h, [0.40, 0.96, 0.72, 0.98]);
+        fonts.flush(gl);
     }
 
     // --- PHASES 8, 18 & 20 : Toast Notification, OSD Volume eARC & Overlay Diagnostic [F12] ---
@@ -4428,9 +4473,14 @@ static WASHI_BG_BYTES: &[u8] = include_bytes!("../assets/washi_sumie_960x540.raw
 struct WashiBgPipeline {
     tex: glow::Texture,
     prog: glow::Program,
+    u_tex: Option<glow::UniformLocation>,
     vao: glow::VertexArray,
     card_prog: glow::Program,
+    card_u_px: Option<glow::UniformLocation>,
+    card_u_rad: Option<glow::UniformLocation>,
     icon_prog: glow::Program,
+    icon_u_px: Option<glow::UniformLocation>,
+    icon_u_rad: Option<glow::UniformLocation>,
 }
 
 static WASHI_BG_PIPE: std::sync::OnceLock<WashiBgPipeline> = std::sync::OnceLock::new();
@@ -4543,7 +4593,16 @@ void main() {
         let icon_prog = compile_washi_prog(gl, card_vs, icon_fs);
 
         let vao = gl.create_vertex_array().unwrap();
-        WashiBgPipeline { tex, prog, vao, card_prog, icon_prog }
+        let u_tex = gl.get_uniform_location(prog, "u_tex");
+        let card_u_px = gl.get_uniform_location(card_prog, "u_card_px");
+        let card_u_rad = gl.get_uniform_location(card_prog, "u_radius");
+        let icon_u_px = gl.get_uniform_location(icon_prog, "u_card_px");
+        let icon_u_rad = gl.get_uniform_location(icon_prog, "u_radius");
+        WashiBgPipeline {
+            tex, prog, u_tex, vao,
+            card_prog, card_u_px, card_u_rad,
+            icon_prog, icon_u_px, icon_u_rad,
+        }
     })
 }
 
@@ -4554,8 +4613,8 @@ unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
     gl.use_program(Some(pipe.prog));
     gl.active_texture(glow::TEXTURE0);
     gl.bind_texture(glow::TEXTURE_2D, Some(pipe.tex));
-    if let Some(loc) = gl.get_uniform_location(pipe.prog, "u_tex") {
-        gl.uniform_1_i32(Some(&loc), 0);
+    if let Some(ref loc) = pipe.u_tex {
+        gl.uniform_1_i32(Some(loc), 0);
     }
     gl.bind_vertex_array(Some(pipe.vao));
     gl.draw_arrays(glow::TRIANGLES, 0, 6);
@@ -4574,11 +4633,11 @@ unsafe fn draw_washi_rounded_card(
 ) {
     let pipe = ensure_washi_pipe(gl);
     gl.use_program(Some(pipe.card_prog));
-    if let Some(loc) = gl.get_uniform_location(pipe.card_prog, "u_card_px") {
-        gl.uniform_2_f32(Some(&loc), w, h);
+    if let Some(ref loc) = pipe.card_u_px {
+        gl.uniform_2_f32(Some(loc), w, h);
     }
-    if let Some(loc) = gl.get_uniform_location(pipe.card_prog, "u_radius") {
-        gl.uniform_1_f32(Some(&loc), radius);
+    if let Some(ref loc) = pipe.card_u_rad {
+        gl.uniform_1_f32(Some(loc), radius);
     }
     batcher.begin();
     batcher.push_px_quad(x, y, w, h, vp_w, vp_h, [1.0; 4]);
@@ -4605,11 +4664,11 @@ unsafe fn draw_washi_weather_icon(
         1.0
     };
     gl.use_program(Some(pipe.icon_prog));
-    if let Some(loc) = gl.get_uniform_location(pipe.icon_prog, "u_card_px") {
-        gl.uniform_2_f32(Some(&loc), w, h);
+    if let Some(ref loc) = pipe.icon_u_px {
+        gl.uniform_2_f32(Some(loc), w, h);
     }
-    if let Some(loc) = gl.get_uniform_location(pipe.icon_prog, "u_radius") {
-        gl.uniform_1_f32(Some(&loc), kind);
+    if let Some(ref loc) = pipe.icon_u_rad {
+        gl.uniform_1_f32(Some(loc), kind);
     }
     batcher.begin();
     batcher.push_px_quad(x, y, w, h, vp_w, vp_h, [1.0; 4]);
@@ -4702,7 +4761,18 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
             let ey = ag_y + 102.0 + (i as f32) * 72.0;
             let t_txt = if ev.time.as_str().is_empty() { ev.date.as_str() } else { ev.time.as_str() };
             draw_text_fn(t_txt, card_x + 32.0, ey, 1.05, gold_txt);
-            draw_text_fn(ev.title.as_str(), card_x + 122.0, ey, 1.05, ivory);
+            let raw_title = ev.title.as_str();
+            let mut trunc_buf = StackBuf::<40>::new();
+            let title_str = if raw_title.chars().count() > 28 {
+                for ch in raw_title.chars().take(26) {
+                    let _ = core::fmt::Write::write_char(&mut trunc_buf, ch);
+                }
+                let _ = core::fmt::Write::write_str(&mut trunc_buf, "..");
+                trunc_buf.as_str()
+            } else {
+                raw_title
+            };
+            draw_text_fn(title_str, card_x + 122.0, ey, 1.05, ivory);
         }
     }
 }

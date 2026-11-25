@@ -2008,8 +2008,8 @@ impl GaiaApp {
                 }
                 21 => { self.shell.solar.apply_stick_or_dpad(-0.5, 0.0, 0.0, 0.05); self.refresh_hud_buffers(); }
                 22 => { self.shell.solar.apply_stick_or_dpad(0.5, 0.0, 0.0, 0.05); self.refresh_hud_buffers(); }
-                19 => { self.shell.solar.apply_stick_or_dpad(0.0, -0.5, 0.0, 0.05); self.refresh_hud_buffers(); } // HAUT inversé
-                20 => { self.shell.solar.apply_stick_or_dpad(0.0, 0.5, 0.0, 0.05); self.refresh_hud_buffers(); }  // BAS inversé
+                19 => { self.shell.solar.apply_stick_or_dpad(0.0, 0.5, 0.0, 0.05); self.refresh_hud_buffers(); }
+                20 => { self.shell.solar.apply_stick_or_dpad(0.0, -0.5, 0.0, 0.05); self.refresh_hud_buffers(); }
                 23 | 66 | 96 => {
                     self.shell.solar.auto_rotate = !self.shell.solar.auto_rotate;
                     self.refresh_hud_buffers();

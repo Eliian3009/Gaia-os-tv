@@ -553,7 +553,7 @@ float cloud_density_at(vec2 c_uv, float t) {
     float w2 = sin((q.x * 1.1 - q.y * 1.4 + q.z * 0.9) * 14.5 - t_mod * 0.04) * cos((q.y * 1.2 + q.z * 1.3) * 11.0);
     float w3 = sin((q.x + q.y + q.z) * 24.0 + t_mod * 0.06) * 0.5;
     float field = 0.50 + 0.24 * w1 + 0.18 * w2 + 0.10 * w3;
-    return smoothstep(0.56, 0.84, field);
+    return smoothstep(0.60, 0.80, field);
 }
 
 // Tone-Mapping AgX (préserve la saturation des couchers de soleil, aurores & néons sans délavage)
