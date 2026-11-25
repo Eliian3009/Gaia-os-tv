@@ -184,6 +184,7 @@ uniform vec3      u_sun_color;
 uniform vec2      u_sun_pos;
 uniform sampler2D u_torii_tex;
 uniform sampler2D u_weather_tex;
+uniform sampler2D u_depth_tex;
 
 float hash21(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -372,7 +373,10 @@ void main() {
     bool used_real_photo = false;
     if (u_has_tex > 0.5) {
         vec2 uv_flipped = vec2(v_uv.x, 1.0 - v_uv.y);
-        vec2 uv = clamp((uv_flipped - 0.5) * 0.96 + 0.5 + vec2(u_cam.x, -u_cam.y) * 0.025, 0.001, 0.999);
+        float depth = texture(u_depth_tex, uv_flipped).r;
+        // Parallaxe multi-plans : ciel infini (0.008) -> Mont Fuji (0.025) -> premier plan Torii/Pagode (0.044)
+        float parallax_scale = mix(0.008, 0.044, depth);
+        vec2 uv = clamp((uv_flipped - 0.5) * 0.96 + 0.5 + vec2(u_cam.x, -u_cam.y) * parallax_scale, 0.001, 0.999);
         vec3 a = texture(u_bg_a, uv).rgb;
         vec3 b = texture(u_bg_b, uv).rgb;
         col = mix(a, b, u_weight);
@@ -385,6 +389,18 @@ void main() {
             vec3 sun_tint = mix(vec3(0.92, 0.94, 1.00), vec3(1.04, 1.01, 0.97), clamp(u_insolation, 0.0, 1.0));
             float photo_exp = mix(0.86, 1.06, clamp(u_exposure, 0.45, 1.25));
             col = col * sun_tint * photo_exp;
+
+            // Perspective atmosphérique nocturne : sépare nettement le ciel étoilé de la silhouette du Mont Fuji
+            float night_amt = 1.0 - smoothstep(0.05, 0.45, u_insolation);
+            float sky_mask = 1.0 - smoothstep(0.02, 0.34, depth);
+            float horizon_band = smoothstep(0.45, 0.68, uv_flipped.y) * smoothstep(0.85, 0.55, uv_flipped.y);
+            float ridge_halo = smoothstep(0.02, 0.28, depth) * smoothstep(0.55, 0.25, depth);
+            // Ciel lointain légèrement adouci + brume bleu-indigo derrière les flancs du Mont Fuji
+            col = mix(col, col * 0.92 + vec3(0.016, 0.028, 0.062), sky_mask * night_amt * 0.40);
+            col += vec3(0.11, 0.18, 0.34) * (horizon_band * sky_mask * 0.65 + ridge_halo * 0.45) * night_amt * 0.24;
+            // Avant-plan (Torii, Pagode, Pins) plus contrasté et dense pour accentuer le relief
+            float fg_mask = smoothstep(0.58, 0.95, depth);
+            col = mix(col, pow(max(col, vec3(0.0)), vec3(1.08)) * 1.05, fg_mask * 0.50);
         }
     } else {
         col = eval_procedural_landscape(v_uv);
@@ -618,6 +634,7 @@ pub struct BgUniforms {
     pub u_sun_pos: Option<glow::UniformLocation>,
     pub u_torii_tex: Option<glow::UniformLocation>,
     pub u_weather_tex: Option<glow::UniformLocation>,
+    pub u_depth_tex: Option<glow::UniformLocation>,
 }
 
 pub struct KawaseUniforms {
@@ -662,6 +679,7 @@ pub struct BentoRenderer {
     prog_glass: glow::Program,
     pub torii_tex: glow::Texture,
     pub weather_tex: glow::Texture,
+    pub depth_tex: glow::Texture,
     u_bg: BgUniforms,
     u_blit_src: Option<glow::UniformLocation>,
     u_down: KawaseUniforms,
@@ -780,6 +798,7 @@ impl BentoRenderer {
             u_sun_pos: gl.get_uniform_location(prog_bg, "u_sun_pos"),
             u_torii_tex: gl.get_uniform_location(prog_bg, "u_torii_tex"),
             u_weather_tex: gl.get_uniform_location(prog_bg, "u_weather_tex"),
+            u_depth_tex: gl.get_uniform_location(prog_bg, "u_depth_tex"),
         };
         let u_down = KawaseUniforms {
             u_src: gl.get_uniform_location(prog_down, "u_src"),
@@ -834,6 +853,27 @@ impl BentoRenderer {
             true,
         );
 
+        let depth_bytes = include_bytes!("../assets/diurnal_depth_512x288.raw_r8");
+        let depth_tex = gl.create_texture().map_err(|e| format!("DepthTex: {}", e))?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(depth_tex));
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::R8 as i32,
+            512,
+            288,
+            0,
+            glow::RED,
+            glow::UNSIGNED_BYTE,
+            Some(depth_bytes),
+        );
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+
         Ok(Self {
             base_dir: base_dir.to_owned(),
             scratch: vec![0u8; scratch_size].into_boxed_slice(),
@@ -854,6 +894,7 @@ impl BentoRenderer {
             prog_glass,
             torii_tex,
             weather_tex,
+            depth_tex,
             u_bg,
             u_blit_src,
             u_down,
@@ -894,6 +935,7 @@ impl BentoRenderer {
         if let Some(l) = self.u_bg.u_sun_pos.as_ref() { gl.uniform_2_f32(Some(l), atmo.sun_pos_uv[0], atmo.sun_pos_uv[1]); }
         if let Some(l) = self.u_bg.u_torii_tex.as_ref() { gl.uniform_1_i32(Some(l), 2); }
         if let Some(l) = self.u_bg.u_weather_tex.as_ref() { gl.uniform_1_i32(Some(l), 3); }
+        if let Some(l) = self.u_bg.u_depth_tex.as_ref() { gl.uniform_1_i32(Some(l), 4); }
     }
 
     pub unsafe fn render(
@@ -967,6 +1009,8 @@ impl BentoRenderer {
             gl.bind_texture(glow::TEXTURE_2D, Some(self.torii_tex));
             gl.active_texture(glow::TEXTURE3);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.weather_tex));
+            gl.active_texture(glow::TEXTURE4);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.depth_tex));
 
             self.upload_bg_uniforms(gl, atmo, cam, time, snow, rain, cloud);
 
