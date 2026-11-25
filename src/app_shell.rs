@@ -423,11 +423,8 @@ impl AppShellState {
             self.card_anim[i] += (target - self.card_anim[i]) * (12.0 * dt_c).min(1.0);
         }
 
-        let cur_rect = crate::bento_layout::BENTO_TILES[self.selected_tile.min(6)].rect;
-        let target_uv = [cur_rect.cx() / 1920.0, cur_rect.cy() / 1080.0];
-        let target_p = [target_uv[0] - 0.5, target_uv[1] - 0.5];
-        self.parallax_spring.step(target_p, 12.0, dt_c);
-        self.parallax = self.parallax_spring.pos;
+        // Caméra fixe : aucun mouvement du décor lors du changement de tuile
+        self.parallax = [0.0, 0.0];
 
         let on_hdmi_tile = self.view_mode == ViewMode::HomeGrid
             && !self.folders.is_open()

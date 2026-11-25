@@ -1006,13 +1006,9 @@ impl BentoRenderer {
             let target = if i == focused_idx { 1.0 } else { 0.0 };
             sp.step(target, 16.0, dt);
         }
-        let card = MAIN_CARDS[focused_idx.min(MAIN_CARDS.len() - 1)];
-        let cam_target = [
-            ((card.center[0] / SCREEN_W as f32) - 0.5) * -0.8 + dpad_dir[0] * 0.35,
-            ((card.center[1] / SCREEN_H as f32) - 0.5) * -0.8 + dpad_dir[1] * 0.35,
-        ];
-        self.cam_spring.step(cam_target, 10.5, dt);
-        let cam = self.cam_spring.pos();
+        let _ = (focused_idx, dpad_dir);
+        self.cam_spring.step([0.0, 0.0], 10.5, dt);
+        let cam = [0.0f32, 0.0f32];
 
         let idx_a = atmo.idx_a;
         let idx_b = atmo.idx_b;
