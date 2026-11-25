@@ -355,6 +355,11 @@ pub struct AppShellState {
     pub qr_matrix: [u32; 25],
     pub modules90: crate::modules_90::Modules90State,
     pub washi_screensaver: bool,
+    pub thermal_gov: crate::thermal_governor::ThermalGovernor,
+    pub presence: crate::presence_habits::PresenceState,
+    pub pomodoro: crate::pomodoro_focus::PomodoroState,
+    pub tick_counter: u64,
+    pub astro_next: Option<crate::astro_events::AstroEvent>,
 }
 
 impl Default for AppShellState {
@@ -390,6 +395,14 @@ impl Default for AppShellState {
             qr_matrix: [0u32; 25],
             modules90: crate::modules_90::Modules90State::default(),
             washi_screensaver: true,
+            thermal_gov: crate::thermal_governor::ThermalGovernor::default(),
+            presence: crate::presence_habits::PresenceState::default(),
+            pomodoro: crate::pomodoro_focus::PomodoroState::default(),
+            tick_counter: 0,
+            astro_next: {
+                let atmo = crate::day_cycle::compute_real_day_atmosphere(-5, 0.0);
+                crate::astro_events::next_major_event(atmo.day_of_year, 2026)
+            },
         }
     }
 }
@@ -435,6 +448,37 @@ impl AppShellState {
         let in_games = self.folders.active_folder == crate::folders::ActiveFolderKind::Games;
         self.future.tick(dt, temp_c, in_games);
         let dt_c = dt.clamp(0.001, 0.05);
+        self.tick_counter = self.tick_counter.wrapping_add(1);
+
+        // Synchronisation Pomodoro (#79) + notifications & carillon OPL2
+        let pomo_req = crate::pomodoro_focus::POMODORO_ACTIVE.load(std::sync::atomic::Ordering::Relaxed);
+        if pomo_req && self.pomodoro.phase == crate::pomodoro_focus::PomodoroPhase::Idle {
+            self.pomodoro.start();
+        } else if !pomo_req && self.pomodoro.phase != crate::pomodoro_focus::PomodoroPhase::Idle {
+            self.pomodoro.stop();
+        }
+        if let Some((title, msg)) = self.pomodoro.tick(dt_c) {
+            crate::audio::trigger_zen_chime();
+            self.future.notifications.push(title, msg, self.pomodoro.phase.accent_rgb(), 4.5);
+        }
+
+        // Gouverneur thermique + contexte musical génératif (toutes les ~120 frames, 0-alloc)
+        if self.tick_counter % 120 == 1 {
+            let atmo = crate::day_cycle::compute_real_day_atmosphere(-5, 0.0);
+            let soc_c = crate::hardware::read_soc_temp_celsius();
+            crate::generative_music::set_context(atmo.hour_f, atmo.day_of_year, soc_c);
+            if let Some((_old, new_tier)) = self.thermal_gov.update(soc_c, self.tick_counter) {
+                if new_tier.should_alert() {
+                    self.future.notifications.push("Alerte Thermique SoC", new_tier.label(), [0.98, 0.35, 0.25], 5.0);
+                }
+            }
+            self.astro_next = crate::astro_events::next_major_event(atmo.day_of_year, 2026);
+        }
+
+        // Détection de présence & apprentissage d'habitudes IR/BT
+        let hour_now = (crate::day_cycle::compute_real_day_atmosphere(-5, 0.0).hour_f as u8).min(23);
+        self.presence.tick(dt_c, self.tick_counter, hour_now, 1);
+
         if let Some((title, msg)) = self.modules90.tick(dt_c) {
             self.future.notifications.push(title, msg, [0.35, 0.88, 0.98], 3.5);
         }
@@ -475,6 +519,7 @@ impl AppShellState {
 
     pub fn notify_activity(&mut self) {
         self.last_activity = Instant::now();
+        crate::presence_habits::INPUT_EVENT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// 6. Mode Enfant / Verrouillage Rapide : Séquence D-Pad secrète (Haut, Haut, Bas, Droite)

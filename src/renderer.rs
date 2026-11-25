@@ -3497,7 +3497,7 @@ pub unsafe fn render_live_home_ui(
         gl.enable(glow::BLEND);
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
-        batcher.push_px_quad(24.0 * sx, 76.0 * sy, 330.0 * sx, 30.0 * sy, vp_w, vp_h, [0.03, 0.05, 0.10, 0.78]);
+        batcher.push_px_quad(24.0 * sx, 76.0 * sy, 390.0 * sx, 30.0 * sy, vp_w, vp_h, [0.03, 0.05, 0.10, 0.78]);
         batcher.flush(gl);
         fonts.begin();
         let mut hud_line = StackBuf::<64>::new();
@@ -3505,17 +3505,41 @@ pub unsafe fn render_live_home_ui(
             use core::fmt::Write;
             if shell.modules90.is_active(43) && shell.modules90.is_active(87) {
                 let soc_c = crate::hardware::read_soc_temp_celsius();
-                let _ = write!(hud_line, "{:.0} FPS · SoC {:.0}C", shell.future.diag.fps, soc_c);
+                let _ = write!(hud_line, "{:.0} FPS · SoC {:.0}C ({})", shell.future.diag.fps, soc_c, shell.thermal_gov.current_tier.icon_char());
             } else if shell.modules90.is_active(43) {
                 let fps = shell.future.diag.fps.max(1.0);
                 let _ = write!(hud_line, "{:.0} FPS ({:.1} ms)", fps, shell.future.diag.frametime_ms);
             } else {
                 let soc_c = crate::hardware::read_soc_temp_celsius();
                 let ram_mb = crate::hardware::read_free_ram_mb();
-                let _ = write!(hud_line, "SoC {:.0}C · RAM libre {} Mo", soc_c, ram_mb);
+                let _ = write!(hud_line, "SoC {:.0}C · {} · {} Mo", soc_c, shell.thermal_gov.current_tier.label(), ram_mb);
             }
         }
         fonts.queue_text(hud_line.as_str(), 36.0 * sx, 83.0 * sy, 14.0 * sy, vp_w, vp_h, [0.40, 0.96, 0.72, 0.98]);
+        fonts.flush(gl);
+    }
+
+    // Pilule Pomodoro Focus (#79) & Prochain Événement Astro Offline
+    if shell.pomodoro.phase != crate::pomodoro_focus::PomodoroPhase::Idle {
+        let (mm, ss) = shell.pomodoro.time_display();
+        let acc = shell.pomodoro.phase.accent_rgb();
+        let px = vp_w - 300.0 * sx;
+        let py = 76.0 * sy;
+        let pw = 276.0 * sx;
+        let ph = 32.0 * sy;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.04, 0.06, 0.12, 0.82]);
+        batcher.push_px_quad(px, py + ph - 3.0 * sy, pw * shell.pomodoro.progress.clamp(0.0, 1.0), 3.0 * sy, vp_w, vp_h, [acc[0], acc[1], acc[2], 0.95]);
+        batcher.flush(gl);
+        fonts.begin();
+        let mut pbuf = StackBuf::<48>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(pbuf, "{:02}:{:02} · {}", mm, ss, shell.pomodoro.phase.label());
+        }
+        fonts.queue_text(pbuf.as_str(), px + 12.0 * sx, py + 8.0 * sy, 13.0 * sy, vp_w, vp_h, [0.95, 0.97, 1.0, 0.96]);
         fonts.flush(gl);
     }
 

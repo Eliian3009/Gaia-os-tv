@@ -298,6 +298,8 @@ impl Modules90State {
                     crate::audio::trigger_zen_chime();
                 } else if id == 55 {
                     crate::binaural_engine::BINAURAL_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 79 {
+                    crate::pomodoro_focus::POMODORO_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 82 {
                     crate::procedural_art::PROCEDURAL_ART_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 }
