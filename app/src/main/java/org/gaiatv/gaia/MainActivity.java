@@ -21,6 +21,7 @@ import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.SurfaceHolder;
 import android.view.WindowManager;
 
 import java.io.BufferedReader;
@@ -35,19 +36,411 @@ public class MainActivity extends NativeActivity {
     private static final String TAG = "GAIA";
     private volatile boolean bridgeRunning = true;
     private long lastStickNavMs = 0L;
+    private boolean stickWasActive = false;
     private String lastWatchNextUri = "";
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean pollingActive = false;
+
+    private final Runnable pollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!pollingActive) return;
+            try {
+                String target = NativeBridge.nativePollLaunchTarget();
+                if (target != null && !target.isEmpty()) {
+                    Log.i(TAG, "GAIA-JNI-POLL -> " + target);
+                    dispatchLaunchTarget(target);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "GAIA-JNI-POLL-ERR: " + t.getMessage());
+            }
+            mainHandler.postDelayed(this, 33);
+        }
+    };
 
     static {
         try { System.loadLibrary("doom1993"); } catch (Throwable ignored) {}
         System.loadLibrary("gaia");
     }
 
+    public static native void nativeOnGamepadAxes(float lx, float ly, float rx, float ry, float lt, float rt);
+    public static native void nativeOnAvCapabilities(int hdrMask, int audioMask, int volPct, boolean muted);
+    public static native void nativeRegisterInstalledApp(String label, String pkg);
+    public static native void nativeRegisterWatchNext(String title, String uri);
+    public static native void nativeClearInstalledApps();
+    public static native void nativeClearWatchNext();
+
+    public void syncInstalledAppsToRust() { exportAllInstalledTvApps(); }
+    public void syncWatchNextToRust() { syncWatchNextPrograms(); }
+
+    private android.media.tv.TvView hdmiPreviewView;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        // 18. Watchdog Fail-Safe de bootloop (3 crashs en < 10 s) piloté par Rust fail_safe.rs
+        final android.content.SharedPreferences failsafePrefs = getSharedPreferences("gaia_failsafe", Context.MODE_PRIVATE);
+        int crashCount = failsafePrefs.getInt("boot_crash_count", 0);
+        long lastBootEpochS = failsafePrefs.getLong("last_boot_epoch_s", 0);
+        int recoveryMode = NativeBridge.nativeEvaluateBoot(crashCount, lastBootEpochS);
+        failsafePrefs.edit()
+            .putLong("last_boot_epoch_s", System.currentTimeMillis() / 1000L)
+            .putInt("boot_crash_count", crashCount + 1)
+            .apply();
+
+        if (recoveryMode == 2) {
+            Log.e(TAG, "GAIA-FAILSAFE-TRIGGERED : " + crashCount + " crashs consecutifs -> Repli Launcher constructeur");
+            failsafePrefs.edit().putInt("boot_crash_count", 0).apply();
+            launchStockTvLauncher();
+            finish();
+            return;
+        } else if (recoveryMode == 1) {
+            Log.w(TAG, "GAIA-SAFE-MODE : Demarrage en Mode Sans Echec Minimal (Rust Watchdog)");
+            android.widget.Toast.makeText(this, "Mode Sans Échec Minimal Activé", android.widget.Toast.LENGTH_LONG).show();
+        }
+
+        mainHandler.postDelayed(() -> {
+            failsafePrefs.edit().putInt("boot_crash_count", 0).apply();
+            NativeBridge.nativeTickStability();
+            Log.i(TAG, "GAIA-BOOT-STABLE : Stabilite confirmee (compteur remis a 0)");
+        }, 10000);
+
         startRustCommandWatcher();
         startTvStatusPoller();
+        startLiveWeatherWorker();
+        startLiveCalendarWorker();
+        exportAppIconsAtlasAndMedia();
+        setupHdmiPipPreview();
+        exportAllInstalledTvApps();
+        syncWatchNextPrograms();
+        initAudioFocusManager();
+        detectAndPushAvCapabilities();
+    }
+
+    private void detectAndPushAvCapabilities() {
+        int hdrMask = 0;
+        int audioMask = 0;
+        int volPct = 50;
+        boolean muted = false;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 24) {
+                android.view.Display disp = getWindowManager().getDefaultDisplay();
+                android.view.Display.HdrCapabilities hdr = disp.getHdrCapabilities();
+                if (hdr != null) {
+                    for (int t : hdr.getSupportedHdrTypes()) {
+                        if (t == 1) hdrMask |= 1;      // Dolby Vision
+                        else if (t == 2) hdrMask |= 2; // HDR10
+                        else if (t == 3) hdrMask |= 4; // HLG
+                        else if (t == 4) hdrMask |= 8; // HDR10+
+                    }
+                }
+            }
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int maxV = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                int curV = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                if (maxV > 0) volPct = (curV * 100) / maxV;
+                if (android.os.Build.VERSION.SDK_INT >= 23) {
+                    muted = am.isStreamMute(android.media.AudioManager.STREAM_MUSIC);
+                    for (android.media.AudioDeviceInfo dev : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                        int type = dev.getType();
+                        if (type == 10 || type == 29 || type == 9) { // ARC / eARC / HDMI
+                            audioMask |= 1;
+                        }
+                        for (int enc : dev.getEncodings()) {
+                            if (enc == 5 || enc == 6) audioMask |= 2;       // AC3 / E-AC3
+                            else if (enc == 18) audioMask |= 4;             // E-AC3 JOC (Dolby Atmos)
+                            else if (enc == 14 || enc == 8) audioMask |= 8; // TrueHD / DTS-HD
+                        }
+                    }
+                }
+            }
+            nativeOnAvCapabilities(hdrMask, audioMask, volPct, muted);
+        } catch (Throwable t) {
+            Log.w(TAG, "GAIA-AV-CAPS: " + t.getMessage());
+        }
+    }
+
+    // 4. Audio Focus & Ducking Android (Coexistence Propre 24h/24)
+    private void initAudioFocusManager() {
+        try {
+            final AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+
+            final AudioManager.OnAudioFocusChangeListener listener = focusChange -> {
+                switch (focusChange) {
+                    case AudioManager.AUDIOFOCUS_LOSS:
+                    case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                        Log.i(TAG, "GAIA-AUDIOFOCUS-LOSS : Mute nappe Zen / Audio de fond");
+                        NativeBridge.nativeSetAudioMuted(true);
+                        break;
+                    case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                        Log.i(TAG, "GAIA-AUDIOFOCUS-DUCK : Attenuation audio");
+                        NativeBridge.nativeSetAudioMuted(true);
+                        break;
+                    case AudioManager.AUDIOFOCUS_GAIN:
+                        Log.i(TAG, "GAIA-AUDIOFOCUS-GAIN : Reprise audio normale");
+                        NativeBridge.nativeSetAudioMuted(false);
+                        break;
+                }
+            };
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.media.AudioAttributes attr = new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+                android.media.AudioFocusRequest request = new android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(attr)
+                    .setOnAudioFocusChangeListener(listener)
+                    .build();
+                am.requestAudioFocus(request);
+            } else {
+                am.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+            }
+            Log.i(TAG, "GAIA-AUDIOFOCUS-INIT : Coexistence audio geree");
+        } catch (Throwable t) {
+            Log.w(TAG, "GAIA-AUDIOFOCUS-ERR: " + t.getMessage());
+        }
+    }
+
+    private void startLiveWeatherWorker() {
+        new Thread(() -> {
+            final String urlStr =
+                "https://api.open-meteo.com/v1/forecast"
+                + "?latitude=46.8139&longitude=-71.2080"
+                + "&current=temperature_2m,weather_code"
+                + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                + "&timezone=America%2FToronto&forecast_days=3";
+            final java.io.File outFile = new java.io.File(getFilesDir(), "weather_live.txt");
+            while (bridgeRunning && !isFinishing()) {
+                try {
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+                    conn.setConnectTimeout(6000);
+                    conn.setReadTimeout(6000);
+                    if (conn.getResponseCode() == 200) {
+                        try (java.io.InputStream is = conn.getInputStream();
+                             java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                            byte[] buf = new byte[2048];
+                            int n;
+                            while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                        }
+                        android.util.Log.i("GAIA-WEATHER", "Open-Meteo Québec mis à jour");
+                    }
+                    conn.disconnect();
+                } catch (Exception e) {
+                    android.util.Log.w("GAIA-WEATHER", "Sync météo reportée: " + e.getMessage());
+                }
+                try { Thread.sleep(15 * 60 * 1000L); } catch (InterruptedException ignored) { break; }
+            }
+        }, "gaia-weather-sync").start();
+    }
+
+    private void startLiveCalendarWorker() {
+        new Thread(() -> {
+            java.io.File urlFile = new java.io.File(getFilesDir(), "calendar_ics_url.txt");
+            final java.io.File outFile = new java.io.File(getFilesDir(), "calendar_live.txt");
+            while (bridgeRunning && !isFinishing()) {
+                try {
+                    java.io.File targetFile = urlFile;
+                    if (!targetFile.exists()) {
+                        java.io.File sdFile = new java.io.File("/sdcard/calendar_ics_url.txt");
+                        if (sdFile.exists()) targetFile = sdFile;
+                    }
+                    if (targetFile.exists()) {
+                        String icsUrl = new String(java.nio.file.Files.readAllBytes(targetFile.toPath())).trim();
+                        if (icsUrl.startsWith("https://")) {
+                            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(icsUrl).openConnection();
+                            conn.setConnectTimeout(6000);
+                            conn.setReadTimeout(8000);
+                            if (conn.getResponseCode() == 200) {
+                                java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(conn.getInputStream()));
+                                java.util.List<String> events = new java.util.ArrayList<>();
+                                String line, curTime = "", curSummary = "";
+                                boolean inEvent = false;
+                                while ((line = br.readLine()) != null) {
+                                    if (line.equals("BEGIN:VEVENT")) { inEvent = true; curTime = ""; curSummary = ""; }
+                                    else if (line.equals("END:VEVENT") && inEvent) {
+                                        if (!curSummary.isEmpty() && !curTime.isEmpty()) events.add(curTime + "|" + curSummary);
+                                        inEvent = false;
+                                    } else if (inEvent && line.startsWith("DTSTART")) {
+                                        int tIdx = line.indexOf('T');
+                                        curTime = (tIdx > 0 && tIdx + 5 <= line.length())
+                                            ? line.substring(tIdx + 1, tIdx + 3) + ":" + line.substring(tIdx + 3, tIdx + 5)
+                                            : "Jour";
+                                    } else if (inEvent && line.startsWith("SUMMARY:")) {
+                                        curSummary = line.substring(8).trim();
+                                    }
+                                }
+                                br.close();
+                                StringBuilder sb = new StringBuilder();
+                                int start = Math.max(0, events.size() - 6);
+                                for (int i = start; i < events.size(); i++) sb.append(events.get(i)).append('\n');
+                                java.nio.file.Files.write(outFile.toPath(), sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                android.util.Log.i("GAIA-CAL", "Google Calendar synchronisé (" + events.size() + " événements)");
+                            }
+                            conn.disconnect();
+                        }
+                    }
+                } catch (Exception e) {
+                    android.util.Log.w("GAIA-CAL", "Sync agenda: " + e.getMessage());
+                }
+                try { Thread.sleep(30 * 60 * 1000L); } catch (InterruptedException ignored) { break; }
+            }
+        }, "gaia-calendar-sync").start();
+    }
+
+    private void exportAppIconsAtlasAndMedia() {
+        new Thread(() -> {
+            final String[] pkgs = {
+                "com.netflix.ninja", "org.smarttube.stable", "com.amazon.amazonvideo.livingroom",
+                "com.disney.disneyplus", "com.plexapp.android", "tv.stremio.one"
+            };
+            try {
+                android.graphics.Bitmap atlas = android.graphics.Bitmap.createBitmap(pkgs.length * 64, 64, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas canvas = new android.graphics.Canvas(atlas);
+                android.content.pm.PackageManager pm = getPackageManager();
+                for (int i = 0; i < pkgs.length; i++) {
+                    boolean drawn = false;
+                    try {
+                        android.graphics.drawable.Drawable d = pm.getApplicationIcon(pkgs[i]);
+                        d.setBounds(i * 64, 0, (i + 1) * 64, 64);
+                        d.draw(canvas);
+                        drawn = true;
+                    } catch (Exception ignored) {}
+                    if (!drawn) {
+                        int x0 = i * 64;
+                        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                        android.graphics.RectF r = new android.graphics.RectF(x0 + 4, 4, x0 + 60, 60);
+                        if (i == 3) {
+                            // Disney+ : fond bleu nuit royal + badge stylisé
+                            p.setColor(0xFF040E28);
+                            canvas.drawRoundRect(r, 12, 12, p);
+                            p.setColor(0xFFFFFFFF);
+                            p.setTextSize(18);
+                            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+                            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                            canvas.drawText("D+", x0 + 32, 38, p);
+                        } else if (i == 4) {
+                            // Plex : fond sombre + chevron or
+                            p.setColor(0xFF1F2326);
+                            canvas.drawRoundRect(r, 12, 12, p);
+                            p.setColor(0xFFE5A00D);
+                            p.setStyle(android.graphics.Paint.Style.FILL);
+                            android.graphics.Path path = new android.graphics.Path();
+                            path.moveTo(x0 + 24, 18);
+                            path.lineTo(x0 + 42, 32);
+                            path.lineTo(x0 + 24, 46);
+                            path.close();
+                            canvas.drawPath(path, p);
+                        } else if (i == 5) {
+                            // Stremio : fond violet + cône cyan
+                            p.setColor(0xFF261838);
+                            canvas.drawRoundRect(r, 12, 12, p);
+                            p.setColor(0xFF7F5AF0);
+                            p.setStyle(android.graphics.Paint.Style.FILL);
+                            android.graphics.Path path = new android.graphics.Path();
+                            path.moveTo(x0 + 26, 18);
+                            path.lineTo(x0 + 44, 32);
+                            path.lineTo(x0 + 26, 46);
+                            path.close();
+                            canvas.drawPath(path, p);
+                        }
+                    }
+                }
+                java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(atlas.getByteCount());
+                atlas.copyPixelsToBuffer(buf);
+                java.nio.file.Files.write(new java.io.File(getFilesDir(), "app_icons_atlas.rgba").toPath(), buf.array());
+                atlas.recycle();
+                android.util.Log.i("GAIA-ICONS", "Atlas d'icônes 384x64 exporté avec succès");
+            } catch (Exception e) {
+                android.util.Log.w("GAIA-ICONS", "Atlas icônes: " + e.getMessage());
+            }
+        }, "gaia-icons-export").start();
+
+        new Thread(() -> {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            java.io.File out = new java.io.File(getFilesDir(), "now_playing.txt");
+            while (bridgeRunning && !isFinishing()) {
+                try {
+                    String status = (am != null && am.isMusicActive()) ? "LECTURE AUDIO ACTIVE" : "";
+                    java.nio.file.Files.write(out.toPath(), status.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } catch (Exception ignored) {}
+                try { Thread.sleep(4000); } catch (InterruptedException ignored) { break; }
+            }
+        }, "gaia-now-playing").start();
+    }
+
+    private void setupHdmiPipPreview() {
+        final java.io.File pipFile = new java.io.File(getFilesDir(), "pip_cmd.txt");
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.postDelayed(new Runnable() {
+            String lastState = "OFF";
+            @Override public void run() {
+                if (isFinishing()) return;
+                try {
+                    if (pipFile.exists()) {
+                        String cmd = new String(java.nio.file.Files.readAllBytes(pipFile.toPath())).trim();
+                        if (!cmd.equals(lastState)) {
+                            lastState = cmd;
+                            if (cmd.equals("ON")) {
+                                if (hdmiPreviewView == null) {
+                                    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                                    float sx = dm.widthPixels / 1920f;
+                                    float sy = dm.heightPixels / 1080f;
+                                    hdmiPreviewView = new android.media.tv.TvView(MainActivity.this);
+                                    android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                                        Math.round(350 * sx), Math.round(166 * sy)
+                                    );
+                                    lp.leftMargin = Math.round(84 * sx);
+                                    lp.topMargin  = Math.round(812 * sy);
+                                    addContentView(hdmiPreviewView, lp);
+                                }
+                                tuneFirstHdmiPreview();
+                            } else {
+                                if (hdmiPreviewView != null) {
+                                    hdmiPreviewView.reset();
+                                    hdmiPreviewView.setVisibility(android.view.View.GONE);
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+                h.postDelayed(this, 250);
+            }
+        }, 500);
+    }
+
+    private void tuneFirstHdmiPreview() {
+        try {
+            android.media.tv.TvInputManager mgr = (android.media.tv.TvInputManager) getSystemService(TV_INPUT_SERVICE);
+            if (mgr == null) return;
+            for (android.media.tv.TvInputInfo info : mgr.getTvInputList()) {
+                if (info.getType() == android.media.tv.TvInputInfo.TYPE_HDMI) {
+                    hdmiPreviewView.setVisibility(android.view.View.VISIBLE);
+                    hdmiPreviewView.tune(info.getId(), android.media.tv.TvContract.buildChannelUriForPassthroughInput(info.getId()));
+                    return;
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        pollingActive = true;
+        mainHandler.post(pollRunnable);
+        syncInstalledAppsToRust();
+        syncWatchNextToRust();
+    }
+
+    @Override
+    protected void onPause() {
+        pollingActive = false;
+        mainHandler.removeCallbacks(pollRunnable);
+        super.onPause();
     }
 
     @Override
@@ -58,23 +451,60 @@ public class MainActivity extends NativeActivity {
 
     @Override
     public void onBackPressed() {
-        // Ne ferme jamais GAIA-TV OS ; laisse Rust gérer le retour vers le damier 20 cubes
-        writeInternalFile("axis_cmd.txt", "99");
+        // Ne ferme jamais GAIA-TV OS : géré en temps réel par le loop natif Rust (D-Pad / Escape / Back)
     }
+
+    private long emergencyComboStartMs = 0L;
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+        if (event != null) {
             int code = event.getKeyCode();
-            // Bouton Central de la manette (Guide / Xbox Nexus / PS Mode / Home) -> Revenir sur GAIA OS
-            if (code == KeyEvent.KEYCODE_BUTTON_MODE || code == KeyEvent.KEYCODE_HOME) {
-                writeInternalFile("axis_cmd.txt", "99");
+
+            // 18. Combinaison matérielle de secours (BACK + VOL_DOWN pendant 5s sans ADB) - Rust fail_safe.rs
+            boolean isDown = (event.getAction() == KeyEvent.ACTION_DOWN);
+            if (NativeBridge.nativeOnKeyEvent(code, isDown)) {
+                Log.w(TAG, "GAIA-EMERGENCY-RESET : Combinaison BACK + VOL_DOWN detectee (5s) via Rust -> Repli Stock Launcher");
+                emergencyComboStartMs = 0L;
+                launchStockTvLauncher();
                 return true;
             }
-            // Touche Retour physique de la télécommande TV
-            if (code == KeyEvent.KEYCODE_BACK) {
-                writeInternalFile("axis_cmd.txt", "99");
-                return true;
+            if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_BACK) {
+                if (isDown) {
+                    if (emergencyComboStartMs == 0L) {
+                        emergencyComboStartMs = System.currentTimeMillis();
+                    } else if (System.currentTimeMillis() - emergencyComboStartMs >= 5000L) {
+                        Log.w(TAG, "GAIA-EMERGENCY-RESET : Combinaison BACK + VOL_DOWN detectee (5s) -> Repli Stock Launcher");
+                        emergencyComboStartMs = 0L;
+                        launchStockTvLauncher();
+                        return true;
+                    }
+                } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                    emergencyComboStartMs = 0L;
+                }
+            }
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                switch (code) {
+                    case KeyEvent.KEYCODE_DPAD_LEFT:
+                    case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    case KeyEvent.KEYCODE_DPAD_UP:
+                    case KeyEvent.KEYCODE_DPAD_DOWN:
+                        triggerControllerHaptic(event.getDevice(), 15, 60);
+                        break;
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:
+                    case KeyEvent.KEYCODE_BUTTON_A:
+                        triggerControllerHaptic(event.getDevice(), 25, 120);
+                        break;
+                    case KeyEvent.KEYCODE_BACK:
+                    case KeyEvent.KEYCODE_BUTTON_B:
+                    case KeyEvent.KEYCODE_ESCAPE:
+                        triggerControllerHaptic(event.getDevice(), 20, 80);
+                        break;
+                    case KeyEvent.KEYCODE_BUTTON_MODE:
+                    case KeyEvent.KEYCODE_HOME:
+                        break;
+                }
             }
         }
         return super.dispatchKeyEvent(event);
@@ -86,24 +516,34 @@ public class MainActivity extends NativeActivity {
                 && event.getAction() == MotionEvent.ACTION_MOVE) {
             float lx = event.getAxisValue(MotionEvent.AXIS_X);
             float ly = event.getAxisValue(MotionEvent.AXIS_Y);
+            float rx = event.getAxisValue(MotionEvent.AXIS_Z);
+            float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
             float lt = event.getAxisValue(MotionEvent.AXIS_LTRIGGER);
             float rt = event.getAxisValue(MotionEvent.AXIS_RTRIGGER);
+            nativeOnGamepadAxes(lx, ly, rx, ry, lt, rt);
             long now = System.currentTimeMillis();
 
-            if (now - lastStickNavMs > 115L) {
+            boolean stickActive = (Math.abs(lx) > 0.42f || Math.abs(ly) > 0.42f || lt > 0.65f || rt > 0.65f);
+            long debounce = stickWasActive ? 95L : 0L;
+
+            if (stickActive && (now - lastStickNavMs >= debounce)) {
                 int cmd = 0;
-                if (lx < -0.45f) cmd = 1;
-                else if (lx > 0.45f) cmd = 2;
-                else if (ly < -0.45f) cmd = 3;
-                else if (ly > 0.45f) cmd = 4;
+                if (lx < -0.42f) cmd = 1;
+                else if (lx > 0.42f) cmd = 2;
+                else if (ly < -0.42f) cmd = 3;
+                else if (ly > 0.42f) cmd = 4;
                 else if (lt > 0.65f) cmd = 7;
                 else if (rt > 0.65f) cmd = 8;
 
                 if (cmd != 0) {
                     lastStickNavMs = now;
+                    stickWasActive = true;
+                    triggerControllerHaptic(event.getDevice(), 15, 60);
                     writeInternalFile("axis_cmd.txt", String.valueOf(cmd));
                     return true;
                 }
+            } else if (!stickActive) {
+                stickWasActive = false;
             }
         }
         return super.onGenericMotionEvent(event);
@@ -154,8 +594,44 @@ public class MainActivity extends NativeActivity {
     private void startRustCommandWatcher() {
         final File cmdFile = new File(getFilesDir(), "launch_cmd.txt");
         if (cmdFile.exists()) cmdFile.delete();
-        Log.i(TAG, "GAIA-IPC-READY : Ecoute active sur " + cmdFile.getAbsolutePath());
 
+        // 1. Écoute IPC 100% RAM sur Socket Unix Abstrait (@gaia_tv_ipc, 0 écriture flash)
+        Thread abstractIpcWatcher = new Thread(() -> {
+            android.net.LocalServerSocket server = null;
+            try {
+                server = new android.net.LocalServerSocket("gaia_tv_ipc");
+                Log.i(TAG, "GAIA-IPC-ABSTRACT-SOCKET-READY : @gaia_tv_ipc (0 flash write)");
+                while (bridgeRunning) {
+                    try {
+                        android.net.LocalSocket client = server.accept();
+                        if (client != null) {
+                            try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(client.getInputStream()))) {
+                                String line = br.readLine();
+                                if (line != null && !line.trim().isEmpty()) {
+                                    final String cmd = line.trim();
+                                    Log.i(TAG, "GAIA-IPC-ABSTRACT-RECV : " + cmd);
+                                    runOnUiThread(() -> executeCubeCommand(cmd));
+                                }
+                            } finally {
+                                client.close();
+                            }
+                        }
+                    } catch (Throwable t) {
+                        if (bridgeRunning) Log.w(TAG, "GAIA-IPC-ACCEPT-ERR: " + t.getMessage());
+                    }
+                }
+            } catch (Throwable t) {
+                Log.e(TAG, "GAIA-IPC-SERVER-ERR: " + t.getMessage());
+            } finally {
+                if (server != null) {
+                    try { server.close(); } catch (Throwable ignored) {}
+                }
+            }
+        }, "GaiaAbstractIpc");
+        abstractIpcWatcher.setDaemon(true);
+        abstractIpcWatcher.start();
+
+        // 2. Fallback fichier legacy (mode compatibilité)
         Thread watcher = new Thread(() -> {
             while (bridgeRunning) {
                 try {
@@ -171,7 +647,7 @@ public class MainActivity extends NativeActivity {
                             runOnUiThread(() -> executeCubeCommand(cmd));
                         }
                     }
-                    Thread.sleep(35);
+                    Thread.sleep(100);
                 } catch (Throwable t) {
                     Log.e(TAG, "GAIA-IPC-ERR : " + t.getMessage());
                 }
@@ -179,6 +655,33 @@ public class MainActivity extends NativeActivity {
         }, "GaiaLaunchBridge");
         watcher.setDaemon(true);
         watcher.start();
+    }
+
+    private void triggerControllerHaptic(InputDevice dev, int ms, int amplitude) {
+        try {
+            if (dev != null) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    android.os.VibratorManager vm = dev.getVibratorManager();
+                    if (vm != null) {
+                        Vibrator vib = vm.getDefaultVibrator();
+                        if (vib != null && vib.hasVibrator()) {
+                            vib.vibrate(VibrationEffect.createOneShot(ms, amplitude));
+                            return;
+                        }
+                    }
+                }
+                Vibrator vib = dev.getVibrator();
+                if (vib != null && vib.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        vib.vibrate(VibrationEffect.createOneShot(ms, amplitude));
+                    } else {
+                        vib.vibrate(ms);
+                    }
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {}
+        triggerHaptic(ms);
     }
 
     private void triggerHaptic(int ms) {
@@ -194,14 +697,156 @@ public class MainActivity extends NativeActivity {
         } catch (Throwable ignored) {}
     }
 
+    private void dispatchLaunchTarget(String target) {
+        if (target == null || target.isEmpty()) return;
+        try {
+            if (target.startsWith("APP:")) {
+                triggerHaptic(28);
+                launchAndroidTvApp(target.substring(4));
+            } else if (target.startsWith("GAME:")) {
+                triggerHaptic(35);
+                String[] parts = target.substring(5).split(":");
+                if (parts.length >= 4) {
+                    launchRetroGame(parts[0], parts[1], parts[2], parts[3]);
+                }
+            } else if (target.startsWith("HDMI:")) {
+                triggerHaptic(28);
+                switchTvSource(target.substring(5));
+            } else if (target.startsWith("SYS:")) {
+                triggerHaptic(28);
+                executeCubeCommand(target.substring(4));
+            } else if (target.startsWith("MOONLIGHT:")) {
+                // 16. Streaming PC Puissance en 1-Clic (Moonlight / Sunshine)
+                triggerHaptic(35);
+                String[] parts = target.substring(10).split(":");
+                String appName = parts.length > 0 ? parts[0] : "Desktop";
+                String appId = parts.length > 1 ? parts[1] : "0";
+                String uuid = parts.length > 2 ? parts[2] : "";
+                launchMoonlightDirect(appName, appId, uuid);
+            } else if (target.startsWith("WAD:")) {
+                Log.i(TAG, "GAIA-LAUNCH-WAD-NATIVE : " + target);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "GAIA-DISPATCH-ERR: " + t.getMessage());
+        }
+    }
+
+    private void launchMoonlightDirect(String appName, String appId, String uuid) {
+        try {
+            // 2. Wake-on-LAN (WoL) avant Moonlight
+            sendWakeOnLanPacket();
+
+            Intent i = new Intent();
+            i.setComponent(new ComponentName("com.limelight", "com.limelight.ShortcutTrampoline"));
+            if (uuid != null && !uuid.isEmpty()) {
+                i.putExtra("UUID", uuid);
+            }
+            i.putExtra("Name", appName);
+            if (appId != null && !appId.isEmpty() && !appId.equals("0")) {
+                i.putExtra("AppId", appId);
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            startActivity(i);
+            overridePendingTransition(0, 0);
+            Log.i(TAG, "GAIA-MOONLIGHT-DIRECT -> " + appName);
+        } catch (Throwable t) {
+            Log.w(TAG, "GAIA-MOONLIGHT-FALLBACK: " + t.getMessage());
+            launchAndroidTvApp("com.limelight");
+        }
+    }
+
+    private void sendWakeOnLanPacket() {
+        new Thread(() -> {
+            try {
+                // Magic packet WoL (6x 0xFF + 16x MAC broadcast)
+                byte[] mac = new byte[] { (byte)0x70, (byte)0x85, (byte)0xC2, (byte)0x58, (byte)0x1B, (byte)0x9E };
+                byte[] bytes = new byte[102];
+                for (int i = 0; i < 6; i++) bytes[i] = (byte) 0xFF;
+                for (int i = 6; i < 102; i++) bytes[i] = mac[i % 6];
+                java.net.DatagramSocket socket = new java.net.DatagramSocket();
+                socket.setBroadcast(true);
+                java.net.DatagramPacket packet = new java.net.DatagramPacket(bytes, bytes.length, java.net.InetAddress.getByName("255.255.255.255"), 9);
+                socket.send(packet);
+                socket.close();
+                Log.i(TAG, "GAIA-WOL : Magic Packet WoL broadcast envoye (port 9)");
+            } catch (Throwable t) {
+                Log.w(TAG, "GAIA-WOL-ERR: " + t.getMessage());
+            }
+        }).start();
+    }
+
+    private void launchStockTvLauncher() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_MAIN);
+            intent.addCategory(Intent.CATEGORY_HOME);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            List<ResolveInfo> list = getPackageManager().queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
+            for (ResolveInfo info : list) {
+                String pkg = info.activityInfo.packageName;
+                if (!pkg.equals(getPackageName())) {
+                    Intent stockIntent = new Intent(Intent.ACTION_MAIN);
+                    stockIntent.addCategory(Intent.CATEGORY_HOME);
+                    stockIntent.setPackage(pkg);
+                    stockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(stockIntent);
+                    Log.i(TAG, "GAIA-FAILSAFE-FALLBACK-OK -> " + pkg);
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "GAIA-FAILSAFE-ERR: " + t.getMessage());
+        }
+    }
+
+    private void switchTvSource(String sourceId) {
+        try {
+            android.media.tv.TvInputManager tvMgr = (android.media.tv.TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
+            if (tvMgr != null) {
+                for (android.media.tv.TvInputInfo info : tvMgr.getTvInputList()) {
+                    if (info.getType() == android.media.tv.TvInputInfo.TYPE_HDMI &&
+                        (info.getId().toUpperCase().contains(sourceId.toUpperCase())
+                            || info.getId().endsWith("/" + sourceId))) {
+                        Intent hdmiIntent = new Intent(
+                            Intent.ACTION_VIEW,
+                            android.media.tv.TvContract.buildChannelUriForPassthroughInput(info.getId())
+                        );
+                        hdmiIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(hdmiIntent);
+                        Log.i(TAG, "GAIA-TVINPUT-OK -> " + info.getId());
+                        return;
+                    }
+                }
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "TvInputManager fallback: " + e.getMessage());
+        }
+        launchTclTvInput(sourceId);
+    }
+
     private void executeCubeCommand(String rawCmd) {
         try {
             if (rawCmd.startsWith("APP:")) {
                 triggerHaptic(28);
                 launchAndroidTvApp(rawCmd.substring(4));
+            } else if (rawCmd.startsWith("GAME:")) {
+                triggerHaptic(35);
+                String[] parts = rawCmd.substring(5).split(":");
+                if (parts.length >= 4) {
+                    launchRetroGame(parts[0], parts[1], parts[2], parts[3]);
+                }
             } else if (rawCmd.startsWith("HDMI:")) {
                 triggerHaptic(28);
                 launchTclTvInput(rawCmd.substring(5));
+            } else if (rawCmd.startsWith("SYS:")) {
+                triggerHaptic(28);
+                String act = rawCmd.substring(4).trim();
+                if (act.equals("gaia_settings")) {
+                    startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } else if (act.equals("gaia_vault")) {
+                    launchAndroidTvApp("com.tcl.ui_mediaCenter,com.ghisler.android.TotalCommander,com.lonelycatgames.Xplore,com.android.documentsui,com.tcl.multimedia,files,explorer");
+                }
+            } else if (rawCmd.startsWith("WAD:")) {
+                Log.i(TAG, "GAIA-WAD-CMD -> " + rawCmd);
             } else if (rawCmd.equals("WATCHNEXT:OPEN") && !lastWatchNextUri.isEmpty()) {
                 Intent i = Intent.parseUri(lastWatchNextUri, Intent.URI_INTENT_SCHEME);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -253,26 +898,165 @@ public class MainActivity extends NativeActivity {
         }
     }
 
-    private void launchAndroidTvApp(String candidatesCsv) {
-        // Routage direct RetroArch PS1 pour GTA 1 et GTA 2
-        if (candidatesCsv.contains("gta1") || candidatesCsv.contains("gta2")) {
-            String romPath = candidatesCsv.contains("gta1") ? "/sdcard/ROMs/PS1/gta1.chd" : "/sdcard/ROMs/PS1/gta2.chd";
-            String corePath = "/data/data/com.retroarch.ra32/cores/pcsx_rearmed_libretro_android.so";
-            try {
-                ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-                if (am != null) {
-                    am.killBackgroundProcesses("com.retroarch.ra32");
+    private void launchRetroGame(String id, String system, String core, String romTag) {
+        Log.i(TAG, "GAIA-LAUNCH-RETRO-GAME -> id=" + id + ", sys=" + system + ", core=" + core + ", tag=" + romTag);
+        String[] sysDirs = {
+            "/sdcard/ROMs/" + system,
+            "/storage/emulated/0/ROMs/" + system,
+            "/sdcard/RetroArch/roms/" + system,
+            "/sdcard/ROMs",
+            "/storage/emulated/0/ROMs"
+        };
+        String[] exts = {".chd", ".cue", ".bin", ".iso", ".pbp", ".sfc", ".smc", ".md", ".gen", ".zip", ".7z", ".wad"};
+
+        java.io.File romFile = null;
+        for (String dirPath : sysDirs) {
+            java.io.File d = new java.io.File(dirPath);
+            if (d.exists() && d.isDirectory()) {
+                java.io.File[] files = d.listFiles();
+                if (files != null) {
+                    for (java.io.File f : files) {
+                        String name = f.getName().toLowerCase();
+                        if (name.contains(romTag.toLowerCase())) {
+                            for (String ext : exts) {
+                                if (name.endsWith(ext)) {
+                                    romFile = f;
+                                    break;
+                                }
+                            }
+                        }
+                        if (romFile != null) break;
+                    }
                 }
-                Intent raIntent = new Intent();
-                raIntent.setComponent(new ComponentName("com.retroarch.ra32", "com.retroarch.browser.mainmenu.MainMenuActivity"));
-                raIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                raIntent.putExtra("ROM", romPath);
-                raIntent.putExtra("LIBRETRO", corePath);
-                Log.i(TAG, "GAIA-LAUNCH-RETROARCH -> ROM: " + romPath + ", CORE: " + corePath);
-                startActivity(raIntent);
+            }
+            if (romFile != null) break;
+        }
+
+        String coreName = core.endsWith(".so") ? core : (core + "_libretro_android.so");
+        String corePath = "/data/data/com.retroarch.ra32/cores/" + coreName;
+        if (!new java.io.File(corePath).exists()) {
+            java.io.File sdCore = new java.io.File("/sdcard/RetroArch/cores/" + coreName);
+            if (sdCore.exists()) corePath = sdCore.getAbsolutePath();
+            else {
+                java.io.File sdDl = new java.io.File("/sdcard/RetroArch/downloads/" + coreName);
+                if (sdDl.exists()) corePath = sdDl.getAbsolutePath();
+            }
+        }
+
+        if (romFile != null) {
+            try {
+                try {
+                    Runtime.getRuntime().exec(new String[]{"am", "force-stop", "com.retroarch.ra32"}).waitFor();
+                } catch (Throwable ignored) {}
+                Intent intent = new Intent(Intent.ACTION_MAIN);
+                intent.setComponent(new ComponentName(
+                    "com.retroarch.ra32",
+                    "com.retroarch.browser.retroactivity.RetroActivityFuture"
+                ));
+                intent.putExtra("ROM", romFile.getAbsolutePath());
+                intent.putExtra("LIBRETRO", corePath);
+                intent.putExtra("CONFIGFILE", "/storage/emulated/0/Android/data/com.retroarch.ra32/files/retroarch.cfg");
+                intent.putExtra("IME", "com.android.inputmethod.latin/.LatinIME");
+                intent.putExtra("DATADIR", "/data/data/com.retroarch.ra32");
+                intent.putExtra("APK", "/data/app/com.retroarch.ra32/base.apk");
+                intent.putExtra("SDCARD", "/storage/emulated/0");
+                intent.putExtra("EXTERNAL", "/storage/emulated/0/Android/data/com.retroarch.ra32/files");
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                Log.i(TAG, "GAIA-RETROARCH-FUTURE-RUN -> ROM: " + romFile.getAbsolutePath() + ", CORE: " + corePath);
+                startActivity(intent);
+                overridePendingTransition(0, 0);
                 return;
             } catch (Throwable e) {
-                Log.e(TAG, "GAIA-LAUNCH-RETROARCH-FAIL", e);
+                Log.e(TAG, "GAIA-RETROARCH-FAIL", e);
+            }
+        } else {
+            Log.w(TAG, "GAIA-ROM-NOT-FOUND -> " + romTag + " dans /sdcard/ROMs/" + system);
+            runOnUiThread(() -> {
+                try {
+                    android.widget.Toast.makeText(this, "Jeu " + id.toUpperCase() + " : Placez la ROM dans /sdcard/ROMs/" + system + "/", android.widget.Toast.LENGTH_LONG).show();
+                } catch (Throwable ignored) {}
+            });
+            launchAndroidTvApp("com.retroarch.ra32,com.retroarch,org.libretro.retroarch");
+        }
+    }
+
+    private void launchAndroidTvApp(String candidatesCsv) {
+        // Routage direct RetroArch multi-systèmes (PS1, SNES, Genesis, Arcade)
+        if (candidatesCsv.contains("retroarch") || candidatesCsv.contains("gta1") || candidatesCsv.contains("gta2")) {
+            String[] parts = candidatesCsv.split(",");
+            String gameTag = parts.length > 0 ? parts[parts.length - 1].trim().toLowerCase() : "";
+
+            if (!gameTag.isEmpty() && !gameTag.contains(".")) {
+                java.io.File romFile = null;
+                String coreName = "pcsx_rearmed_libretro_android.so";
+                String[] sysDirs = {"/sdcard/ROMs/PS1", "/sdcard/ROMs/SNES", "/sdcard/ROMs/Genesis", "/sdcard/ROMs/Arcade"};
+                String[] exts = {".cue", ".chd", ".bin", ".iso", ".pbp", ".sfc", ".smc", ".md", ".gen", ".zip"};
+
+                for (String sys : sysDirs) {
+                    for (String ext : exts) {
+                        java.io.File testF = new java.io.File(sys + "/" + gameTag + ext);
+                        if (testF.exists()) {
+                            romFile = testF;
+                            if (sys.contains("SNES")) coreName = "snes9x2010_libretro_android.so";
+                            else if (sys.contains("Genesis")) coreName = "genesis_plus_gx_libretro_android.so";
+                            else if (sys.contains("Arcade")) coreName = "fbneo_libretro_android.so";
+                            break;
+                        }
+                    }
+                    if (romFile != null) break;
+                }
+
+                if (romFile == null) {
+                    for (String sys : sysDirs) {
+                        java.io.File dir = new java.io.File(sys);
+                        if (dir.exists() && dir.isDirectory()) {
+                            java.io.File[] list = dir.listFiles();
+                            if (list != null) {
+                                for (java.io.File f : list) {
+                                    String name = f.getName().toLowerCase();
+                                    if (name.startsWith(gameTag)) {
+                                        romFile = f;
+                                        if (sys.contains("SNES")) coreName = "snes9x2010_libretro_android.so";
+                                        else if (sys.contains("Genesis")) coreName = "genesis_plus_gx_libretro_android.so";
+                                        else if (sys.contains("Arcade")) coreName = "fbneo_libretro_android.so";
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (romFile != null) break;
+                    }
+                }
+
+                if (romFile != null) {
+                    String romPath = romFile.getAbsolutePath();
+                    String corePath = "/data/data/com.retroarch.ra32/cores/" + coreName;
+                    if (!new java.io.File(corePath).exists()) {
+                        java.io.File sdCore = new java.io.File("/sdcard/RetroArch/cores/" + coreName);
+                        if (sdCore.exists()) {
+                            corePath = sdCore.getAbsolutePath();
+                        } else {
+                            java.io.File sdDlCore = new java.io.File("/sdcard/RetroArch/downloads/" + coreName);
+                            if (sdDlCore.exists()) corePath = sdDlCore.getAbsolutePath();
+                        }
+                    }
+
+                    try {
+                        try {
+                            Runtime.getRuntime().exec(new String[]{"am", "force-stop", "com.retroarch.ra32"}).waitFor();
+                        } catch (Throwable ignored) {}
+                        Intent raIntent = new Intent();
+                        raIntent.setComponent(new ComponentName("com.retroarch.ra32", "com.retroarch.browser.mainmenu.MainMenuActivity"));
+                        raIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                        raIntent.putExtra("ROM", romPath);
+                        raIntent.putExtra("LIBRETRO", corePath);
+                        Log.i(TAG, "GAIA-LAUNCH-RETROARCH -> ROM: " + romPath + ", CORE: " + corePath);
+                        startActivity(raIntent);
+                        return;
+                    } catch (Throwable e) {
+                        Log.e(TAG, "GAIA-LAUNCH-RETROARCH-FAIL", e);
+                    }
+                }
             }
         }
 
@@ -334,5 +1118,70 @@ public class MainActivity extends NativeActivity {
         } catch (Throwable e) {
             launchAndroidTvApp("com.tcl.tv,com.tcl.tvinput,tv");
         }
+    }
+
+    // === GAIA-TV OS : TIROIR 64 APPS + WATCHNEXT + MODE ECRAN ETEINT (AUDIO SEUL) ===
+    private void exportAllInstalledTvApps() {
+        new Thread(() -> {
+            try {
+                try { nativeClearInstalledApps(); } catch (Throwable ignored) {}
+                android.content.pm.PackageManager pm = getPackageManager();
+                android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_MAIN, null);
+                intent.addCategory(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER);
+                java.util.List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(intent, 0);
+                StringBuilder listSb = new StringBuilder();
+                int limit = Math.min(apps.size(), 64);
+                for (int i = 0; i < limit; i++) {
+                    android.content.pm.ResolveInfo ri = apps.get(i);
+                    String pkg = ri.activityInfo.packageName;
+                    String lbl = ri.loadLabel(pm).toString().replace("|", " ");
+                    listSb.append(pkg).append('|').append(lbl).append('\n');
+                    try { nativeRegisterInstalledApp(lbl, pkg); } catch (Throwable ignored) {}
+                }
+                java.nio.file.Files.write(
+                    new java.io.File(getFilesDir(), "installed_apps.txt").toPath(),
+                    listSb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                );
+                android.util.Log.i("GAIA-APPS", "Tiroir dynamique exporté : " + limit + " apps");
+            } catch (Exception e) {
+                android.util.Log.w("GAIA-APPS", "Export apps: " + e.getMessage());
+            }
+        }, "gaia-all-apps").start();
+    }
+
+    private void syncWatchNextPrograms() {
+        new Thread(() -> {
+            try {
+                try { nativeClearWatchNext(); } catch (Throwable ignored) {}
+                android.net.Uri uri = android.net.Uri.parse("content://android.media.tv/watch_next_program");
+                android.database.Cursor c = getContentResolver().query(
+                    uri, new String[]{"title", "intent_uri"}, null, null, null
+                );
+                if (c != null) {
+                    StringBuilder sb = new StringBuilder();
+                    while (c.moveToNext()) {
+                        String title = c.getString(0);
+                        String intentUri = c.getString(1);
+                        if (title != null && intentUri != null) {
+                            sb.append(title.replace("|", " ")).append('|').append(intentUri).append('\n');
+                            try { nativeRegisterWatchNext(title, intentUri); } catch (Throwable ignored) {}
+                        }
+                    }
+                    c.close();
+                    java.nio.file.Files.write(
+                        new java.io.File(getFilesDir(), "watch_next.txt").toPath(),
+                        sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                    );
+                }
+            } catch (Exception ignored) {}
+        }, "gaia-watch-next").start();
+    }
+
+    public void setAudioOnlyScreenDim(boolean dim) {
+        runOnUiThread(() -> {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.screenBrightness = dim ? 0.01f : -1.0f;
+            getWindow().setAttributes(lp);
+        });
     }
 }

@@ -351,6 +351,7 @@ impl Modules90State {
                     10 => "Ping LAN 10.0.0.1 < 1 ms · Wi-Fi 6 OK",
                     32 => "Synchronisation .dsg & saves lancée",
                     35 => "Signal HDMI-CEC envoyé aux appareils",
+                    65 => crate::jni_bridge::read_av_capabilities().summary_label(),
                     _ => "Action exécutée avec succès",
                 };
                 self.last_status = msg;
