@@ -648,31 +648,27 @@ impl ApplicationHandler for AppDesktop {
                                 );
                                 fonts.flush(gl);
                             } else {
-                                // Mode Écran de Veille : Terre 3D Interactive sur PC (hors auto-test) + Ardoise Zen
-                                if !self.auto_test_mode {
-                                    if let Some(pipe) = &mut self.live_pipe {
+                                // Carte NASA 2K réelle en fond du cadre central Chalkboard (554, 110, 750, 860)
+                                if let Some(pipe) = &mut self.live_pipe {
+                                    if let Some(ref sg) = pipe.solar_globe {
+                                        let sx = fb_w as f32 / 1920.0;
+                                        let sy = fb_h as f32 / 1080.0;
+                                        let vx = (554.0 * sx) as i32;
+                                        let vw = (750.0 * sx) as i32;
+                                        let vh = (860.0 * sy) as i32;
+                                        let vy = (fb_h as i32 - ((110.0 + 860.0) * sy) as i32).max(0);
                                         gl.disable(glow::DEPTH_TEST);
                                         gl.disable(glow::BLEND);
-                                        pipe.earth_screensaver.update(dt);
+                                        gl.viewport(vx, vy, vw.max(1), vh.max(1));
+                                        let prev_morph = self.state.solar.map_morph;
+                                        self.state.solar.map_morph = 1.0;
                                         let t_now = std::time::SystemTime::now()
                                             .duration_since(std::time::UNIX_EPOCH)
                                             .map(|d| d.as_secs_f32())
                                             .unwrap_or(t);
-                                        let utc_hours = (t_now % 86400.0) / 3600.0;
-                                        let (_a, _b, _w, alpha_deg, _, _) =
-                                            gaia::day_cycle::compute_quebec_solar_cycle(t_now as i64);
-                                        let sin_a = alpha_deg.to_radians().sin();
-                                        let cos_a = alpha_deg.to_radians().cos();
-                                        let sun_dir = [cos_a * 0.82, sin_a, cos_a * 0.57];
-                                        pipe.earth_screensaver.render(
-                                            gl,
-                                            pipe.quad_vao,
-                                            t_now,
-                                            utc_hours,
-                                            sun_dir,
-                                            [0.8168, -1.2427],
-                                            0.35,
-                                        );
+                                        sg.render(gl, &self.state.solar, vw as f32 / vh.max(1) as f32, t_now);
+                                        self.state.solar.map_morph = prev_morph;
+                                        gl.viewport(0, 0, fb_w as i32, fb_h as i32);
                                     }
                                 }
 

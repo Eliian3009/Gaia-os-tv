@@ -1020,32 +1020,40 @@ pub unsafe fn upload_etc2_texture(
 
 impl SolarGlobeRenderer {
     unsafe fn load_rgb_tex(gl: &glow::Context, tex: glow::Texture, candidates: &[&str]) {
-        const RGB_SIZE: usize = 1024 * 512 * 3;
+        const RGB_1K: usize = 1024 * 512 * 3;
+        const RGB_2K: usize = 2048 * 1024 * 3;
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::REPEAT as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
         for &p in candidates {
             if let Ok(bytes) = std::fs::read(p) {
-                if bytes.len() >= RGB_SIZE {
-                    gl.tex_image_2d(
-                        glow::TEXTURE_2D,
-                        0,
-                        glow::RGB8 as i32,
-                        1024,
-                        512,
-                        0,
-                        glow::RGB,
-                        glow::UNSIGNED_BYTE,
-                        Some(&bytes[..RGB_SIZE]),
-                    );
-                    log::info!("GAIA-SOLAR-RGB : Texture chargée depuis {}", p);
-                    return;
-                }
+                let (w, h, sz) = if bytes.len() >= RGB_2K {
+                    (2048, 1024, RGB_2K)
+                } else if bytes.len() >= RGB_1K {
+                    (1024, 512, RGB_1K)
+                } else {
+                    continue;
+                };
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGB8 as i32,
+                    w,
+                    h,
+                    0,
+                    glow::RGB,
+                    glow::UNSIGNED_BYTE,
+                    Some(&bytes[..sz]),
+                );
+                gl.generate_mipmap(glow::TEXTURE_2D);
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR as i32);
+                log::info!("GAIA-SOLAR-RGB : Texture {}x{} chargée depuis {}", w, h, p);
+                return;
             }
         }
-        let dummy = vec![12u8; RGB_SIZE];
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+        let dummy = vec![12u8; RGB_1K];
         gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGB8 as i32, 1024, 512, 0, glow::RGB, glow::UNSIGNED_BYTE, Some(&dummy));
     }
 
@@ -1108,6 +1116,8 @@ impl SolarGlobeRenderer {
                 gl,
                 earth_day_tex,
                 &[
+                    "assets/earth_day_2048x1024.raw_rgb",
+                    "C:/GAIA-TV/gaia-native/assets/earth_day_2048x1024.raw_rgb",
                     "assets/earth_day_1024x512.raw_rgb",
                     "C:/GAIA-TV/gaia-native/assets/earth_day_1024x512.raw_rgb",
                 ],
@@ -1116,6 +1126,8 @@ impl SolarGlobeRenderer {
                 gl,
                 earth_night_tex,
                 &[
+                    "assets/earth_night_2048x1024.raw_rgb",
+                    "C:/GAIA-TV/gaia-native/assets/earth_night_2048x1024.raw_rgb",
                     "assets/earth_night_1024x512.raw_rgb",
                     "C:/GAIA-TV/gaia-native/assets/earth_night_1024x512.raw_rgb",
                 ],
@@ -1598,7 +1610,7 @@ pub unsafe fn render_solar_hud<FText>(
     let card_x = 48.0 * sx;
     let card_y = 48.0 * sy;
     let card_w = 540.0 * sx;
-    let card_h = 240.0 * sy;
+    let card_h = 268.0 * sy;
     // Fond verre nocturne éthéré avec liseré cyan céleste
     batcher.push_px_quad(card_x, card_y, card_w, card_h, vp_w, vp_h, [0.012, 0.022, 0.045, 0.84]);
     batcher.push_px_quad(card_x, card_y, card_w, 2.0 * sy, vp_w, vp_h, [0.35, 0.82, 1.0, 0.88]);
@@ -1656,6 +1668,15 @@ pub unsafe fn render_solar_hud<FText>(
     let mut zoom_buf = SolarStackBuf::<64>::new();
     let _ = write!(zoom_buf, "Caméra : {:.2} R · Pays : {}/{}", state.cam_dist, state.selected_country_idx + 1, COUNTRIES.len());
     draw_text_fn(zoom_buf.as_str(), card_x + 24.0 * sx, card_y + 204.0 * sy, 0.85, [0.55, 0.60, 0.70, 0.75]);
+
+    // Télémétrie ISS & Phase Lunaire en direct
+    let iss_lat = ephem.iss_dir[1].clamp(-1.0, 1.0).asin().to_degrees();
+    let iss_lon = ephem.iss_dir[2].atan2(ephem.iss_dir[0]).to_degrees();
+    let iss_ns = if iss_lat >= 0.0 { 'N' } else { 'S' };
+    let iss_ew = if iss_lon >= 0.0 { 'E' } else { 'O' };
+    let mut iss_buf = SolarStackBuf::<80>::new();
+    let _ = write!(iss_buf, "ISS : {:.1}°{}, {:.1}°{} · Lune : {:.0}%", iss_lat.abs(), iss_ns, iss_lon.abs(), iss_ew, ephem.moon_illumination * 100.0);
+    draw_text_fn(iss_buf.as_str(), card_x + 24.0 * sx, card_y + 234.0 * sy, 0.85, [0.45, 0.85, 1.0, 0.88]);
 
     // Légende de commandes en bas
     let legend = "D-Pad : Pivoter · LT / RT : Zoom · LB / RB : Pays Précédent / Suivant · RETOUR : Quitter";

@@ -930,6 +930,22 @@ impl ZeroAllocUiBatcher {
 
     }
 
+    /// Dessine les quads du batcher avec le shader déjà actif (ex. `pipe.glass_prog`) sans écraser le blend_func.
+    pub unsafe fn flush_with_current_program(&mut self, gl: &glow::Context) {
+        use glow::HasContext;
+        if self.count == 0 {
+            return;
+        }
+        gl.disable(glow::DEPTH_TEST);
+        gl.bind_vertex_array(Some(self.vao));
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
+        let slice = &self.verts[..self.count];
+        gl.buffer_sub_data_u8_slice(glow::ARRAY_BUFFER, 0, bytemuck::cast_slice(slice));
+        gl.draw_arrays(glow::TRIANGLES, 0, self.count as i32);
+        gl.bind_vertex_array(None);
+        self.count = 0;
+    }
+
 }
 
 
@@ -3155,7 +3171,7 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
     pipe.glass_u.upload_sun(gl, 0.42, [0.035, 0.055, 0.10], 0.56 * modal_tf.alpha, panel_w, panel_h, 34.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
     batcher.begin();
     batcher.push_px_quad(px0, py0, panel_w, panel_h, vp_w, vp_h, [0.035, 0.055, 0.10, 0.56 * modal_tf.alpha]);
-    batcher.flush(gl);
+    batcher.flush_with_current_program(gl);
 
     // Séparateur d'en-tête discret à l'intérieur du panneau
     batcher.begin();
@@ -3171,10 +3187,15 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
             [0.055, 0.075, 0.12]
         };
         let alpha = (if is_sel { 0.66 } else { 0.44 }) * modal_tf.alpha;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
         pipe.glass_u.upload_sun(gl, focus, tint, alpha, w, h, rad, vp_w, vp_h, atmo.sun_pos_uv);
         batcher.begin();
         batcher.push_px_quad(x, y, w, h, vp_w, vp_h, [tint[0], tint[1], tint[2], alpha]);
-        batcher.flush(gl);
+        batcher.flush_with_current_program(gl);
     };
 
     let sel = shell.folders.selected_idx;
@@ -4007,9 +4028,9 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
 
 
-    // Cadre de la carte avec grille de coordonnées
-
-    batcher.push_px_quad(map_x, map_y, map_w, map_h, vp_w, vp_h, [0.038, 0.048, 0.065, 0.85]);
+    // Cadre de la carte avec grille de coordonnées (translucide sur PC pour laisser voir la carte NASA 2K)
+    let map_bg_alpha = if cfg!(target_os = "android") { 0.85 } else { 0.14 };
+    batcher.push_px_quad(map_x, map_y, map_w, map_h, vp_w, vp_h, [0.038, 0.048, 0.065, map_bg_alpha]);
 
     // Cadre extérieur carte
 
@@ -4039,34 +4060,36 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
 
 
-    // Tracé vectoriel épuré de la carte tactique (grille fine 15° + contours continentaux discrets)
+    // Tracé vectoriel épuré de la carte tactique (grille fine ; rectangles masqués sur PC car carte NASA 2K active)
     for k in 1..6 {
         let f = (k as f32) / 6.0;
-        batcher.push_px_quad(map_x, map_y + map_h * f, map_w, 1.0, vp_w, vp_h, [0.42, 0.58, 0.78, 0.10]);
-        batcher.push_px_quad(map_x + map_w * f, map_y, 1.0, map_h, vp_w, vp_h, [0.42, 0.58, 0.78, 0.10]);
+        batcher.push_px_quad(map_x, map_y + map_h * f, map_w, 1.0, vp_w, vp_h, [0.42, 0.58, 0.78, 0.14]);
+        batcher.push_px_quad(map_x + map_w * f, map_y, 1.0, map_h, vp_w, vp_h, [0.42, 0.58, 0.78, 0.14]);
     }
-    let cont_c = [0.28, 0.44, 0.62, 0.18];
-    let cont_edge = [0.45, 0.72, 0.95, 0.32];
-    let regions: [(f32, f32, f32, f32); 10] = [
-        (0.11, 0.58, 0.21, 0.22), // Amérique du Nord
-        (0.24, 0.20, 0.12, 0.30), // Amérique du Sud
-        (0.34, 0.77, 0.08, 0.10), // Groenland
-        (0.45, 0.64, 0.12, 0.18), // Europe
-        (0.46, 0.28, 0.16, 0.30), // Afrique
-        (0.58, 0.54, 0.30, 0.28), // Asie & Sibérie
-        (0.65, 0.39, 0.08, 0.14), // Inde
-        (0.75, 0.36, 0.10, 0.13), // Asie du Sud-Est
-        (0.86, 0.57, 0.04, 0.09), // Japon
-        (0.78, 0.17, 0.13, 0.15), // Australie
-    ];
-    for &(rx, ry, rw, rh) in &regions {
-        let x = map_x + map_w * rx;
-        let y = map_y + map_h * ry;
-        let w = map_w * rw;
-        let h = map_h * rh;
-        batcher.push_px_quad(x, y, w, h, vp_w, vp_h, cont_c);
-        batcher.push_px_quad(x, y, w, 1.0, vp_w, vp_h, cont_edge);
-        batcher.push_px_quad(x, y + h - 1.0, w, 1.0, vp_w, vp_h, cont_edge);
+    if cfg!(target_os = "android") {
+        let cont_c = [0.28, 0.44, 0.62, 0.18];
+        let cont_edge = [0.45, 0.72, 0.95, 0.32];
+        let regions: [(f32, f32, f32, f32); 10] = [
+            (0.11, 0.58, 0.21, 0.22), // Amérique du Nord
+            (0.24, 0.20, 0.12, 0.30), // Amérique du Sud
+            (0.34, 0.77, 0.08, 0.10), // Groenland
+            (0.45, 0.64, 0.12, 0.18), // Europe
+            (0.46, 0.28, 0.16, 0.30), // Afrique
+            (0.58, 0.54, 0.30, 0.28), // Asie & Sibérie
+            (0.65, 0.39, 0.08, 0.14), // Inde
+            (0.75, 0.36, 0.10, 0.13), // Asie du Sud-Est
+            (0.86, 0.57, 0.04, 0.09), // Japon
+            (0.78, 0.17, 0.13, 0.15), // Australie
+        ];
+        for &(rx, ry, rw, rh) in &regions {
+            let x = map_x + map_w * rx;
+            let y = map_y + map_h * ry;
+            let w = map_w * rw;
+            let h = map_h * rh;
+            batcher.push_px_quad(x, y, w, h, vp_w, vp_h, cont_c);
+            batcher.push_px_quad(x, y, w, 1.0, vp_w, vp_h, cont_edge);
+            batcher.push_px_quad(x, y + h - 1.0, w, 1.0, vp_w, vp_h, cont_edge);
+        }
     }
 
 

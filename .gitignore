@@ -17,6 +17,15 @@ quake_src/
 *.gaia_bak
 *.png
 *.zip
+*.rgba
+*.log
+*.pre_*
+apply_*.py
+backups/
+inspect_out/
+cache_apks/
+hs_err_*
+replay_*
 .env
 .env.*
 *credential*
