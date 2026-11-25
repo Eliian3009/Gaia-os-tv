@@ -390,14 +390,31 @@ void main() {
         // Parallaxe multi-plans : ciel infini (0.008) -> Mont Fuji (0.025) -> premier plan Torii/Pagode (0.044)
         float parallax_scale = mix(0.008, 0.044, depth);
         vec2 uv = clamp((uv_flipped - 0.5) * 0.96 + 0.5 + vec2(u_cam.x, -u_cam.y) * parallax_scale, 0.002, 0.998);
-        // Supersampling RGSS 4-tap anti-crénelage (critique pour 4K ETC2 -> 1080p sans mipmaps sur TV)
-        vec2 duv1 = vec2(0.00018, 0.00058);
-        vec2 duv2 = vec2(-0.00058, 0.00018);
-        vec3 a = (texture(u_bg_a, uv + duv1).rgb + texture(u_bg_a, uv - duv1).rgb
-                + texture(u_bg_a, uv + duv2).rgb + texture(u_bg_a, uv - duv2).rgb) * 0.25;
-        vec3 b = (texture(u_bg_b, uv + duv1).rgb + texture(u_bg_b, uv - duv1).rgb
-                + texture(u_bg_b, uv + duv2).rgb + texture(u_bg_b, uv - duv2).rgb) * 0.25;
-        col = mix(a, b, u_weight);
+        // AMD FidelityFX CAS (Contrast Adaptive Sharpening) temps réel sur le mélange 4K
+        vec2 tx = vec2(0.00028, 0.00050);
+        vec3 c_a = texture(u_bg_a, uv).rgb;
+        vec3 n_a = texture(u_bg_a, uv + vec2(0.0, tx.y)).rgb;
+        vec3 s_a = texture(u_bg_a, uv - vec2(0.0, tx.y)).rgb;
+        vec3 e_a = texture(u_bg_a, uv + vec2(tx.x, 0.0)).rgb;
+        vec3 w_a = texture(u_bg_a, uv - vec2(tx.x, 0.0)).rgb;
+
+        vec3 c_b = texture(u_bg_b, uv).rgb;
+        vec3 n_b = texture(u_bg_b, uv + vec2(0.0, tx.y)).rgb;
+        vec3 s_b = texture(u_bg_b, uv - vec2(0.0, tx.y)).rgb;
+        vec3 e_b = texture(u_bg_b, uv + vec2(tx.x, 0.0)).rgb;
+        vec3 w_b = texture(u_bg_b, uv - vec2(tx.x, 0.0)).rgb;
+
+        vec3 c = mix(c_a, c_b, u_weight);
+        vec3 n = mix(n_a, n_b, u_weight);
+        vec3 s = mix(s_a, s_b, u_weight);
+        vec3 e = mix(e_a, e_b, u_weight);
+        vec3 w = mix(w_a, w_b, u_weight);
+
+        vec3 mn = min(c, min(min(n, s), min(e, w)));
+        vec3 mx = max(c, max(max(n, s), max(e, w)));
+        vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0);
+        vec3 w_cas = -0.15 * sqrt(amp);
+        col = clamp((c + (n + s + e + w) * w_cas) / (1.0 + 4.0 * w_cas), 0.0, 1.0);
         if (dot(col, vec3(1.0)) < 0.02) {
             col = eval_procedural_landscape(v_uv);
         } else {
