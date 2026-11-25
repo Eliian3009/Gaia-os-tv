@@ -413,8 +413,8 @@ void main() {
         vec3 mn = min(c, min(min(n, s), min(e, w)));
         vec3 mx = max(c, max(max(n, s), max(e, w)));
         vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0);
-        vec3 w_cas = -0.15 * sqrt(amp);
-        col = clamp((c + (n + s + e + w) * w_cas) / (1.0 + 4.0 * w_cas), 0.0, 1.0);
+        vec3 w_cas = -0.10 * sqrt(amp);
+        col = clamp((c + (n + s + e + w) * w_cas) / (1.0 + 4.0 * w_cas), mn, mx);
         if (dot(col, vec3(1.0)) < 0.02) {
             col = eval_procedural_landscape(v_uv);
         } else {
