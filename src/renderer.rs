@@ -3976,9 +3976,16 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
 
 
-    // 1. Fond Ardoise Noble avec cadre craie
-
-    batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.024, 0.030, 0.040, 1.0]);
+    // 1. Fond Ardoise Noble avec fenêtre ouverte sur la carte NASA 2K au centre sur PC
+    let bg_c = [0.024, 0.030, 0.040, 1.0];
+    if cfg!(target_os = "android") {
+        batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, bg_c);
+    } else {
+        batcher.push_px_quad(0.0, 0.0, vp_w, 110.0, vp_w, vp_h, bg_c);
+        batcher.push_px_quad(0.0, 970.0, vp_w, (vp_h - 970.0).max(0.0), vp_w, vp_h, bg_c);
+        batcher.push_px_quad(0.0, 110.0, 554.0, 860.0, vp_w, vp_h, bg_c);
+        batcher.push_px_quad(1304.0, 110.0, (vp_w - 1304.0).max(0.0), 860.0, vp_w, vp_h, bg_c);
+    }
 
 
 

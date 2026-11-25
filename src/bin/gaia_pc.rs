@@ -655,8 +655,8 @@ impl ApplicationHandler for AppDesktop {
                                         let sy = fb_h as f32 / 1080.0;
                                         let vx = (554.0 * sx) as i32;
                                         let vw = (750.0 * sx) as i32;
-                                        let vh = (860.0 * sy) as i32;
-                                        let vy = (fb_h as i32 - ((110.0 + 860.0) * sy) as i32).max(0);
+                                        let vh = (440.0 * sy) as i32;
+                                        let vy = (fb_h as i32 - ((320.0 + 440.0) * sy) as i32).max(0);
                                         gl.disable(glow::DEPTH_TEST);
                                         gl.disable(glow::BLEND);
                                         gl.viewport(vx, vy, vw.max(1), vh.max(1));

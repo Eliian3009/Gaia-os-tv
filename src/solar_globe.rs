@@ -931,7 +931,7 @@ void main() {
     vec2 map_uv = (v_uv - vec2(0.06, 0.12)) / vec2(0.88, 0.76);
     if (map_uv.x >= 0.0 && map_uv.x <= 1.0 && map_uv.y >= 0.0 && map_uv.y <= 1.0) {
         float lon = (map_uv.x - 0.5) * TAU;
-        float lat = (0.5 - map_uv.y) * PI;
+        float lat = (map_uv.y - 0.5) * PI;
         vec3 n_flat = latlon_to_dir(lat, lon);
         col_2d = shade_earth(n_flat, n_flat, sun_dir, true);
     }
