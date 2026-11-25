@@ -9,6 +9,55 @@ use std::sync::Arc;
 pub static AUDIO_MUTED: AtomicBool = AtomicBool::new(true);
 pub static MASTER_VOLUME_PCT: AtomicU8 = AtomicU8::new(0);
 pub static NIGHT_DIM_FACTOR_MILLI: AtomicU32 = AtomicU32::new(0);
+pub static AMBIENT_RAIN_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub static ZEN_CHIME_ENV: AtomicU32 = AtomicU32::new(0);
+
+#[inline]
+pub fn set_ambient_rain(active: bool) {
+    AMBIENT_RAIN_ACTIVE.store(active, Ordering::Relaxed);
+}
+
+#[inline]
+pub fn trigger_zen_chime() {
+    ZEN_CHIME_ENV.store(48000, Ordering::Relaxed);
+}
+
+/// Synthèse temps réel 0-allocation : #28 Ambiance Pluie/Feu (bruit rose filtré) + #53 Carillon Zen FM OPL2.
+pub fn fill_ambient_audio_samples(out: &mut [f32], rng: &mut u32, pink_b: &mut [f32; 3], phase_idx: &mut u32) {
+    let rain_on = AMBIENT_RAIN_ACTIVE.load(Ordering::Relaxed);
+    let mut chime_rem = ZEN_CHIME_ENV.load(Ordering::Relaxed);
+    if !rain_on && chime_rem == 0 {
+        for s in out.iter_mut() {
+            *s = 0.0;
+        }
+        return;
+    }
+
+    for sample in out.iter_mut() {
+        let mut v = 0.0f32;
+        if rain_on {
+            *rng ^= *rng << 13;
+            *rng ^= *rng >> 17;
+            *rng ^= *rng << 5;
+            let white = ((*rng as i32) as f32) * (1.0 / 2_147_483_648.0);
+            pink_b[0] = 0.99765 * pink_b[0] + white * 0.0990460;
+            pink_b[1] = 0.96300 * pink_b[1] + white * 0.2965164;
+            pink_b[2] = 0.57000 * pink_b[2] + white * 1.0526913;
+            v += (pink_b[0] + pink_b[1] + pink_b[2] + white * 0.1848) * 0.035;
+        }
+        if chime_rem > 0 {
+            let t = (48000 - chime_rem) as f32 / 48000.0;
+            let env = (-3.5 * t).exp();
+            let mod_sig = (core::f32::consts::TAU * 1056.0 * t).sin() * 1.4 * (-6.0 * t).exp();
+            let carrier = (core::f32::consts::TAU * 528.0 * t + mod_sig).sin();
+            v += carrier * env * 0.22;
+            chime_rem -= 1;
+            *phase_idx = phase_idx.wrapping_add(1);
+        }
+        *sample = v.clamp(-0.85, 0.85);
+    }
+    ZEN_CHIME_ENV.store(chime_rem, Ordering::Relaxed);
+}
 
 #[inline]
 pub fn is_audio_muted() -> bool {
@@ -200,15 +249,17 @@ impl HotelAudioEngine {
                 .format(AudioFormat::PCM_Float)
                 .channel_count(1)
                 .sample_rate(48000)
-                .data_callback(Box::new(move |_stream, data, num_frames| {
-                    let out = unsafe {
-                        std::slice::from_raw_parts_mut(data as *mut f32, num_frames as usize)
-                    };
-                    // Silence absolu : boucle de musique supprimée, sons d'interface coupés
-                    for sample in out.iter_mut() {
-                        *sample = 0.0;
+                .data_callback(Box::new({
+                    let mut rng: u32 = 0x1357_9BDF;
+                    let mut pink_b = [0.0f32; 3];
+                    let mut phase_idx: u32 = 0;
+                    move |_stream, data, num_frames| {
+                        let out = unsafe {
+                            std::slice::from_raw_parts_mut(data as *mut f32, num_frames as usize)
+                        };
+                        fill_ambient_audio_samples(out, &mut rng, &mut pink_b, &mut phase_idx);
+                        AudioCallbackResult::Continue
                     }
-                    AudioCallbackResult::Continue
                 }))
                 .open_stream()
                 .ok()?;
@@ -258,5 +309,31 @@ impl HotelAudioEngine {
     #[inline]
     pub fn set_zone(&self, z: u32) {
         self.zone_id.store(z, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ambient_pink_noise_and_zen_chime_zero_alloc() {
+        let mut buf = [0.0f32; 256];
+        let mut rng = 0x2468_ACE1u32;
+        let mut pink = [0.0f32; 3];
+        let mut phase = 0u32;
+
+        set_ambient_rain(false);
+        ZEN_CHIME_ENV.store(0, Ordering::Relaxed);
+        fill_ambient_audio_samples(&mut buf, &mut rng, &mut pink, &mut phase);
+        assert!(buf.iter().all(|&s| s == 0.0));
+
+        set_ambient_rain(true);
+        trigger_zen_chime();
+        fill_ambient_audio_samples(&mut buf, &mut rng, &mut pink, &mut phase);
+        assert!(buf.iter().any(|&s| s != 0.0));
+        assert!(buf.iter().all(|&s| s.abs() <= 0.85));
+        set_ambient_rain(false);
+        ZEN_CHIME_ENV.store(0, Ordering::Relaxed);
     }
 }

@@ -290,6 +290,11 @@ impl Modules90State {
         match spec.kind {
             ModuleKind::Toggle => {
                 self.active_flags[idx] = !self.active_flags[idx];
+                if id == 28 {
+                    crate::audio::set_ambient_rain(self.active_flags[idx]);
+                } else if id == 53 && self.active_flags[idx] {
+                    crate::audio::trigger_zen_chime();
+                }
                 let msg = if self.active_flags[idx] { "Module ACTIVÉ" } else { "Module DÉSACTIVÉ" };
                 self.last_status = msg;
                 (spec.name, msg)

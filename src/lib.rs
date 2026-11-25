@@ -11,8 +11,7 @@ pub mod gaia_phases_21_30;
 pub mod gaia_future;
 pub mod radial_ui;
 pub mod chalkboard_news;
-#[cfg(target_os = "android")]
-mod audio;
+pub mod audio;
 #[cfg(target_os = "android")]
 pub mod audio_music;
 #[cfg(target_os = "android")]

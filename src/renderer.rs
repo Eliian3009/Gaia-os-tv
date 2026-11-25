@@ -4468,7 +4468,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
 
 
-static WASHI_BG_BYTES: &[u8] = include_bytes!("../assets/washi_sumie_960x540.raw_rgba");
+static WASHI_BG_BYTES: &[u8] = include_bytes!("../assets/washi_sumie_640x360.raw_rgba");
 
 struct WashiBgPipeline {
     tex: glow::Texture,
@@ -4513,8 +4513,8 @@ unsafe fn ensure_washi_pipe(gl: &glow::Context) -> &'static WashiBgPipeline {
             glow::TEXTURE_2D,
             0,
             glow::RGBA8 as i32,
-            960,
-            540,
+            640,
+            360,
             0,
             glow::RGBA,
             glow::UNSIGNED_BYTE,
