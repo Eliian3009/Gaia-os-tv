@@ -46,11 +46,11 @@ impl LibretroCoreHandle {
         let n = b.len().min(127);
         c_name[..n].copy_from_slice(&b[..n]);
         unsafe {
-            let h = libc::dlopen(c_name.as_ptr() as *const libc::ffi::c_char, libc::RTLD_NOW);
+            let h = libc::dlopen(c_name.as_ptr() as *const libc::c_char, libc::RTLD_NOW);
             if h.is_null() {
                 return Self::default();
             }
-            let ver_sym = libc::dlsym(h, b"retro_api_version\0".as_ptr() as *const libc::ffi::c_char);
+            let ver_sym = libc::dlsym(h, b"retro_api_version\0".as_ptr() as *const libc::c_char);
             let api_version = if !ver_sym.is_null() {
                 let f: extern "C" fn() -> u32 = core::mem::transmute(ver_sym);
                 f()
