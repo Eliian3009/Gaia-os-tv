@@ -795,78 +795,113 @@ fn spawn_second_screen_server(tv_ip: String) {
                 "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,user-scalable=no'>\
                 <title>GAIA-TV OS · Télécommande Salon</title>\
                 <style>\
-                body{{background:#080706;color:#f5c242;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;margin:0;padding:12px;text-align:center}}\
-                h2{{margin:6px 0;color:#ffaa22;font-size:1.3rem;letter-spacing:1px}}\
-                .card{{background:#120e0a;border:1px solid #d49522;border-radius:12px;padding:10px;margin:8px auto;max-width:440px;font-size:0.88rem;box-shadow:0 4px 12px rgba(0,0,0,0.5)}}\
-                .dpad{{margin:12px auto;max-width:320px}}\
-                .row{{display:flex;justify-content:center;gap:8px;margin-bottom:8px}}\
-                .btn{{flex:1;height:54px;background:#1e1710;color:#ffaa22;border:2px solid #ff7711;border-radius:12px;font-size:16px;font-weight:bold;cursor:pointer;touch-action:manipulation;transition:all 0.1s}}\
-                .btn:active{{background:#ff7711;color:#000;transform:scale(0.96)}}\
-                .btn-ok{{background:#d49522;color:#000;border-color:#ffcc44}}\
-                .btn-act{{height:44px;font-size:13px;border-color:#885522;color:#eedd88;background:#16100a}}\
-                .hub-title{{margin:18px 0 8px;color:#ffaa22;font-size:1.1rem;text-align:left;max-width:440px;margin-left:auto;margin-right:auto}}\
-                .grid-games{{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-width:440px;margin:0 auto 20px}}\
-                .gbtn{{background:#13100c;color:#f0f0f0;border:1px solid #33261a;border-radius:8px;padding:8px 6px;text-align:left;cursor:pointer;font-size:12px;display:flex;flex-direction:column;gap:2px}}\
-                .gbtn b{{color:#ffcc66;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-                .gbtn small{{color:#998877;font-size:10px}}\
-                .gbtn:active{{background:#332211;transform:scale(0.97)}}\
+                *{{box-sizing:border-box;-webkit-tap-highlight-color:transparent}}\
+                body{{background:radial-gradient(circle at 18% 8%,rgba(56,189,248,0.18),transparent 42%),radial-gradient(circle at 84% 16%,rgba(192,132,252,0.16),transparent 45%),linear-gradient(180deg,#080e1c 0%,#050912 100%);color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;margin:0;padding:14px 12px 28px;min-height:100vh}}\
+                .wrap{{max-width:460px;margin:0 auto}}\
+                .hdr{{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:rgba(15,24,42,0.72);backdrop-filter:blur(16px);border:1px solid rgba(148,197,255,0.22);border-radius:18px;box-shadow:0 8px 24px rgba(0,0,0,0.45),inset 0 1px 0 rgba(255,255,255,0.12);margin-bottom:10px}}\
+                .brand{{font-weight:700;font-size:1rem;letter-spacing:0.6px;color:#fff}}\
+                .brand span{{color:#38bdf8}}\
+                .clock-pill{{font-weight:700;font-size:0.95rem;color:#fde68a;background:rgba(255,255,255,0.07);padding:4px 10px;border-radius:999px;border:1px solid rgba(253,230,138,0.25)}}\
+                .glass{{background:rgba(15,24,42,0.68);backdrop-filter:blur(16px);border:1px solid rgba(148,197,255,0.20);border-radius:18px;padding:12px 14px;margin-bottom:12px;box-shadow:0 8px 28px rgba(0,0,0,0.40),inset 0 1px 0 rgba(255,255,255,0.10);text-align:left}}\
+                .meta{{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}}\
+                .stat{{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:6px 8px;text-align:center}}\
+                .stat small{{display:block;font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px}}\
+                .stat b{{font-size:13px;color:#e2e8f0}}\
+                .rec{{font-size:12px;color:#cbd5e1;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);line-height:1.35}}\
+                .rec b{{color:#7dd3fc}}\
+                .sec-title{{font-size:11px;font-weight:700;letter-spacing:1.1px;color:#94a3b8;text-transform:uppercase;margin:14px 4px 8px;text-align:left}}\
+                .dpad{{max-width:300px;margin:4px auto 12px}}\
+                .drow{{display:flex;gap:8px;margin-bottom:8px}}\
+                .btn{{flex:1;height:52px;background:rgba(24,37,64,0.78);color:#f8fafc;border:1px solid rgba(148,197,255,0.26);border-radius:16px;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.35),inset 0 1px 0 rgba(255,255,255,0.12);transition:transform 0.1s,border-color 0.15s}}\
+                .btn:active{{transform:scale(0.95);border-color:#38bdf8;background:rgba(56,189,248,0.22)}}\
+                .btn-ok{{background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#0f172a;border-color:rgba(254,240,138,0.7);font-weight:800;box-shadow:0 6px 20px rgba(245,158,11,0.35)}}\
+                .grid3{{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}}\
+                .grid2{{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}}\
+                .pill{{min-height:42px;padding:6px 8px;background:rgba(19,30,52,0.76);color:#e2e8f0;border:1px solid rgba(148,197,255,0.20);border-radius:14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;text-align:center;line-height:1.15;box-shadow:inset 0 1px 0 rgba(255,255,255,0.08);transition:transform 0.1s,border-color 0.15s}}\
+                .pill:active{{transform:scale(0.95);border-color:#38bdf8}}\
+                .p-cyan{{border-color:rgba(56,189,248,0.45);color:#7dd3fc;background:rgba(14,40,68,0.65)}}\
+                .p-gold{{border-color:rgba(251,191,36,0.45);color:#fde68a;background:rgba(48,36,14,0.60)}}\
+                .p-purp{{border-color:rgba(192,132,252,0.45);color:#e9d5ff;background:rgba(38,20,58,0.62)}}\
+                .p-mint{{border-color:rgba(52,211,153,0.45);color:#6ee7b7;background:rgba(12,44,36,0.60)}}\
+                .search{{width:100%;padding:10px 12px;border-radius:12px;border:1px solid rgba(148,197,255,0.28);background:rgba(6,10,20,0.75);color:#fff;font-size:14px;outline:none;margin-bottom:6px}}\
+                .search:focus{{border-color:#38bdf8}}\
+                .tip{{color:#94a3b8;font-size:11px;line-height:1.35}}\
+                .grid-games{{display:grid;grid-template-columns:1fr 1fr;gap:8px}}\
+                .gbtn{{background:rgba(15,24,42,0.74);color:#f1f5f9;border:1px solid rgba(148,197,255,0.18);border-radius:14px;padding:9px 10px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;box-shadow:inset 0 1px 0 rgba(255,255,255,0.06)}}\
+                .gbtn b{{color:#f8fafc;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
+                .gbtn small{{color:#94a3b8;font-size:10px}}\
+                .gbtn:active{{transform:scale(0.96);border-color:#38bdf8}}\
+                #toast{{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(15,24,42,0.92);color:#7dd3fc;border:1px solid rgba(56,189,248,0.45);padding:7px 14px;border-radius:999px;font-size:12px;font-weight:600;opacity:0;pointer-events:none;transition:opacity 0.2s;backdrop-filter:blur(12px)}}\
                 </style></head>\
-                <body>\
-                <h2>GAIA-TV OS · SMART TV</h2>\
-                <div class='card'>\
-                <b>Québec :</b> {:02}:{:02} · <b>SoC :</b> {:.1}°C · <b>RAM :</b> {} Mo<br>\
-                <b>IP TV :</b> {} · <b>Soleil :</b> {:.1}° · <b>Ambiance :</b> WLED/Urushi<br>\
-                <b>Pour vous :</b> {} — <span style='color:#ccc'>{}</span>\
+                <body><div class='wrap'>\
+                <div class='hdr'><div class='brand'>🌳 GAIA-<span>TV OS</span></div><div class='clock-pill'>{:02}:{:02} · Québec</div></div>\
+                <div class='glass'>\
+                  <div class='meta'>\
+                    <div class='stat'><small>SoC</small><b>{:.1}°C</b></div>\
+                    <div class='stat'><small>RAM Libre</small><b>{} Mo</b></div>\
+                    <div class='stat'><small>Soleil</small><b>{:.1}°</b></div>\
+                  </div>\
+                  <div class='rec'><b>Pour vous ({}) :</b> {} · <span style='color:#64748b'>IP {}</span></div>\
                 </div>\
                 <div class='dpad'>\
-                <div class='row'><button class='btn' onclick=\"fetch('/nav/up')\">▲ HAUT</button></div>\
-                <div class='row'>\
-                  <button class='btn' onclick=\"fetch('/nav/left')\">◄ GAUCHE</button>\
-                  <button class='btn btn-ok' onclick=\"fetch('/nav/ok')\">OK / A</button>\
-                  <button class='btn' onclick=\"fetch('/nav/right')\">DROITE ►</button>\
+                  <div class='drow'><button class='btn' onclick=\"cmd('/nav/up','Haut')\">▲</button></div>\
+                  <div class='drow'>\
+                    <button class='btn' onclick=\"cmd('/nav/left','Gauche')\">◄</button>\
+                    <button class='btn btn-ok' onclick=\"cmd('/nav/ok','OK')\">OK / A</button>\
+                    <button class='btn' onclick=\"cmd('/nav/right','Droite')\">►</button>\
+                  </div>\
+                  <div class='drow'>\
+                    <button class='btn' onclick=\"cmd('/nav/back','Retour')\">↩ Retour</button>\
+                    <button class='btn' onclick=\"cmd('/nav/down','Bas')\">▼</button>\
+                  </div>\
                 </div>\
-                <div class='row'><button class='btn' onclick=\"fetch('/nav/down')\">▼ BAS</button></div>\
-                <div class='row'>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/globe')\" style='background:#081c2e;border-color:#2299ff;color:#66ccff'>🌍 GLOBE 3D</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/solar?mode=system')\" style='background:#101428;border-color:#4466ff;color:#88aaff'>🪐 SYSTÈME</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/solar?iss=1')\" style='background:#042024;border-color:#00e5ff;color:#00ffff'>🛰️ ISS</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/radial')\" style='background:#1b0a2a;border-color:#aa22ff;color:#cc66ff'>🔮 ANNEAU ORBITAL</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/chalk')\" style='background:#1a2a1a;border-color:#44aa44;color:#88ff88'>📰 TABLEAU CRAIE</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/lib')\" style='background:#2a1a00;border-color:#ff8800;color:#ffaa44'>📁 BIBLIO ROMS</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/hub')\" style='background:#2a1b0a;border-color:#ffaa22;color:#ffcc44'>🎮 HUB JEUX</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/filter')\" style='background:#113311;border-color:#22cc66;color:#55ff88'>🔍 FILTRE</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/back')\">[B] RETOUR</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/quality')\">HQ / ECO</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/night')\">NUIT</button>\
+                <div class='sec-title'>Vues &amp; Système</div>\
+                <div class='grid3'>\
+                  <button class='pill p-cyan' onclick=\"cmd('/nav/globe','Globe 3D')\">🌍 Globe 3D</button>\
+                  <button class='pill p-cyan' onclick=\"cmd('/solar?mode=system','Système')\">🪐 Système</button>\
+                  <button class='pill p-cyan' onclick=\"cmd('/solar?iss=1','ISS Live')\">🛰️ ISS</button>\
+                  <button class='pill p-purp' onclick=\"cmd('/nav/radial','Anneau')\">🔮 Anneau</button>\
+                  <button class='pill p-mint' onclick=\"cmd('/nav/chalk','Ardoise')\">📰 Ardoise</button>\
+                  <button class='pill p-gold' onclick=\"cmd('/nav/hub','Hub Jeux')\">🎮 Hub Jeux</button>\
+                  <button class='pill p-gold' onclick=\"cmd('/nav/lib','Biblio ROMs')\">📁 ROMs</button>\
+                  <button class='pill p-mint' onclick=\"cmd('/nav/filter','Filtre')\">🔍 Filtre</button>\
+                  <button class='pill' onclick=\"cmd('/nav/menu','90 Modules')\">🧩 Modules</button>\
+                  <button class='pill' onclick=\"cmd('/nav/quality','HQ / Eco')\">⚡ HQ / Eco</button>\
+                  <button class='pill p-purp' onclick=\"cmd('/nav/night','Mode Nuit')\">🌙 Nuit</button>\
+                  <button class='pill p-cyan' onclick=\"cmd('/nav/doom1','DOOM 1993')\">🔥 DOOM</button>\
                 </div>\
-                <div class='row' style='margin-top:6px'>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/scene/retro')\" style='background:#331100;border-color:#ff4400;color:#ff8844'>🕹️ RÉTRO</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/scene/cinema')\" style='background:#112233;border-color:#0088ff;color:#66bbff'>🎬 CINÉMA</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/scene/night')\" style='background:#1a0033;border-color:#aa44ff;color:#dd88ff'>🌙 NUIT QC</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/nav/scene/standard')\" style='background:#222;border-color:#888;color:#ddd'>📺 STANDARD</button>\
+                <div class='sec-title'>Thèmes 4K &amp; Ambiances</div>\
+                <div class='grid2'>\
+                  <button class='pill p-cyan' onclick=\"cmd('/convar?set=gaia_theme&val=0','Thème Mont Fuji')\">🏔️ Mont Fuji 4K</button>\
+                  <button class='pill p-purp' onclick=\"cmd('/convar?set=gaia_theme&val=1','Thème Dan Da Dan')\">🛸 Dan Da Dan 4K</button>\
                 </div>\
-                <div class='row' style='margin-top:6px;flex-wrap:wrap'>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_eq&val=2')\">🎙️ VOIX EQ</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_drc&val=1')\">🔇 DRC NUIT</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_virtual_bass&val=1')\">🔊 V-BASS</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_music&val=1')\">🎵 GÉNÉRATIF</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_binaural&val=1')\">🧠 BINAURAL</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_breath&val=1')\">🌬️ RESPIR</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_pomo&val=1')\">⏱️ POMODORO</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_colorblind&val=1')\">👁️ DALTON</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_theme&val=0')\">🏔️ MONT FUJI</button>\
-                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_theme&val=1')\">🛸 DAN DA DAN</button>\
+                <div class='grid2' style='margin-top:8px'>\
+                  <button class='pill p-gold' onclick=\"cmd('/nav/scene/retro','Scène Rétro')\">🕹️ Rétro</button>\
+                  <button class='pill p-cyan' onclick=\"cmd('/nav/scene/cinema','Scène Cinéma')\">🎬 Cinéma</button>\
+                  <button class='pill p-purp' onclick=\"cmd('/nav/scene/night','Scène Nuit')\">🌙 Nuit QC</button>\
+                  <button class='pill' onclick=\"cmd('/nav/scene/standard','Standard')\">📺 Standard</button>\
                 </div>\
+                <div class='sec-title'>Audio, Bien-être &amp; Accessibilité</div>\
+                <div class='grid2'>\
+                  <button class='pill' onclick=\"cmd('/convar?set=gaia_eq&val=2','Voix EQ')\">🎙️ Voix Claires</button>\
+                  <button class='pill' onclick=\"cmd('/convar?set=gaia_drc&val=1','DRC Nuit')\">🔇 DRC Nuit</button>\
+                  <button class='pill' onclick=\"cmd('/convar?set=gaia_virtual_bass&val=1','Virtual Bass')\">🔊 V-Bass</button>\
+                  <button class='pill' onclick=\"cmd('/convar?set=gaia_music&val=1','Musique Zen')\">🎵 Génératif</button>\
+                  <button class='pill p-purp' onclick=\"cmd('/convar?set=gaia_binaural&val=1','Binaural')\">🧠 Binaural</button>\
+                  <button class='pill p-mint' onclick=\"cmd('/convar?set=gaia_breath&val=1','Respiration')\">🌬️ Respiration</button>\
+                  <button class='pill p-gold' onclick=\"cmd('/convar?set=gaia_pomo&val=1','Pomodoro')\">⏱️ Pomodoro</button>\
+                  <button class='pill' onclick=\"cmd('/convar?set=gaia_colorblind&val=1','Daltonisme')\">👁️ Daltonisme</button>\
                 </div>\
-                <div class='hub-title'>🎮 Catalogue des 36 Jeux (Lancement 1-Clic) :</div>\
-                <div class='card' style='text-align:left'>\
-                <input id='gsearch' type='text' placeholder='🔍 Filtrer un jeu (DOOM, Zelda, Mario...)' oninput='filterGames()' style='width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid #d49522;background:#0a0806;color:#fff;font-size:14px;margin-bottom:6px'>\
-                <div style='color:#bbb;font-size:11px'>💡 <b>Compagnon Jeux :</b> DOOM (IDDQD / IDKFA) · RétroArch (Select+Start = Menu) · HDMI 1 (4K 144Hz VRR)</div>\
+                <div class='sec-title'>🎮 Catalogue 36 Jeux (1-Clic)</div>\
+                <div class='glass'>\
+                  <input id='gsearch' class='search' type='text' placeholder='🔍 Filtrer un jeu (DOOM, Zelda, Mario...)' oninput='filterGames()'>\
+                  <div class='tip'>💡 <b>Compagnon Jeux :</b> DOOM (IDDQD / IDKFA) · RétroArch (Select+Start = Menu) · HDMI 1 (4K 144Hz VRR)</div>\
                 </div>\
                 <div class='grid-games' id='ggrid'>{}</div>\
-                <script>function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}</script>\
+                </div><div id='toast'></div>\
+                <script>function cmd(u,lbl){{fetch(u).then(function(){{var t=document.getElementById('toast');t.textContent=lbl+' ✓';t.style.opacity=1;clearTimeout(window._tt);window._tt=setTimeout(function(){{t.style.opacity=0;}},1400);}});}}function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}</script>\
                 </body></html>",
-                h, m, temp, free_ram, tv_ip, sun_el, rec_title, rec_sub, game_buttons
+                h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
             );
 
             let resp = format!(
