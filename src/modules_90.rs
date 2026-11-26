@@ -294,6 +294,10 @@ impl Modules90State {
                     crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 28 {
                     crate::audio::set_ambient_rain(self.active_flags[idx]);
+                } else if id == 48 {
+                    crate::room_acoustics::DRC_NIGHT_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 49 {
+                    crate::breathing_zen::BREATHING_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 53 && self.active_flags[idx] {
                     crate::audio::trigger_zen_chime();
                 } else if id == 55 {
@@ -310,6 +314,14 @@ impl Modules90State {
             ModuleKind::Preset => {
                 self.presets[idx] = (self.presets[idx] + 1) % 4;
                 self.active_flags[idx] = self.presets[idx] != 0;
+                if id == 3 {
+                    let next_eq = crate::room_acoustics::get_eq_profile().next();
+                    crate::room_acoustics::set_eq_profile(next_eq);
+                    self.active_flags[idx] = next_eq != crate::room_acoustics::EqProfile::Standard;
+                    let msg = next_eq.label();
+                    self.last_status = msg;
+                    return (spec.name, msg);
+                }
                 if id == 4 {
                     self.sleep_timer_secs = match self.presets[idx] {
                         1 => 15.0 * 60.0,

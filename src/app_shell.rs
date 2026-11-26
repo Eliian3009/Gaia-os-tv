@@ -360,6 +360,9 @@ pub struct AppShellState {
     pub pomodoro: crate::pomodoro_focus::PomodoroState,
     pub tick_counter: u64,
     pub astro_next: Option<crate::astro_events::AstroEvent>,
+    pub sumie_particles: crate::sumie_physics::SumieParticleField,
+    pub breathing: crate::breathing_zen::BreathingState,
+    pub profiler: crate::frame_profiler::FrameProfiler,
 }
 
 impl Default for AppShellState {
@@ -403,6 +406,9 @@ impl Default for AppShellState {
                 let atmo = crate::day_cycle::compute_real_day_atmosphere(-5, 0.0);
                 crate::astro_events::next_major_event(atmo.day_of_year, 2026)
             },
+            sumie_particles: crate::sumie_physics::SumieParticleField::default(),
+            breathing: crate::breathing_zen::BreathingState::default(),
+            profiler: crate::frame_profiler::FrameProfiler::default(),
         }
     }
 }
@@ -449,6 +455,14 @@ impl AppShellState {
         self.future.tick(dt, temp_c, in_games);
         let dt_c = dt.clamp(0.001, 0.05);
         self.tick_counter = self.tick_counter.wrapping_add(1);
+        self.profiler.record_frame_ms(dt_c * 1000.0);
+        self.breathing.tick(dt_c);
+        let doy_approx = ((self.tick_counter / 86400) % 365 + 1) as u16;
+        let _ = doy_approx;
+        if self.modules90.is_active(82) {
+            let atmo_doy = crate::day_cycle::compute_real_day_atmosphere(-5, 0.0).day_of_year;
+            self.sumie_particles.tick(dt_c, atmo_doy);
+        }
 
         // Synchronisation Pomodoro (#79) + notifications & carillon OPL2
         let pomo_req = crate::pomodoro_focus::POMODORO_ACTIVE.load(std::sync::atomic::Ordering::Relaxed);
@@ -520,6 +534,7 @@ impl AppShellState {
     pub fn notify_activity(&mut self) {
         self.last_activity = Instant::now();
         crate::presence_habits::INPUT_EVENT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.sumie_particles.apply_nav_impulse(0.25, -0.08);
     }
 
     /// 6. Mode Enfant / Verrouillage Rapide : Séquence D-Pad secrète (Haut, Haut, Bas, Droite)

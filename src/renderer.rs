@@ -3507,8 +3507,8 @@ pub unsafe fn render_live_home_ui(
                 let soc_c = crate::hardware::read_soc_temp_celsius();
                 let _ = write!(hud_line, "{:.0} FPS · SoC {:.0}C ({})", shell.future.diag.fps, soc_c, shell.thermal_gov.current_tier.icon_char());
             } else if shell.modules90.is_active(43) {
-                let fps = shell.future.diag.fps.max(1.0);
-                let _ = write!(hud_line, "{:.0} FPS ({:.1} ms)", fps, shell.future.diag.frametime_ms);
+                let fps = shell.profiler.avg_fps();
+                let _ = write!(hud_line, "{:.0} FPS · P99 {:.1}ms (S:{})", fps, shell.profiler.p99_ms, shell.profiler.stutter_count);
             } else {
                 let soc_c = crate::hardware::read_soc_temp_celsius();
                 let ram_mb = crate::hardware::read_free_ram_mb();
@@ -3540,6 +3540,37 @@ pub unsafe fn render_live_home_ui(
             let _ = write!(pbuf, "{:02}:{:02} · {}", mm, ss, shell.pomodoro.phase.label());
         }
         fonts.queue_text(pbuf.as_str(), px + 12.0 * sx, py + 8.0 * sy, 13.0 * sy, vp_w, vp_h, [0.95, 0.97, 1.0, 0.96]);
+        fonts.flush(gl);
+    }
+
+    // Particules Saisonnières Sumi-e (#82) — 1 seul Draw Call, 0 allocation
+    if shell.modules90.is_active(82) && !shell.solar.active {
+        let col = shell.sumie_particles.kind.rgba();
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        for p in &shell.sumie_particles.particles {
+            let x = p.x * vp_w;
+            let y = p.y * vp_h;
+            let s = p.size_px * sx;
+            batcher.push_px_quad(x, y, s, s, vp_w, vp_h, col);
+        }
+        batcher.flush(gl);
+    }
+
+    // Guide de Respiration Cohérence Cardiaque (#49)
+    if crate::breathing_zen::BREATHING_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        let exp = shell.breathing.expansion;
+        let box_s = (70.0 + exp * 75.0) * sy;
+        let cx = vp_w * 0.5;
+        let cy = vp_h * 0.16;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(cx - box_s * 0.5, cy - box_s * 0.5, box_s, box_s, vp_w, vp_h, [0.22, 0.85, 0.72, 0.24 + exp * 0.26]);
+        batcher.flush(gl);
+        fonts.begin();
+        fonts.queue_text(shell.breathing.stage.label(), cx - 44.0 * sx, cy - 8.0 * sy, 14.0 * sy, vp_w, vp_h, [0.92, 0.98, 0.96, 0.95]);
         fonts.flush(gl);
     }
 
