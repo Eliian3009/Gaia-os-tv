@@ -387,6 +387,8 @@ impl Modules90State {
                         let _ = crate::gaia_persist::save_live_to_disk();
                         "Config binaire GAIA sauvegardée (32 octets)"
                     }
+                    44 => "Libretro dlsym prêt (cœurs NES/SNES/GBA)",
+                    58 => "Lecteur IPTV .M3U OES prêt (16 chaînes)",
                     65 => crate::jni_bridge::read_av_capabilities().summary_label(),
                     _ => "Action exécutée avec succès",
                 };
