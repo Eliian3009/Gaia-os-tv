@@ -4582,6 +4582,7 @@ struct WashiBgPipeline {
     tex: glow::Texture,
     prog: glow::Program,
     u_tex: Option<glow::UniformLocation>,
+    u_colorblind: Option<glow::UniformLocation>,
     vao: glow::VertexArray,
     card_prog: glow::Program,
     card_u_px: Option<glow::UniformLocation>,
@@ -4630,7 +4631,33 @@ unsafe fn ensure_washi_pipe(gl: &glow::Context) -> &'static WashiBgPipeline {
         );
 
         let bg_vs = "#version 300 es\nprecision highp float;\nconst vec2 P[6]=vec2[6](vec2(-1.,-1.),vec2(1.,-1.),vec2(1.,1.),vec2(-1.,-1.),vec2(1.,1.),vec2(-1.,1.));\nout vec2 v_uv;\nvoid main(){ vec2 p=P[gl_VertexID]; v_uv=vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position=vec4(p,0.0,1.0); }";
-        let bg_fs = "#version 300 es\nprecision mediump float;\nuniform sampler2D u_tex;\nin vec2 v_uv;\nout vec4 o_col;\nvoid main(){ o_col = texture(u_tex, v_uv); }";
+        let bg_fs = r#"#version 300 es
+precision mediump float;
+uniform sampler2D u_tex;
+uniform int u_colorblind;
+in vec2 v_uv;
+out vec4 o_col;
+void main() {
+    vec2 ts = vec2(1.0 / 640.0, 1.0 / 360.0);
+    vec3 c = texture(u_tex, v_uv).rgb;
+    vec3 n = texture(u_tex, v_uv + vec2(0.0, -ts.y)).rgb;
+    vec3 s = texture(u_tex, v_uv + vec2(0.0,  ts.y)).rgb;
+    vec3 w = texture(u_tex, v_uv + vec2(-ts.x, 0.0)).rgb;
+    vec3 e = texture(u_tex, v_uv + vec2( ts.x, 0.0)).rgb;
+    vec3 mn = min(c, min(min(n, s), min(w, e)));
+    vec3 mx = max(c, max(max(n, s), max(w, e)));
+    vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
+    vec3 wt = -0.14 * sqrt(amp);
+    vec3 rgb = clamp((c + (n + s + w + e) * wt) / (1.0 + 4.0 * wt), 0.0, 1.0);
+    if (u_colorblind == 1) {
+        rgb = mat3(0.625,0.700,0.000, 0.375,0.300,0.300, 0.000,0.000,0.700) * rgb;
+    } else if (u_colorblind == 2) {
+        rgb = mat3(0.567,0.558,0.000, 0.433,0.442,0.242, 0.000,0.000,0.758) * rgb;
+    } else if (u_colorblind == 3) {
+        rgb = mat3(0.950,0.000,0.000, 0.050,0.433,0.475, 0.000,0.567,0.525) * rgb;
+    }
+    o_col = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+}"#;
         let prog = compile_washi_prog(gl, bg_vs, bg_fs);
 
         let card_vs = "#version 300 es\nprecision highp float;\nlayout(location=0) in vec2 a_pos;\nlayout(location=1) in vec2 a_uv;\nlayout(location=2) in vec4 a_col;\nuniform vec2 u_card_px;\nout vec2 v_local;\nvoid main(){ v_local = (a_uv - 0.5) * u_card_px; gl_Position = vec4(a_pos, 0.0, 1.0); }";
@@ -4702,12 +4729,13 @@ void main() {
 
         let vao = gl.create_vertex_array().unwrap();
         let u_tex = gl.get_uniform_location(prog, "u_tex");
+        let u_colorblind = gl.get_uniform_location(prog, "u_colorblind");
         let card_u_px = gl.get_uniform_location(card_prog, "u_card_px");
         let card_u_rad = gl.get_uniform_location(card_prog, "u_radius");
         let icon_u_px = gl.get_uniform_location(icon_prog, "u_card_px");
         let icon_u_rad = gl.get_uniform_location(icon_prog, "u_radius");
         WashiBgPipeline {
-            tex, prog, u_tex, vao,
+            tex, prog, u_tex, u_colorblind, vao,
             card_prog, card_u_px, card_u_rad,
             icon_prog, icon_u_px, icon_u_rad,
         }
@@ -4723,6 +4751,9 @@ unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
     gl.bind_texture(glow::TEXTURE_2D, Some(pipe.tex));
     if let Some(ref loc) = pipe.u_tex {
         gl.uniform_1_i32(Some(loc), 0);
+    }
+    if let Some(ref loc) = pipe.u_colorblind {
+        gl.uniform_1_i32(Some(loc), crate::color_grading::get_color_blind_mode() as i32);
     }
     gl.bind_vertex_array(Some(pipe.vao));
     gl.draw_arrays(glow::TRIANGLES, 0, 6);

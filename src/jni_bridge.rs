@@ -16,6 +16,31 @@ static HDR_CAPS_MASK: AtomicU32 = AtomicU32::new(0);
 static AUDIO_CAPS_MASK: AtomicU32 = AtomicU32::new(0);
 static SYS_VOL_PCT: AtomicU32 = AtomicU32::new(50);
 static SYS_MUTED: AtomicBool = AtomicBool::new(false);
+static PENDING_TTS: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn request_tts_speak(text: &str) {
+    if let Ok(mut guard) = PENDING_TTS.lock() {
+        *guard = Some(text.to_string());
+    }
+}
+
+pub fn take_pending_tts() -> Option<String> {
+    PENDING_TTS.lock().ok().and_then(|mut g| g.take())
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_gaiatv_gaia_MainActivity_nativePollTtsText<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jni::sys::jstring {
+    if let Some(txt) = take_pending_tts() {
+        if let Ok(js) = env.new_string(&txt) {
+            return js.into_raw();
+        }
+    }
+    std::ptr::null_mut()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AvCapabilities {

@@ -65,6 +65,7 @@ public class MainActivity extends NativeActivity {
 
     public static native void nativeOnGamepadAxes(float lx, float ly, float rx, float ry, float lt, float rt);
     public static native void nativeOnAvCapabilities(int hdrMask, int audioMask, int volPct, boolean muted);
+    public static native String nativePollTtsText();
     public static native void nativeRegisterInstalledApp(String label, String pkg);
     public static native void nativeRegisterWatchNext(String title, String uri);
     public static native void nativeClearInstalledApps();
@@ -158,8 +159,42 @@ public class MainActivity extends NativeActivity {
                 }
             }
             nativeOnAvCapabilities(hdrMask, audioMask, volPct, muted);
+            initTtsEngine();
         } catch (Throwable t) {
             Log.w(TAG, "GAIA-AV-CAPS: " + t.getMessage());
+        }
+    }
+
+    private android.speech.tts.TextToSpeech gaiaTts;
+    private boolean gaiaTtsReady = false;
+    private final android.os.Handler ttsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private void initTtsEngine() {
+        try {
+            gaiaTts = new android.speech.tts.TextToSpeech(getApplicationContext(), status -> {
+                if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                    int res = gaiaTts.setLanguage(java.util.Locale.CANADA_FRENCH);
+                    if (res == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || res == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                        gaiaTts.setLanguage(java.util.Locale.FRENCH);
+                    }
+                    gaiaTtsReady = true;
+                }
+            });
+            ttsHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (gaiaTtsReady && gaiaTts != null) {
+                            String txt = nativePollTtsText();
+                            if (txt != null && !txt.isEmpty()) {
+                                gaiaTts.speak(txt, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "gaia_tts");
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    ttsHandler.postDelayed(this, 600);
+                }
+            }, 1000);
+        } catch (Throwable t) {
+            Log.w(TAG, "GAIA-TTS-INIT: " + t.getMessage());
         }
     }
 

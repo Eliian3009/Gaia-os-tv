@@ -292,6 +292,8 @@ impl Modules90State {
                 self.active_flags[idx] = !self.active_flags[idx];
                 if id == 6 {
                     crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 16 && self.active_flags[idx] {
+                    crate::jni_bridge::request_tts_speak("GAIA TV OS prêt. Synthèse vocale activée.");
                 } else if id == 28 {
                     crate::audio::set_ambient_rain(self.active_flags[idx]);
                 } else if id == 29 {

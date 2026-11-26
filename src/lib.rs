@@ -838,6 +838,16 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='btn btn-act' onclick=\"fetch('/nav/scene/night')\" style='background:#1a0033;border-color:#aa44ff;color:#dd88ff'>🌙 NUIT QC</button>\
                   <button class='btn btn-act' onclick=\"fetch('/nav/scene/standard')\" style='background:#222;border-color:#888;color:#ddd'>📺 STANDARD</button>\
                 </div>\
+                <div class='row' style='margin-top:6px;flex-wrap:wrap'>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_eq&val=2')\">🎙️ VOIX EQ</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_drc&val=1')\">🔇 DRC NUIT</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_virtual_bass&val=1')\">🔊 V-BASS</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_music&val=1')\">🎵 GÉNÉRATIF</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_binaural&val=1')\">🧠 BINAURAL</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_breath&val=1')\">🌬️ RESPIR</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_pomo&val=1')\">⏱️ POMODORO</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_colorblind&val=1')\">👁️ DALTON</button>\
+                </div>\
                 </div>\
                 <div class='hub-title'>🎮 Catalogue des 36 Jeux (Lancement 1-Clic) :</div>\
                 <div class='grid-games'>{}</div>\
