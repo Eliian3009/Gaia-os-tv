@@ -2616,10 +2616,14 @@ pub unsafe fn render_live_home_ui(
         let t_col = (today_idx % 7) as f32;
         let t_row = (today_idx / 7) as f32;
 
-        // Voile sombre dédié sous la grille mensuelle pour une lisibilité maximale
+        // Voile sombre dédié sous la grille mensuelle et les tuiles du dock pour une lisibilité maximale
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
         batcher.push_px_quad(x0 + 16.0 * sx, y0 + 14.0 * sy, 704.0 * sx, (cal_rect.h - 28.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.09, 0.62]);
+        for dock_idx in [0usize, 1, 2, 5, 6] {
+            let dr = &BENTO_TILES[dock_idx].rect;
+            batcher.push_px_quad((dr.x + 3.0) * sx, (dr.y + 3.0) * sy, (dr.w - 6.0) * sx, (dr.h - 6.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.42]);
+        }
         batcher.flush(gl);
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
         gl.use_program(Some(pipe.glass_prog));
@@ -2985,14 +2989,14 @@ pub unsafe fn render_live_home_ui(
             };
             fonts.queue_text(dbuf.as_str(), tx, ty, 22.0 * sy, vp_w, vp_h, d_col);
             if is_rdv && !is_today {
-                fonts.queue_text("·", tx + 8.0 * sx, ty + 16.0 * sy, 20.0 * sy, vp_w, vp_h, [0.40, 0.85, 1.0, 0.98]);
+                fonts.queue_text("·", tx + 9.0 * sx, ty + 19.0 * sy, 20.0 * sy, vp_w, vp_h, [0.40, 0.85, 1.0, 0.98]);
             }
         }
 
         // En-tête droite : Rendez-vous & compte
         let rdv_x0 = x0 + 754.0 * sx;
         fonts.queue_text("Rendez-vous", rdv_x0, y0 + 14.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
-        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 205.0) * sx, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
+        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 216.0) * sx, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
 
         let default_events = [
             ("Dim 22 Nov", "20:00", "Nettoyage offre emploi", "Automatisme Gmail"),
@@ -3027,7 +3031,7 @@ pub unsafe fn render_live_home_ui(
         }
     }
 
-    // 4: Météo Québec (haut-droit compact 250×136) — Scrim sombre local pour contraste sur ciel lumineux
+    // 4: Météo Québec (haut-droit 300×154) — Scrim sombre local pour contraste sur ciel lumineux
     {
         let r = &BENTO_TILES[4].rect;
         let x0 = r.x * sx;
@@ -3035,9 +3039,9 @@ pub unsafe fn render_live_home_ui(
         gl.enable(glow::BLEND);
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
-        batcher.push_px_quad(x0 + 4.0 * sx, y0 + 4.0 * sy, (r.w - 8.0) * sx, (r.h - 8.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.45]);
+        batcher.push_px_quad(x0 + 4.0 * sx, y0 + 4.0 * sy, (r.w - 8.0) * sx, (r.h - 8.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.58]);
         batcher.flush(gl);
-        fonts.queue_text("Météo Québec", x0 + 14.0 * sx, y0 + 10.0 * sy, 20.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("Météo Québec", x0 + 16.0 * sx, y0 + 11.0 * sy, 21.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
 
         let mut b_sub = StackBuf::<64>::new();
         let insolation_pct = (atmo.insolation_factor * 100.0).round() as i32;
@@ -3055,13 +3059,13 @@ pub unsafe fn render_live_home_ui(
                 let _ = write!(b_sub, "Nuit · Lever {:02}:{:02}", sr_h, sr_m);
             }
         }
-        fonts.queue_text(b_sub.as_str(), x0 + 14.0 * sx, y0 + 34.0 * sy, 13.5 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
+        fonts.queue_text(b_sub.as_str(), x0 + 16.0 * sx, y0 + 37.0 * sy, 14.0 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
 
         fonts.queue_text(
             weather.current_temp_text.as_str(),
-            x0 + 14.0 * sx,
-            y0 + 52.0 * sy,
-            38.0 * sy,
+            x0 + 16.0 * sx,
+            y0 + 57.0 * sy,
+            42.0 * sy,
             vp_w,
             vp_h,
             [1.0, 1.0, 1.0, 0.99],
@@ -3073,23 +3077,25 @@ pub unsafe fn render_live_home_ui(
             let (_cond_label, _icon_idx, _icon_col) = crate::live_weather::wmo_to_label_and_icon(day.wmo_code);
             let col_x = x0 + 12.0 * sx + (c as f32) * col_w;
             let center_x = col_x + col_w * 0.5;
+            let lbl_w = fonts.measure_text(day.label, 13.5 * sy);
             fonts.queue_text(
                 day.label,
-                center_x - (day.label.chars().count() as f32 * 3.5) * sx,
-                y0 + 94.0 * sy,
-                13.0 * sy,
+                center_x - lbl_w * 0.5,
+                y0 + 108.0 * sy,
+                13.5 * sy,
                 vp_w,
                 vp_h,
-                [0.86, 0.90, 0.98, 0.94],
+                [0.86, 0.90, 0.98, 0.95],
             );
+            let tmp_w = fonts.measure_text(day.temp_text.as_str(), 16.0 * sy);
             fonts.queue_text(
                 day.temp_text.as_str(),
-                center_x - 14.0 * sx,
-                y0 + 111.0 * sy,
-                15.5 * sy,
+                center_x - tmp_w * 0.5,
+                y0 + 127.0 * sy,
+                16.0 * sy,
                 vp_w,
                 vp_h,
-                [1.0, 1.0, 1.0, 0.98],
+                [1.0, 1.0, 1.0, 0.99],
             );
         }
     }
@@ -3111,11 +3117,9 @@ pub unsafe fn render_live_home_ui(
     {
         let r = &BENTO_TILES[6].rect;
         fonts.queue_text("Paramètres", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 16.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        if cfg!(target_os = "android") {
-            fonts.queue_text("4K · 60 FPS", (r.x + 16.0) * sx, (r.y + 96.0) * sy, 13.0 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
-        } else {
-            fonts.queue_text("GL 3.3 · 60Hz", (r.x + 14.0) * sx, (r.y + 96.0) * sy, 13.0 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
-        }
+        let badge = if cfg!(target_os = "android") { "4K · 60 FPS" } else { "GL 3.3 · 60Hz" };
+        let bw = fonts.measure_text(badge, 13.0 * sy);
+        fonts.queue_text(badge, (r.x + r.w * 0.5) * sx - bw * 0.5, (r.y + 94.0) * sy, 13.0 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
     }
 
     fonts.flush(gl);
@@ -3151,7 +3155,7 @@ pub unsafe fn render_live_home_ui(
     if shell.pomodoro.phase != crate::pomodoro_focus::PomodoroPhase::Idle {
         let (mm, ss) = shell.pomodoro.time_display();
         let acc = shell.pomodoro.phase.accent_rgb();
-        let px = 1320.0 * sx;
+        let px = 1280.0 * sx;
         let py = 96.0 * sy;
         let pw = 276.0 * sx;
         let ph = 32.0 * sy;

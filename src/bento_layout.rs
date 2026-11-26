@@ -44,8 +44,8 @@ pub const BENTO_TILES: [BentoTile; 7] = [
     // Bas-gauche : Calendrier doublé en hauteur (380×368)
     BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "julien.dlh@gmail.com",   rect: Rect::new(36.0,   676.0, 1428.0, 368.0), radius: 18.0 },
 
-    // Haut-droit compact (x: 1634..1884, y: 108..244) — Météo Québec Open-Meteo
-    BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(1634.0, 108.0, 250.0, 136.0), radius: 16.0 },
+    // Haut-droit spacieux (x: 1584..1884, y: 104..258) — Météo Québec Open-Meteo
+    BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(1584.0, 104.0, 300.0, 154.0), radius: 16.0 },
 
     // Rangée basse droite en carré (124×124) : GAIA Modules & Paramètres
     BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(1622.0, 920.0, 124.0, 124.0), radius: 16.0 },
