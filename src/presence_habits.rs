@@ -66,7 +66,7 @@ impl Default for PresenceState {
         Self {
             hourly_profile: [HourSlot::default(); 24],
             last_input_frame: 0,
-            last_event_count: 0,
+            last_event_count: INPUT_EVENT_COUNTER.load(Ordering::Relaxed),
             presence_level: 1.0,
             idle_seconds: 0.0,
             auto_dim_active: false,
@@ -112,7 +112,7 @@ impl PresenceState {
             self.idle_seconds = 0.0;
             self.last_input_frame = frame_counter;
             self.presence_level = 1.0;
-            self.current_hour_presses += new_events;
+            self.current_hour_presses = self.current_hour_presses.saturating_add(new_events);
 
             if self.auto_dim_active || self.screensaver_active {
                 self.auto_dim_active = false;

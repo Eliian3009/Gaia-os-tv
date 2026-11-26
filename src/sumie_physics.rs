@@ -1,5 +1,6 @@
 //! GAIA-TV OS — Particules Saisonnières & Physique Tactile Sumi-e (100% On-Device)
-//! Pool statique de 48 particules (zéro allocation dynamique) piloté par :
+//! Pool statique SoA (Structure of Arrays) de 48 particules (zéro allocation dynamique)
+//! optimisé pour l'auto-vectorisation NEON/VFPv4 sur Cortex-A55, piloté par :
 //! - La saison réelle de Québec (Neige hiver, Pétales Sakura printemps, Lucioles été, Feuilles automne)
 //! - Les impulsions de navigation D-Pad (souffle d'encre / brise à chaque changement de tuile)
 //! - La température SoC (braises subtiles si le SoC monte au-dessus de 60°C)
@@ -36,7 +37,7 @@ impl SeasonParticleKind {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SumieParticle {
     /// Position normalisée [0.0 .. 1.0]
     pub x: f32,
@@ -48,6 +49,14 @@ pub struct SumieParticle {
 }
 
 pub struct SumieParticleField {
+    // Structure of Arrays (SoA) pour auto-vectorisation NEON/VFPv4
+    pub x: [f32; MAX_SUMIE_PARTICLES],
+    pub y: [f32; MAX_SUMIE_PARTICLES],
+    pub vx: [f32; MAX_SUMIE_PARTICLES],
+    pub vy: [f32; MAX_SUMIE_PARTICLES],
+    pub size_px: [f32; MAX_SUMIE_PARTICLES],
+    pub phase: [f32; MAX_SUMIE_PARTICLES],
+    /// Miroir AoS conservé pour compatibilité directe avec `renderer.rs`
     pub particles: [SumieParticle; MAX_SUMIE_PARTICLES],
     pub kind: SeasonParticleKind,
     pub wind_impulse_x: f32,
@@ -56,6 +65,12 @@ pub struct SumieParticleField {
 
 impl Default for SumieParticleField {
     fn default() -> Self {
+        let mut x = [0.0f32; MAX_SUMIE_PARTICLES];
+        let mut y = [0.0f32; MAX_SUMIE_PARTICLES];
+        let mut vx = [0.0f32; MAX_SUMIE_PARTICLES];
+        let mut vy = [0.0f32; MAX_SUMIE_PARTICLES];
+        let mut size_px = [4.0f32; MAX_SUMIE_PARTICLES];
+        let mut phase = [0.0f32; MAX_SUMIE_PARTICLES];
         let mut particles = [SumieParticle {
             x: 0.0,
             y: 0.0,
@@ -64,20 +79,37 @@ impl Default for SumieParticleField {
             size_px: 4.0,
             phase: 0.0,
         }; MAX_SUMIE_PARTICLES];
+
         let mut seed = 0x9E37_79B9u32;
-        for (i, p) in particles.iter_mut().enumerate() {
+        for i in 0..MAX_SUMIE_PARTICLES {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             let rx = ((seed >> 8) & 0xFFFF) as f32 / 65535.0;
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             let ry = ((seed >> 8) & 0xFFFF) as f32 / 65535.0;
-            p.x = rx;
-            p.y = ry;
-            p.vx = 0.008 + (i % 5) as f32 * 0.003;
-            p.vy = 0.018 + (i % 7) as f32 * 0.004;
-            p.size_px = 3.0 + (i % 4) as f32 * 1.4;
-            p.phase = (i as f32) * 0.52;
+
+            x[i] = rx;
+            y[i] = ry;
+            vx[i] = 0.008 + (i % 5) as f32 * 0.003;
+            vy[i] = 0.018 + (i % 7) as f32 * 0.004;
+            size_px[i] = 3.0 + (i % 4) as f32 * 1.4;
+            phase[i] = (i as f32) * 0.52;
+
+            particles[i] = SumieParticle {
+                x: x[i],
+                y: y[i],
+                vx: vx[i],
+                vy: vy[i],
+                size_px: size_px[i],
+                phase: phase[i],
+            };
         }
         Self {
+            x,
+            y,
+            vx,
+            vy,
+            size_px,
+            phase,
             particles,
             kind: SeasonParticleKind::SnowWinter,
             wind_impulse_x: 0.0,
@@ -93,6 +125,22 @@ impl SumieParticleField {
         self.wind_impulse_y = (self.wind_impulse_y + dy * 0.10).clamp(-0.25, 0.25);
     }
 
+    #[inline(always)]
+    pub fn draw_coords(&self, idx: usize) -> (f32, f32, f32) {
+        (self.x[idx], self.y[idx], self.size_px[idx])
+    }
+
+    pub fn iter_particles(&self) -> impl Iterator<Item = SumieParticle> + '_ {
+        (0..MAX_SUMIE_PARTICLES).map(|i| SumieParticle {
+            x: self.x[i],
+            y: self.y[i],
+            vx: self.vx[i],
+            vy: self.vy[i],
+            size_px: self.size_px[i],
+            phase: self.phase[i],
+        })
+    }
+
     pub fn tick(&mut self, dt: f32, doy: u16) {
         let dt = dt.clamp(0.001, 0.05);
         self.kind = SeasonParticleKind::from_day_of_year(doy);
@@ -103,22 +151,33 @@ impl SumieParticleField {
         self.wind_impulse_y *= damp;
 
         let is_firefly = self.kind == SeasonParticleKind::FireflySummer;
+        let wx = self.wind_impulse_x;
+        let wy = self.wind_impulse_y;
 
-        for p in self.particles.iter_mut() {
-            p.phase += dt * 1.8;
-            let sway = p.phase.sin() * 0.015;
+        for i in 0..MAX_SUMIE_PARTICLES {
+            let ph = self.phase[i] + dt * 1.8;
+            self.phase[i] = ph;
+            let sway = ph.sin() * 0.015;
             if is_firefly {
-                p.x += (sway + self.wind_impulse_x) * dt;
-                p.y += ((p.phase * 0.7).cos() * 0.012 + self.wind_impulse_y) * dt;
+                self.x[i] += (sway + wx) * dt;
+                self.y[i] += ((ph * 0.7).cos() * 0.012 + wy) * dt;
             } else {
-                p.x += (p.vx + sway + self.wind_impulse_x) * dt;
-                p.y += (p.vy + self.wind_impulse_y) * dt;
+                self.x[i] += (self.vx[i] + sway + wx) * dt;
+                self.y[i] += (self.vy[i] + wy) * dt;
             }
+        }
 
-            if p.x > 1.02 { p.x -= 1.04; }
-            if p.x < -0.02 { p.x += 1.04; }
-            if p.y > 1.02 { p.y -= 1.04; }
-            if p.y < -0.02 { p.y += 1.04; }
+        for i in 0..MAX_SUMIE_PARTICLES {
+            if self.x[i] > 1.02 { self.x[i] -= 1.04; }
+            if self.x[i] < -0.02 { self.x[i] += 1.04; }
+            if self.y[i] > 1.02 { self.y[i] -= 1.04; }
+            if self.y[i] < -0.02 { self.y[i] += 1.04; }
+        }
+
+        for i in 0..MAX_SUMIE_PARTICLES {
+            self.particles[i].x = self.x[i];
+            self.particles[i].y = self.y[i];
+            self.particles[i].phase = self.phase[i];
         }
     }
 }
@@ -143,7 +202,11 @@ mod tests {
         for _ in 0..120 {
             field.tick(0.016, 15);
         }
+        assert!(field.x.iter().all(|&x| x >= -0.03 && x <= 1.03));
+        assert!(field.y.iter().all(|&y| y >= -0.03 && y <= 1.03));
         assert!(field.particles.iter().all(|p| p.x >= -0.03 && p.x <= 1.03));
         assert!(field.particles.iter().all(|p| p.y >= -0.03 && p.y <= 1.03));
+        assert_eq!(field.draw_coords(0), (field.x[0], field.y[0], field.size_px[0]));
+        assert_eq!(field.iter_particles().count(), MAX_SUMIE_PARTICLES);
     }
 }

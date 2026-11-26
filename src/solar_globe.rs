@@ -556,6 +556,17 @@ float cloud_density_at(vec2 c_uv, float t) {
     return smoothstep(0.60, 0.80, field);
 }
 
+// Interleaved Gradient Noise (Jimenez 2014) : anti-banding 8-bit ciel nocturne & terminateur Rayleigh (0 discard)
+float ign_dither(vec2 frag_coord) {
+    vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+    return fract(magic.z * fract(dot(frag_coord, magic.xy)));
+}
+
+vec3 dither_8bit(vec3 col) {
+    float n = (ign_dither(gl_FragCoord.xy) - 0.5) / 255.0;
+    return clamp(col + vec3(n), 0.0, 1.0);
+}
+
 // Tone-Mapping AgX (préserve la saturation des couchers de soleil, aurores & néons sans délavage)
 vec3 aces_filmic(vec3 x) {
     // Matrice AgX compacte + courbe sigmoïde haute dynamique
@@ -846,7 +857,7 @@ void main() {
         float p_sq = dot(p, p);
         // Au-delà de r = 0.96 (soit 70% de l'écran 1080p), c'est l'espace stellaire direct : 0 ray-march, 0 trigonométrie
         if (p_sq > 0.96) {
-            frag_color = vec4(starfield(v_uv) * u_night_dim, 1.0);
+            frag_color = vec4(dither_8bit(starfield(v_uv) * u_night_dim), 1.0);
             return;
         }
 
@@ -860,7 +871,7 @@ void main() {
             // Loi optique grand-angle cos^4(theta)
             float cos_v = clamp(dot(rd, u_forward), 0.72, 1.0);
             float vig = cos_v * cos_v * cos_v * cos_v;
-            frag_color = vec4(aces_filmic(col * mix(0.84, 1.0, vig)), 1.0);
+            frag_color = vec4(dither_8bit(aces_filmic(col * mix(0.84, 1.0, vig))), 1.0);
             return;
         } else {
             // Espace lointain (étoiles + halo atmosphérique externe)
@@ -917,7 +928,7 @@ void main() {
                 vec3 m_col = (m_alb * m_diff + vec3(0.85, 0.90, 1.0) * m_rim) * mix(vec3(0.65, 0.18, 0.08), vec3(1.0), umbra);
                 col = m_col;
             }
-            frag_color = vec4(aces_filmic(col * u_night_dim), 1.0);
+            frag_color = vec4(dither_8bit(aces_filmic(col * u_night_dim)), 1.0);
             return;
         }
     }
@@ -941,7 +952,7 @@ void main() {
     float morph_s = m * m * (3.0 - 2.0 * m);
     vec3 final_col = mix(col_3d, col_2d, morph_s) * u_night_dim;
 
-    frag_color = vec4(aces_filmic(final_col), 1.0);
+    frag_color = vec4(dither_8bit(aces_filmic(final_col)), 1.0);
 }
 "#;
 

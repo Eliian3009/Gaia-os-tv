@@ -3369,6 +3369,14 @@ pub unsafe fn render_live_home_ui(
         batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.008, 0.012, 0.022, 0.66]);
         batcher.flush(gl);
 
+        // PowerVR TBDR : clippage glScissor sur la zone modale pour éviter le sur-ombrage hors panneau
+        let sc_x = (px0.floor() as i32).clamp(0, vp_w as i32);
+        let sc_y = ((vp_h - (py0 + ph)).floor() as i32).clamp(0, vp_h as i32);
+        let sc_w = (pw.ceil() as i32).clamp(1, (vp_w as i32).saturating_sub(sc_x).max(1));
+        let sc_h = (ph.ceil() as i32).clamp(1, (vp_h as i32).saturating_sub(sc_y).max(1));
+        gl.enable(glow::SCISSOR_TEST);
+        gl.scissor(sc_x, sc_y, sc_w, sc_h);
+
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
         gl.use_program(Some(pipe.glass_prog));
         gl.active_texture(glow::TEXTURE0);
@@ -3450,6 +3458,7 @@ pub unsafe fn render_live_home_ui(
             fonts.queue_text(badge, x + cw - bw - 16.0 * sx, y + 16.0 * sy, 12.0 * sy, vp_w, vp_h, b_col);
         }
         fonts.flush(gl);
+        gl.disable(glow::SCISSOR_TEST);
     }
 
     // Effets optiques & télémétrie temps réel des Modules 90 (#36 Bleu, #42 Aim, #43 FPS, #47 CRT, #76 Mire 4K, #80 Éco, #87 CPU°C)
@@ -3469,10 +3478,26 @@ pub unsafe fn render_live_home_ui(
             batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [1.0, 0.68, 0.28, 0.14]);
         }
         if shell.modules90.is_active(47) {
+            // CRT / PVM : scanlines horizontales + sous-bandes verticales RGB phosphor aperture grille (1 passe, 0 alloc, <= MAX_UI_QUADS)
+            let scan_step = (vp_h / 56.0).max(6.0);
             let mut sy_line = 0.0f32;
             while sy_line < vp_h {
                 batcher.push_px_quad(0.0, sy_line, vp_w, 1.5, vp_w, vp_h, [0.0, 0.0, 0.0, 0.22]);
-                sy_line += 6.0;
+                sy_line += scan_step;
+            }
+            const PHOSPHOR_RGB: [[f32; 4]; 3] = [
+                [1.0, 0.15, 0.15, 0.045],
+                [0.15, 1.0, 0.22, 0.045],
+                [0.18, 0.42, 1.0, 0.045],
+            ];
+            let ap_step = (vp_w / 57.0).max(12.0);
+            let sub_w = (ap_step * 0.34).max(2.0);
+            let mut sx_col = 0.0f32;
+            let mut col_idx = 0usize;
+            while sx_col < vp_w {
+                batcher.push_px_quad(sx_col, 0.0, sub_w, vp_h, vp_w, vp_h, PHOSPHOR_RGB[col_idx % 3]);
+                sx_col += ap_step;
+                col_idx += 1;
             }
         }
         if shell.modules90.is_active(42) {
@@ -3757,6 +3782,14 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
     let panel_h = 480.0 * sy * modal_tf.scale;
     let px0 = (vp_w - panel_w) * 0.5;
     let py0 = (vp_h - panel_h) * 0.5 + 16.0 * sy + modal_tf.offset_y_px * sy;
+
+    // PowerVR TBDR : clippage glScissor sur la modale dossier pour réduire la charge fragment
+    let sc_x = (px0.floor() as i32).clamp(0, vp_w as i32);
+    let sc_y = ((vp_h - (py0 + panel_h)).floor() as i32).clamp(0, vp_h as i32);
+    let sc_w = (panel_w.ceil() as i32).clamp(1, (vp_w as i32).saturating_sub(sc_x).max(1));
+    let sc_h = (panel_h.ceil() as i32).clamp(1, (vp_h as i32).saturating_sub(sc_y).max(1));
+    gl.enable(glow::SCISSOR_TEST);
+    gl.scissor(sc_x, sc_y, sc_w, sc_h);
 
     // 2. Séparateur d'en-tête subtil + Passe de verre dépoli Liquid Glass arrondi (34px)
     gl.enable(glow::BLEND);
@@ -4379,6 +4412,7 @@ impl<const N: usize> StackBuf<N> {
 
         ActiveFolderKind::None => {}
     }
+    gl.disable(glow::SCISSOR_TEST);
 }
 
 

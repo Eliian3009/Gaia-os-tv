@@ -71,6 +71,8 @@ pub mod mdns_responder;
 pub mod mqtt_lite;
 pub mod gaia_persist;
 pub mod audio_spectrum;
+pub mod color_grading;
+pub mod ring_log;
 pub mod world_news_bridge;
 pub mod engine3d_core;
 pub mod folder_navigation;
@@ -731,6 +733,15 @@ fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 continue;
             }
+            else if req_str.contains("GET /api/logs") {
+                let json = crate::ring_log::export_logs_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                continue;
+            }
             else if let Some(pos) = req_str.find("GET /convar?") {
                 let line = req_str[pos + 12..].lines().next().unwrap_or("");
                 let mut c_name = "";
@@ -952,6 +963,9 @@ fn android_main(app: AndroidApp) {
         tv_ip, h, m, sun_el, night_mode
     );
 
+    let _ = crate::gaia_persist::load_live_from_disk();
+    let _ = crate::gaia_persist::mark_boot_attempt();
+    crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 100, "GAIA-TV OS boot");
     spawn_second_screen_server(tv_ip);
     let audio = HotelAudioEngine::start();
     let ambilight_sock = UdpSocket::bind("0.0.0.0:0").ok().inspect(|s| {

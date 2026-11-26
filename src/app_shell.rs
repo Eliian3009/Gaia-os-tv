@@ -363,6 +363,9 @@ pub struct AppShellState {
     pub sumie_particles: crate::sumie_physics::SumieParticleField,
     pub breathing: crate::breathing_zen::BreathingState,
     pub profiler: crate::frame_profiler::FrameProfiler,
+    pub drs: crate::color_grading::DrsScaler,
+    pub uptime_secs: f32,
+    pub boot_stable_marked: bool,
 }
 
 impl Default for AppShellState {
@@ -409,6 +412,9 @@ impl Default for AppShellState {
             sumie_particles: crate::sumie_physics::SumieParticleField::default(),
             breathing: crate::breathing_zen::BreathingState::default(),
             profiler: crate::frame_profiler::FrameProfiler::default(),
+            drs: crate::color_grading::DrsScaler::default(),
+            uptime_secs: 0.0,
+            boot_stable_marked: false,
         }
     }
 }
@@ -455,8 +461,21 @@ impl AppShellState {
         self.future.tick(dt, temp_c, in_games);
         let dt_c = dt.clamp(0.001, 0.05);
         self.tick_counter = self.tick_counter.wrapping_add(1);
+        self.uptime_secs += dt_c;
+        if !self.boot_stable_marked && self.uptime_secs >= 15.0 {
+            self.boot_stable_marked = true;
+            let _ = crate::gaia_persist::mark_boot_stable();
+            crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 101, "Boot stable 15s (SafeMode OK)");
+        }
         self.profiler.record_frame_ms(dt_c * 1000.0);
+        self.drs.update(self.profiler.avg_ms);
         self.breathing.tick(dt_c);
+        let chime_on = crate::audio::ZEN_CHIME_ENV.load(std::sync::atomic::Ordering::Relaxed) > 0;
+        let toast_on = self.future.notifications.items.iter().any(|n| n.active);
+        #[cfg(not(test))]
+        crate::room_acoustics::DUCKING_ACTIVE.store(chime_on || toast_on, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(test)]
+        let _ = (chime_on, toast_on);
         let doy_approx = ((self.tick_counter / 86400) % 365 + 1) as u16;
         let _ = doy_approx;
         if self.modules90.is_active(82) {
@@ -482,6 +501,11 @@ impl AppShellState {
             let soc_c = crate::hardware::read_soc_temp_celsius();
             crate::generative_music::set_context(atmo.hour_f, atmo.day_of_year, soc_c);
             if let Some((_old, new_tier)) = self.thermal_gov.update(soc_c, self.tick_counter) {
+                crate::ring_log::push_log(
+                    if new_tier.should_alert() { crate::ring_log::LogLevel::Error } else { crate::ring_log::LogLevel::Warn },
+                    200 + (new_tier as u16),
+                    new_tier.label(),
+                );
                 if new_tier.should_alert() {
                     self.future.notifications.push("Alerte Thermique SoC", new_tier.label(), [0.98, 0.35, 0.25], 5.0);
                 }
@@ -533,6 +557,7 @@ impl AppShellState {
 
     pub fn notify_activity(&mut self) {
         self.last_activity = Instant::now();
+        #[cfg(not(test))]
         crate::presence_habits::INPUT_EVENT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.sumie_particles.apply_nav_impulse(0.25, -0.08);
     }
@@ -764,5 +789,38 @@ impl AppShellState {
             let r = crate::bento_layout::BENTO_TILES[self.selected_tile.min(crate::bento_layout::BENTO_TILES.len() - 1)].rect;
         [r.cx() / 1920.0, r.cy() / 1080.0]
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_deterministic_soak_10k_frames() {
+        let mut shell = AppShellState::default();
+        shell.modules90.execute_module(82); // Sumi-e particles
+        shell.modules90.execute_module(49); // Cardiac breathing
+        shell.modules90.execute_module(79); // Pomodoro
+        shell.modules90.execute_module(6);  // Generative music
+
+        for i in 0..10_000u32 {
+            if i % 250 == 0 {
+                shell.notify_activity();
+            }
+            shell.tick(0.016);
+        }
+
+        assert!(shell.tick_counter == 10_000);
+        assert!(shell.boot_stable_marked, "160s uptime must mark boot stable");
+        assert!(shell.drs.scale >= 0.75 && shell.drs.scale <= 1.0);
+        assert!(shell.profiler.avg_fps() > 50.0);
+
+        // Clean up global atomics after test
+        crate::breathing_zen::BREATHING_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::pomodoro_focus::POMODORO_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::procedural_art::PROCEDURAL_ART_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::room_acoustics::DUCKING_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }

@@ -1,10 +1,11 @@
 //! GAIA-TV OS — Persistance Binaire Zéro-Copie (`bytemuck`, sans JSON)
 //! Sauvegarde et restaure instantanément les ConVars & préférences sur la flash interne (`/data/data/.../gaia_state.bin`).
-//! Format fixe 32 octets avec magic `GAIA` et checksum XOR.
+//! Format fixe 32 octets avec magic `GAIA`, compteur anti-bootloop (Safe Mode) et checksum FNV-1a.
 
 #![allow(dead_code)]
 
 use bytemuck::{Pod, Zeroable};
+use std::path::Path;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Pod, Zeroable)]
@@ -18,7 +19,8 @@ pub struct GaiaBinaryPersist {
     pub target_fps: u16,       // 30 | 60
     pub eq_profile: u8,        // 0..4
     pub drc_night: u8,         // 0|1
-    pub reserved: [u8; 2],
+    pub boot_failures: u8,     // compteur crashs consécutifs au démarrage
+    pub safe_mode: u8,         // 1 si boot_failures >= 2
     pub checksum: u32,
 }
 
@@ -45,7 +47,8 @@ impl GaiaBinaryPersist {
             target_fps: crate::convars::CVAR_TARGET_FPS.load(std::sync::atomic::Ordering::Relaxed) as u16,
             eq_profile: crate::room_acoustics::get_eq_profile() as u8,
             drc_night: crate::room_acoustics::DRC_NIGHT_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) as u8,
-            reserved: [0, 0],
+            boot_failures: 0,
+            safe_mode: 0,
             checksum: 0,
         };
         s.checksum = s.compute_checksum();
@@ -61,6 +64,10 @@ impl GaiaBinaryPersist {
             return None;
         }
         Some(s)
+    }
+
+    pub fn is_safe_mode(&self) -> bool {
+        self.boot_failures >= 2 || self.safe_mode != 0
     }
 
     pub fn apply_to_live(&self) {
@@ -80,20 +87,92 @@ pub fn default_persist_path() -> &'static str {
     { "gaia_state.bin" }
 }
 
+fn load_snapshot_from_path(path: &Path) -> Option<GaiaBinaryPersist> {
+    let bytes = std::fs::read(path).ok()?;
+    GaiaBinaryPersist::decode_checked(&bytes)
+}
+
+fn save_snapshot_to_path(path: &Path, snap: &GaiaBinaryPersist) -> bool {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+    std::fs::write(path, bytemuck::bytes_of(snap)).is_ok()
+}
+
 pub fn save_live_to_disk() -> bool {
-    let snap = GaiaBinaryPersist::from_live();
-    std::fs::write(default_persist_path(), bytemuck::bytes_of(&snap)).is_ok()
+    let mut snap = GaiaBinaryPersist::from_live();
+    if let Some(prev) = load_snapshot_from_path(Path::new(default_persist_path())) {
+        snap.boot_failures = prev.boot_failures;
+        snap.safe_mode = prev.safe_mode;
+        snap.checksum = snap.compute_checksum();
+    }
+    save_snapshot_to_path(Path::new(default_persist_path()), &snap)
 }
 
 pub fn load_live_from_disk() -> bool {
-    let Ok(bytes) = std::fs::read(default_persist_path()) else {
-        return false;
-    };
-    let Some(snap) = GaiaBinaryPersist::decode_checked(&bytes) else {
+    let Some(snap) = load_snapshot_from_path(Path::new(default_persist_path())) else {
         return false;
     };
     snap.apply_to_live();
     true
+}
+
+/// Incrémente `boot_failures` au démarrage avant l'init GL ; active `safe_mode` si >= 2.
+pub fn mark_boot_attempt_at(path: &Path) -> u8 {
+    let mut snap = load_snapshot_from_path(path).unwrap_or_else(GaiaBinaryPersist::from_live);
+    snap.boot_failures = snap.boot_failures.saturating_add(1);
+    snap.safe_mode = if snap.boot_failures >= 2 { 1 } else { 0 };
+    snap.checksum = snap.compute_checksum();
+    let _ = save_snapshot_to_path(path, &snap);
+    snap.boot_failures
+}
+
+/// Marque le démarrage comme stable (réinitialise `boot_failures` et `safe_mode` à 0).
+pub fn mark_boot_stable_at(path: &Path) -> bool {
+    let mut snap = load_snapshot_from_path(path).unwrap_or_else(GaiaBinaryPersist::from_live);
+    snap.boot_failures = 0;
+    snap.safe_mode = 0;
+    snap.checksum = snap.compute_checksum();
+    save_snapshot_to_path(path, &snap)
+}
+
+/// Indique si le mode sans échec est déclenché (`boot_failures >= 2`).
+pub fn is_safe_mode_triggered_at(path: &Path) -> bool {
+    load_snapshot_from_path(path)
+        .map(|s| s.boot_failures >= 2)
+        .unwrap_or(false)
+}
+
+pub fn mark_boot_attempt() -> u8 {
+    mark_boot_attempt_at(Path::new(default_persist_path()))
+}
+
+pub fn mark_boot_stable() -> bool {
+    mark_boot_stable_at(Path::new(default_persist_path()))
+}
+
+pub fn is_safe_mode_triggered() -> bool {
+    is_safe_mode_triggered_at(Path::new(default_persist_path()))
+}
+
+/// Sauvegarde l'état binaire courant vers un répertoire USB (`<dir>/gaia_state.bin`).
+pub fn backup_to_usb_path(dir: &str) -> bool {
+    let dst = Path::new(dir).join("gaia_state.bin");
+    let snap = load_snapshot_from_path(Path::new(default_persist_path()))
+        .unwrap_or_else(GaiaBinaryPersist::from_live);
+    save_snapshot_to_path(&dst, &snap)
+}
+
+/// Restaure l'état binaire depuis un répertoire USB (`<dir>/gaia_state.bin`) et l'applique en live.
+pub fn restore_from_usb_path(dir: &str) -> bool {
+    let src = Path::new(dir).join("gaia_state.bin");
+    let Some(snap) = load_snapshot_from_path(&src) else {
+        return false;
+    };
+    snap.apply_to_live();
+    save_snapshot_to_path(Path::new(default_persist_path()), &snap)
 }
 
 #[cfg(test)]
@@ -102,6 +181,8 @@ mod tests {
 
     #[test]
     fn test_zero_copy_roundtrip() {
+        assert_eq!(core::mem::size_of::<GaiaBinaryPersist>(), 32);
+
         let snap = GaiaBinaryPersist::from_live();
         let bytes = bytemuck::bytes_of(&snap);
         let decoded = GaiaBinaryPersist::decode_checked(bytes).expect("valid snapshot");
@@ -110,5 +191,40 @@ mod tests {
         let mut corrupted = bytes.to_vec();
         corrupted[8] ^= 0xFF;
         assert!(GaiaBinaryPersist::decode_checked(&corrupted).is_none());
+    }
+
+    #[test]
+    fn test_safe_mode_trigger_and_reset() {
+        let tmp_path = std::env::temp_dir().join("gaia_test_safe_mode.bin");
+        let _ = std::fs::remove_file(&tmp_path);
+
+        assert!(!is_safe_mode_triggered_at(&tmp_path));
+        assert_eq!(mark_boot_attempt_at(&tmp_path), 1);
+        assert!(!is_safe_mode_triggered_at(&tmp_path));
+
+        assert_eq!(mark_boot_attempt_at(&tmp_path), 2);
+        assert!(is_safe_mode_triggered_at(&tmp_path));
+
+        assert!(mark_boot_stable_at(&tmp_path));
+        assert!(!is_safe_mode_triggered_at(&tmp_path));
+
+        let snap = load_snapshot_from_path(&tmp_path).expect("saved snapshot");
+        assert_eq!(snap.boot_failures, 0);
+        assert_eq!(snap.safe_mode, 0);
+
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+
+    #[test]
+    fn test_usb_backup_and_restore() {
+        let usb_dir = std::env::temp_dir().join("gaia_test_usb_backup");
+        let _ = std::fs::remove_dir_all(&usb_dir);
+        let dir_str = usb_dir.to_str().expect("utf-8 temp path");
+
+        assert!(backup_to_usb_path(dir_str));
+        assert!(usb_dir.join("gaia_state.bin").exists());
+        assert!(restore_from_usb_path(dir_str));
+
+        let _ = std::fs::remove_dir_all(&usb_dir);
     }
 }

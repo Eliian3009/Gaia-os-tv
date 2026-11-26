@@ -99,6 +99,33 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             }
             "valeur invalide (0|1)"
         }
+        "gaia_colorblind" => {
+            if let Some(v) = v_f32 {
+                let (mode, lbl) = match v as u32 {
+                    1 => (crate::color_grading::ColorBlindMode::Deuteranopia, "Daltonisme: Deutéranopie"),
+                    2 => (crate::color_grading::ColorBlindMode::Protanopia, "Daltonisme: Protanopie"),
+                    3 => (crate::color_grading::ColorBlindMode::Tritanopia, "Daltonisme: Tritanopie"),
+                    _ => (crate::color_grading::ColorBlindMode::Normal, "Daltonisme: Normal"),
+                };
+                crate::color_grading::set_color_blind_mode(mode);
+                return lbl;
+            }
+            "valeur invalide (0..3)"
+        }
+        "gaia_virtual_bass" => {
+            if let Some(b) = v_bool {
+                crate::room_acoustics::VIRTUAL_BASS_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "gaia_virtual_bass ON" } else { "gaia_virtual_bass OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_ducking" => {
+            if let Some(b) = v_bool {
+                crate::room_acoustics::DUCKING_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "gaia_ducking ON" } else { "gaia_ducking OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
         _ => "convar inconnue",
     }
 }
