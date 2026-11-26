@@ -12,10 +12,10 @@ REF_KTX = r"C:\GAIA-TV\gaia-native\assets\diurnal_ktx_4k\00_01h30.ktx"
 os.makedirs(PC_OUT, exist_ok=True)
 os.makedirs(KTX_OUT, exist_ok=True)
 
-# All 13 key diurnal slots mapped directly to uploaded Dan Da Dan images (Parts 1-4)
+# All 13 key diurnal slots mapped directly to uploaded Dan Da Dan images (Parts 1-5)
 KEY_MAP = {
-    "00_01h30": "media_1795700807804_ba132464.webp",  # Deep Night UFO
-    "01_04h00": "media_1795700810415_6e7cf1a4.webp",  # Night Starry Aurora
+    "00_01h30": "media_1795701863710_3755dc4c.webp",  # Deep Night UFO Vortex + Beams
+    "01_04h00": "media_1795700807804_ba132464.webp",  # Late Night UFO Single Beam
     "02_06h00": "media_1795700812769_1055f8c8.webp",  # Pre-Dawn Purple-Pink
     "03_07h30": "media_1795700839521_b9486521.webp",  # Dawn Violet-Orange
     "04_09h00": "media_1795700840993_cbcde9d6.webp",  # Sunrise Golden
@@ -24,9 +24,9 @@ KEY_MAP = {
     "07_16h30": "media_1795700861337_0e146d55.webp",  # Late Afternoon Sun Left
     "08_17h45": "media_1795701139429_0cb615a0.webp",  # Crimson Sun + Yokai Wisps
     "09_18h45": "media_1795701140733_6a09c08c.webp",  # Fiery Starburst Sunset
-    "10_19h30": "media_1795701142217_ec6689f4.webp",  # Crimson-Violet Yokai Dusk
-    "11_20h30": "media_1795700811609_e36d1011.webp",  # Twilight Moon Left
-    "12_23h30": "media_1795700809114_50dfe985.webp",  # Deep Night Crescent Moon
+    "10_19h30": "media_1795701868301_7e54a3c7.webp",  # Twilight Fireflies & Yokai Mist
+    "11_20h30": "media_1795701866804_9a2295e8.webp",  # Night Starry Crescent Moon
+    "12_23h30": "media_1795701865203_80c15a4c.webp",  # Deep Night Aurora + Moon + Yokai Wisps
 }
 
 with open(REF_KTX, "rb") as f:
