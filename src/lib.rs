@@ -65,6 +65,8 @@ pub mod room_acoustics;
 pub mod sumie_physics;
 pub mod breathing_zen;
 pub mod frame_profiler;
+pub mod convars;
+pub mod pvs_culling;
 pub mod world_news_bridge;
 pub mod engine3d_core;
 pub mod folder_navigation;
@@ -708,6 +710,32 @@ fn spawn_second_screen_server(tv_ip: String) {
                     "{{\"os\":\"GAIA-TV\",\"temp_c\":{:.1},\"ram_mb\":{},\"country_idx\":{}}}",
                     temp, free_ram, cid
                 );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                continue;
+            }
+            else if req_str.contains("GET /api/convars") {
+                let json = crate::convars::convars_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                continue;
+            }
+            else if let Some(pos) = req_str.find("GET /convar?") {
+                let line = req_str[pos + 12..].lines().next().unwrap_or("");
+                let mut c_name = "";
+                let mut c_val = "";
+                for part in line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n') {
+                    if let Some(v) = part.strip_prefix("set=") { c_name = v; }
+                    else if let Some(v) = part.strip_prefix("val=") { c_val = v; }
+                }
+                let status_msg = crate::convars::apply_convar(c_name, c_val);
+                let json = format!("{{\"ok\":true,\"msg\":\"{}\"}}", status_msg);
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json

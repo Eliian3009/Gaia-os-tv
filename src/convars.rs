@@ -1,0 +1,143 @@
+//! GAIA-TV OS — Système de ConVars & Console Live (inspiré Source / Source 2)
+//! Variables de configuration lock-free modifiables à chaud sans recompilation,
+//! pilotables depuis la télécommande Web `:8080` (`GET /convar?set=nom&val=...`)
+//! ou par raccourcis internes. Zéro allocation dans la boucle de rendu.
+
+#![allow(dead_code)]
+
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Exposition globale du renderer en millièmes (1000 = 1.00)
+pub static CVAR_EXPOSURE_MILLI: AtomicU32 = AtomicU32::new(1000);
+/// Intensité Half-Lambert sur le Globe 3D en millièmes (450 = 0.45)
+pub static CVAR_HALFLAMBERT_MILLI: AtomicU32 = AtomicU32::new(450);
+/// Budget cible PowerVR FPS (60 ou 30)
+pub static CVAR_TARGET_FPS: AtomicU32 = AtomicU32::new(60);
+
+#[inline]
+pub fn get_exposure_scale() -> f32 {
+    (CVAR_EXPOSURE_MILLI.load(Ordering::Relaxed) as f32 / 1000.0).clamp(0.4, 1.6)
+}
+
+#[inline]
+pub fn get_halflambert_weight() -> f32 {
+    (CVAR_HALFLAMBERT_MILLI.load(Ordering::Relaxed) as f32 / 1000.0).clamp(0.0, 1.0)
+}
+
+/// Exécute une commande ConVar de type `nom=valeur` ou `(name, val)` et retourne un statut court.
+pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
+    let v_f32 = val_str.trim().parse::<f32>().ok();
+    let v_bool = match val_str.trim() {
+        "1" | "true" | "on" => Some(true),
+        "0" | "false" | "off" => Some(false),
+        _ => None,
+    };
+
+    match name.trim() {
+        "gaia_exposure" => {
+            if let Some(v) = v_f32 {
+                CVAR_EXPOSURE_MILLI.store((v.clamp(0.4, 1.6) * 1000.0) as u32, Ordering::Relaxed);
+                return "gaia_exposure mis a jour";
+            }
+            "valeur invalide (0.4..1.6)"
+        }
+        "gaia_halflambert" => {
+            if let Some(v) = v_f32 {
+                CVAR_HALFLAMBERT_MILLI.store((v.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
+                return "gaia_halflambert mis a jour";
+            }
+            "valeur invalide (0.0..1.0)"
+        }
+        "gaia_target_fps" => {
+            if let Some(v) = v_f32 {
+                let fps = if v < 45.0 { 30 } else { 60 };
+                CVAR_TARGET_FPS.store(fps, Ordering::Relaxed);
+                return "gaia_target_fps mis a jour";
+            }
+            "valeur invalide (30 ou 60)"
+        }
+        "gaia_music" => {
+            if let Some(b) = v_bool {
+                crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "gaia_music ON" } else { "gaia_music OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_binaural" => {
+            if let Some(b) = v_bool {
+                crate::binaural_engine::BINAURAL_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "gaia_binaural ON" } else { "gaia_binaural OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_drc" => {
+            if let Some(b) = v_bool {
+                crate::room_acoustics::DRC_NIGHT_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "gaia_drc ON" } else { "gaia_drc OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_eq" => {
+            if let Some(v) = v_f32 {
+                let idx = (v as usize).min(crate::room_acoustics::EqProfile::ALL.len() - 1);
+                crate::room_acoustics::set_eq_profile(crate::room_acoustics::EqProfile::ALL[idx]);
+                return crate::room_acoustics::EqProfile::ALL[idx].label();
+            }
+            "valeur invalide (0..4)"
+        }
+        "gaia_breath" => {
+            if let Some(b) = v_bool {
+                crate::breathing_zen::BREATHING_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "gaia_breath ON" } else { "gaia_breath OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_pomo" => {
+            if let Some(b) = v_bool {
+                crate::pomodoro_focus::POMODORO_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "gaia_pomo ON" } else { "gaia_pomo OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        _ => "convar inconnue",
+    }
+}
+
+/// Sérialise l'état courant des ConVars en JSON pour l'endpoint `:8080/api/convars`.
+pub fn convars_json() -> String {
+    format!(
+        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{}}}",
+        get_exposure_scale(),
+        get_halflambert_weight(),
+        CVAR_TARGET_FPS.load(Ordering::Relaxed),
+        crate::generative_music::GENERATIVE_MUSIC_ACTIVE.load(Ordering::Relaxed),
+        crate::binaural_engine::BINAURAL_ACTIVE.load(Ordering::Relaxed),
+        crate::room_acoustics::DRC_NIGHT_ACTIVE.load(Ordering::Relaxed),
+        crate::room_acoustics::get_eq_profile().label(),
+        crate::breathing_zen::BREATHING_ACTIVE.load(Ordering::Relaxed),
+        crate::pomodoro_focus::POMODORO_ACTIVE.load(Ordering::Relaxed),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_convar_apply_and_clamp() {
+        assert_eq!(apply_convar("gaia_exposure", "2.5"), "gaia_exposure mis a jour");
+        assert!((get_exposure_scale() - 1.6).abs() < 0.01);
+
+        assert_eq!(apply_convar("gaia_eq", "2"), "Clarté Dialogues");
+        assert_eq!(apply_convar("gaia_drc", "1"), "gaia_drc ON");
+        assert_eq!(apply_convar("gaia_drc", "0"), "gaia_drc OFF");
+        assert_eq!(apply_convar("unknown_var", "1"), "convar inconnue");
+
+        let json = convars_json();
+        assert!(json.contains("gaia_exposure"));
+        assert!(json.contains("gaia_eq"));
+
+        apply_convar("gaia_exposure", "1.0");
+        apply_convar("gaia_eq", "0");
+    }
+}

@@ -684,11 +684,12 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
     vec2 above_uv = dir_to_uv(above_cloud_dir);
     float cloud_cov = cloud_density_at(above_uv, u_time);
 
-    // Éclairage diurne vectorisé
+    // Éclairage diurne vectorisé + Half-Lambert (Valve) pour un relief doux sans coupure dure
     float ndotl_raw  = dot(n, sun_dir);
     float ndotl_bump = dot(bump_normal, sun_dir);
     float day_factor = smoothstep(-0.14, 0.14, ndotl_raw); // Transition crépusculaire douce
-    float diff_relief = clamp(ndotl_bump, 0.0, 1.0);
+    float hl_bump    = clamp(ndotl_bump * 0.5 + 0.5, 0.0, 1.0);
+    float diff_relief = mix(clamp(ndotl_bump, 0.0, 1.0), hl_bump * hl_bump, 0.42);
 
     // Lueur crépusculaire dorée/orangée de Mie au terminateur
     float twilight = clamp(1.0 - abs(ndotl_raw) / 0.14, 0.0, 1.0);
@@ -907,11 +908,13 @@ void main() {
                 vec3 nm = normalize(m_p - moon_center);
                 float crater = 0.5 + 0.30 * sin(nm.x * 26.0 + nm.y * 19.0) * cos(nm.z * 22.0) + 0.20 * sin(nm.y * 42.0 - nm.z * 31.0);
                 vec3 m_alb = mix(vec3(0.32, 0.34, 0.38), vec3(0.76, 0.78, 0.80), smoothstep(0.32, 0.72, crater));
-                float m_diff = clamp(dot(nm, sun_dir), 0.02, 1.0);
+                float m_hl = clamp(dot(nm, sun_dir) * 0.5 + 0.5, 0.0, 1.0);
+                float m_diff = mix(clamp(dot(nm, sun_dir), 0.02, 1.0), m_hl * m_hl, 0.35);
+                float m_rim = pow(1.0 - max(dot(nm, -rd), 0.0), 3.0) * 0.14 * m_diff;
                 // Test d'éclipse lunaire (ombre de la Terre sur la Lune)
                 float proj_e = dot(moon_center, sun_dir);
                 float umbra = (proj_e < 0.0) ? smoothstep(0.85, 1.05, length(moon_center - proj_e * sun_dir)) : 1.0;
-                vec3 m_col = m_alb * mix(vec3(0.65, 0.18, 0.08), vec3(1.0), umbra) * m_diff;
+                vec3 m_col = (m_alb * m_diff + vec3(0.85, 0.90, 1.0) * m_rim) * mix(vec3(0.65, 0.18, 0.08), vec3(1.0), umbra);
                 col = m_col;
             }
             frag_color = vec4(aces_filmic(col * u_night_dim), 1.0);
