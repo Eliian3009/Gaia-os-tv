@@ -355,6 +355,7 @@ pub struct AppShellState {
     pub qr_matrix: [u32; 25],
     pub modules90: crate::modules_90::Modules90State,
     pub washi_screensaver: bool,
+    pub header_focus: Option<usize>,
     pub thermal_gov: crate::thermal_governor::ThermalGovernor,
     pub presence: crate::presence_habits::PresenceState,
     pub pomodoro: crate::pomodoro_focus::PomodoroState,
@@ -401,6 +402,7 @@ impl Default for AppShellState {
             qr_matrix: [0u32; 25],
             modules90: crate::modules_90::Modules90State::default(),
             washi_screensaver: true,
+            header_focus: None,
             thermal_gov: crate::thermal_governor::ThermalGovernor::default(),
             presence: crate::presence_habits::PresenceState::default(),
             pomodoro: crate::pomodoro_focus::PomodoroState::default(),
@@ -588,7 +590,11 @@ impl AppShellState {
         }
 
         if self.view_mode == ViewMode::HomeGrid {
-            self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Left);
+            if let Some(hf) = self.header_focus {
+                self.header_focus = Some((hf + 2) % 3);
+            } else {
+                self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Left);
+            }
             self.focus_energy = 0.4;
         } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
             self.solar.apply_stick_or_dpad(-1.0, 0.0, 0.0, 0.033);
@@ -614,7 +620,11 @@ impl AppShellState {
         }
 
         if self.view_mode == ViewMode::HomeGrid {
-            self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Right);
+            if let Some(hf) = self.header_focus {
+                self.header_focus = Some((hf + 1) % 3);
+            } else {
+                self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Right);
+            }
             self.focus_energy = 0.4;
         } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
             self.solar.apply_stick_or_dpad(1.0, 0.0, 0.0, 0.033);
@@ -638,7 +648,18 @@ impl AppShellState {
         }
 
         if self.view_mode == ViewMode::HomeGrid {
-            self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Up);
+            if self.header_focus.is_none() {
+                let next = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Up);
+                if next == self.selected_tile {
+                    self.header_focus = Some(match self.selected_tile {
+                        0 => 0,
+                        3 => 1,
+                        _ => 2,
+                    });
+                } else {
+                    self.selected_tile = next;
+                }
+            }
             self.focus_energy = 0.4;
         } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
             self.solar.apply_stick_or_dpad(0.0, 1.0, 0.0, 0.033);
@@ -657,7 +678,14 @@ impl AppShellState {
         }
 
         if self.view_mode == ViewMode::HomeGrid {
-            self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Down);
+            if let Some(hf) = self.header_focus.take() {
+                self.selected_tile = match hf {
+                    0 => 0,
+                    _ => 4,
+                };
+            } else {
+                self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Down);
+            }
             self.focus_energy = 0.4;
         } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
             self.solar.apply_stick_or_dpad(0.0, -1.0, 0.0, 0.033);
@@ -698,6 +726,25 @@ impl AppShellState {
             }
             self.focus_energy = 1.0;
             return LaunchTarget::None;
+        }
+
+        if self.view_mode == ViewMode::HomeGrid {
+            if let Some(hf) = self.header_focus {
+                match hf {
+                    0 => self.toggle_qr_modal(),
+                    1 => self.trigger_solar_tour(),
+                    _ => {
+                        self.view_mode = ViewMode::ChalkboardScreensaver;
+                        self.selected_note = 6;
+                        self.detail_view.open = true;
+                        self.detail_view.selected_note = 6;
+                        self.solar.active = true;
+                        self.header_focus = None;
+                    }
+                }
+                self.focus_energy = 1.0;
+                return LaunchTarget::None;
+            }
         }
 
         match self.selected_tile {
@@ -815,6 +862,19 @@ mod tests {
         assert!(shell.boot_stable_marked, "160s uptime must mark boot stable");
         assert!(shell.drs.scale >= 0.75 && shell.drs.scale <= 1.0);
         assert!(shell.profiler.avg_fps() > 50.0);
+
+        // Test accessibilité des boutons du header haut via D-Pad (depuis Météo Québec tile 4 en haut)
+        shell.selected_tile = 4;
+        shell.header_focus = None;
+        shell.nav_up();
+        assert_eq!(shell.header_focus, Some(2));
+        shell.nav_left();
+        assert_eq!(shell.header_focus, Some(1));
+        shell.nav_left();
+        assert_eq!(shell.header_focus, Some(0));
+        shell.nav_down();
+        assert_eq!(shell.header_focus, None);
+        assert_eq!(shell.selected_tile, 0);
 
         // Clean up global atomics after test
         crate::breathing_zen::BREATHING_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);

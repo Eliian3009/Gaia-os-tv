@@ -2857,9 +2857,10 @@ pub unsafe fn render_live_home_ui(
         let qy = 22.0 * sy;
         let qw = 132.0 * sx;
         let qh = 38.0 * sy;
-        let q_focus = if shell.qr_modal_open { 0.92 } else { 0.36 };
-        let q_tint = if shell.qr_modal_open { [0.35, 0.88, 1.00] } else { [0.88, 0.94, 1.00] };
-        let q_a = if shell.qr_modal_open { 0.44 } else { 0.30 };
+        let q_sel = shell.qr_modal_open || shell.header_focus == Some(0);
+        let q_focus = if q_sel { 0.96 } else { 0.36 };
+        let q_tint = if q_sel { [0.35, 0.88, 1.00] } else { [0.88, 0.94, 1.00] };
+        let q_a = if q_sel { 0.48 } else { 0.30 };
         pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 19.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(qx, qy, qw, qh, vp_w, vp_h, [0.04, 0.07, 0.14, q_a]);
@@ -2870,9 +2871,10 @@ pub unsafe fn render_live_home_ui(
         let by = 22.0 * sy;
         let bw = 138.0 * sx;
         let bh = 38.0 * sy;
-        let focus = if shell.solar_tour_active { 0.92 } else { 0.36 };
-        let tint = if shell.solar_tour_active { [1.00, 0.80, 0.32] } else { [0.88, 0.94, 1.00] };
-        let bg_a = if shell.solar_tour_active { 0.42 } else { 0.30 };
+        let b_sel = shell.solar_tour_active || shell.header_focus == Some(1);
+        let focus = if b_sel { 0.96 } else { 0.36 };
+        let tint = if b_sel { [1.00, 0.80, 0.32] } else { [0.88, 0.94, 1.00] };
+        let bg_a = if b_sel { 0.46 } else { 0.30 };
         pipe.glass_u.upload(gl, t, focus, tint, bw, bh, 19.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.04, 0.07, 0.14, bg_a]);
@@ -2883,9 +2885,12 @@ pub unsafe fn render_live_home_ui(
         let gy = 22.0 * sy;
         let gw = 132.0 * sx;
         let gh = 38.0 * sy;
-        pipe.glass_u.upload(gl, t, 0.42, [0.35, 0.88, 1.00], gw, gh, 19.0 * sy, vp_w, vp_h);
+        let g_sel = shell.header_focus == Some(2);
+        let g_focus = if g_sel { 0.96 } else { 0.42 };
+        let g_a = if g_sel { 0.48 } else { 0.34 };
+        pipe.glass_u.upload(gl, t, g_focus, [0.35, 0.88, 1.00], gw, gh, 19.0 * sy, vp_w, vp_h);
         batcher.begin();
-        batcher.push_px_quad(gx, gy, gw, gh, vp_w, vp_h, [0.04, 0.08, 0.16, 0.34]);
+        batcher.push_px_quad(gx, gy, gw, gh, vp_w, vp_h, [0.04, 0.08, 0.16, g_a]);
         batcher.flush_with_current_program(gl);
     }
 
@@ -3024,7 +3029,7 @@ pub unsafe fn render_live_home_ui(
     {
         let qx = 1400.0 * sx;
         let qy = 22.0 * sy;
-        let q_col = if shell.qr_modal_open { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.92] };
+        let q_col = if shell.qr_modal_open || shell.header_focus == Some(0) { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.92] };
         fonts.queue_text("QR Mobile", qx + 40.0 * sx, qy + 10.0 * sy, 14.5 * sy, vp_w, vp_h, q_col);
 
         let bx = 1544.0 * sx;
