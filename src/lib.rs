@@ -67,6 +67,9 @@ pub mod breathing_zen;
 pub mod frame_profiler;
 pub mod convars;
 pub mod pvs_culling;
+pub mod mdns_responder;
+pub mod mqtt_lite;
+pub mod gaia_persist;
 pub mod world_news_bridge;
 pub mod engine3d_core;
 pub mod folder_navigation;
@@ -533,6 +536,7 @@ fn send_ambilight_chalkboard(sock: &Option<UdpSocket>, continent_idx: usize, nig
 
 #[cfg(target_os = "android")]
 fn spawn_second_screen_server(tv_ip: String) {
+    crate::mdns_responder::spawn_mdns_responder(&tv_ip);
     std::thread::spawn(move || {
         let Ok(listener) = TcpListener::bind("0.0.0.0:8080") else { return; };
         for stream in listener.incoming().flatten() {
