@@ -73,6 +73,8 @@ pub mod gaia_persist;
 pub mod audio_spectrum;
 pub mod color_grading;
 pub mod ring_log;
+pub mod mod_tracker;
+pub mod profiles;
 pub mod world_news_bridge;
 pub mod engine3d_core;
 pub mod folder_navigation;

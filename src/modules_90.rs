@@ -292,12 +292,20 @@ impl Modules90State {
                 self.active_flags[idx] = !self.active_flags[idx];
                 if id == 6 {
                     crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 14 {
+                    let next_p = crate::profiles::get_user_profile().next();
+                    crate::profiles::set_user_profile(next_p);
+                    self.active_flags[idx] = next_p != crate::profiles::UserProfile::Adult;
+                    self.last_status = next_p.label();
+                    return (spec.name, next_p.label());
                 } else if id == 16 && self.active_flags[idx] {
                     crate::jni_bridge::request_tts_speak("GAIA TV OS prêt. Synthèse vocale activée.");
                 } else if id == 28 {
                     crate::audio::set_ambient_rain(self.active_flags[idx]);
                 } else if id == 29 {
                     crate::audio_spectrum::SPECTRUM_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 31 {
+                    crate::mod_tracker::MOD_TRACKER_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 48 {
                     crate::room_acoustics::DRC_NIGHT_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 49 {

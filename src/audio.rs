@@ -69,13 +69,15 @@ pub fn fill_all_audio_samples(
     gen_state: &mut crate::generative_music::GenerativeState,
     bin_state: &mut crate::binaural_engine::BinauralState,
     dsp_state: &mut crate::room_acoustics::RoomDspState,
+    mod_state: &mut crate::mod_tracker::ModTrackerState,
 ) {
     fill_ambient_audio_samples(out, rng, pink_b, phase_idx);
 
     let gen_on = crate::generative_music::GENERATIVE_MUSIC_ACTIVE.load(Ordering::Relaxed);
     let bin_on = crate::binaural_engine::BINAURAL_ACTIVE.load(Ordering::Relaxed);
+    let mod_on = crate::mod_tracker::MOD_TRACKER_ACTIVE.load(Ordering::Relaxed);
 
-    if gen_on || bin_on {
+    if gen_on || bin_on || mod_on {
         // Buffer stack-allocated (zéro heap alloc) pour le mixage additif
         let mut tmp = [0.0f32; 512];
         for chunk in out.chunks_mut(512) {
@@ -88,6 +90,12 @@ pub fn fill_all_audio_samples(
             }
             if bin_on {
                 crate::binaural_engine::fill_binaural_stereo(&mut tmp[..n], bin_state);
+                for i in 0..n {
+                    chunk[i] = (chunk[i] + tmp[i]).clamp(-0.85, 0.85);
+                }
+            }
+            if mod_on {
+                crate::mod_tracker::fill_mod_tracker_samples(&mut tmp[..n], mod_state);
                 for i in 0..n {
                     chunk[i] = (chunk[i] + tmp[i]).clamp(-0.85, 0.85);
                 }
@@ -301,6 +309,7 @@ impl HotelAudioEngine {
                     let mut gen_state = Box::new(crate::generative_music::GenerativeState::default());
                     let mut bin_state = crate::binaural_engine::BinauralState::default();
                     let mut dsp_state = crate::room_acoustics::RoomDspState::default();
+                    let mut mod_state = crate::mod_tracker::ModTrackerState::default();
                     move |_stream, data, num_frames| {
                         let out = unsafe {
                             std::slice::from_raw_parts_mut(data as *mut f32, num_frames as usize)
@@ -313,6 +322,7 @@ impl HotelAudioEngine {
                             &mut gen_state,
                             &mut bin_state,
                             &mut dsp_state,
+                            &mut mod_state,
                         );
                         AudioCallbackResult::Continue
                     }

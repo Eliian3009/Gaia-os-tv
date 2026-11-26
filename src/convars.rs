@@ -126,6 +126,25 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             }
             "valeur invalide (0|1)"
         }
+        "gaia_mod" => {
+            if let Some(b) = v_bool {
+                crate::mod_tracker::MOD_TRACKER_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "gaia_mod ON" } else { "gaia_mod OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_profile" => {
+            if let Some(v) = v_f32 {
+                let p = match v as u32 {
+                    1 => crate::profiles::UserProfile::Kid,
+                    2 => crate::profiles::UserProfile::Guest,
+                    _ => crate::profiles::UserProfile::Adult,
+                };
+                crate::profiles::set_user_profile(p);
+                return p.label();
+            }
+            "valeur invalide (0..2)"
+        }
         _ => "convar inconnue",
     }
 }
