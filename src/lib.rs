@@ -852,6 +852,8 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_breath&val=1')\">🌬️ RESPIR</button>\
                   <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_pomo&val=1')\">⏱️ POMODORO</button>\
                   <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_colorblind&val=1')\">👁️ DALTON</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_theme&val=0')\">🏔️ MONT FUJI</button>\
+                  <button class='btn btn-act' onclick=\"fetch('/convar?set=gaia_theme&val=1')\">🛸 DAN DA DAN</button>\
                 </div>\
                 </div>\
                 <div class='hub-title'>🎮 Catalogue des 36 Jeux (Lancement 1-Clic) :</div>\

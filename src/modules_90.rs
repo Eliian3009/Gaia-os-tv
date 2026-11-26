@@ -149,7 +149,7 @@ pub const SMARTHOME_15: [ModuleSpec; 15] = [
     ModuleSpec { id: 79, family: ModuleFamily::SmartHome, name: "Rappel Pause 20-20-20",    desc: "Toast repos visuel toutes 45m",     tag: "YEUX",   kind: ModuleKind::Toggle },
     ModuleSpec { id: 80, family: ModuleFamily::SmartHome, name: "Mode Éco-Énergie Nuit",    desc: "24/30 FPS & baisse LEDs",           tag: "ÉCO",    kind: ModuleKind::Toggle },
     ModuleSpec { id: 81, family: ModuleFamily::SmartHome, name: "Prises Consoles MQTT",     desc: "Coupe veille PS5 / Ampli",          tag: "PRISE",  kind: ModuleKind::Toggle },
-    ModuleSpec { id: 82, family: ModuleFamily::SmartHome, name: "Thèmes Saisonniers Auto",  desc: "Neige hiver / Sakura printemps",    tag: "SAISON", kind: ModuleKind::Toggle },
+    ModuleSpec { id: 82, family: ModuleFamily::SmartHome, name: "Thèmes 4K (Fuji / DanDaDan)", desc: "Bascule Mont Fuji <-> Dan Da Dan", tag: "THÈME", kind: ModuleKind::Action },
 ];
 
 pub const SYSTEM_15: [ModuleSpec; 15] = [
@@ -392,6 +392,11 @@ impl Modules90State {
                     44 => "Libretro dlsym prêt (cœurs NES/SNES/GBA)",
                     58 => "Lecteur IPTV .M3U OES prêt (16 chaînes)",
                     65 => crate::jni_bridge::read_av_capabilities().summary_label(),
+                    82 => {
+                        let next_t = crate::bento_renderer::get_diurnal_theme().next();
+                        crate::bento_renderer::set_diurnal_theme(next_t);
+                        next_t.label()
+                    }
                     _ => "Action exécutée avec succès",
                 };
                 self.last_status = msg;

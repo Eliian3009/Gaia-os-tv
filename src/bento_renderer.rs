@@ -8,6 +8,58 @@
 use glow::HasContext;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiurnalTheme {
+    MontFuji = 0,
+    DanDaDan = 1,
+}
+
+impl DiurnalTheme {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::MontFuji => "Thème : Mont Fuji",
+            Self::DanDaDan => "Thème : Dan Da Dan",
+        }
+    }
+
+    pub const fn pc_dir(self) -> &'static str {
+        match self {
+            Self::MontFuji => "diurnal_pc",
+            Self::DanDaDan => "diurnal_dandadan_pc",
+        }
+    }
+
+    pub const fn android_dir(self) -> &'static str {
+        match self {
+            Self::MontFuji => "diurnal",
+            Self::DanDaDan => "diurnal_dandadan",
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::MontFuji => Self::DanDaDan,
+            Self::DanDaDan => Self::MontFuji,
+        }
+    }
+}
+
+static ACTIVE_DIURNAL_THEME: AtomicU32 = AtomicU32::new(0);
+
+#[inline]
+pub fn set_diurnal_theme(t: DiurnalTheme) {
+    ACTIVE_DIURNAL_THEME.store(t as u32, Ordering::Relaxed);
+}
+
+#[inline]
+pub fn get_diurnal_theme() -> DiurnalTheme {
+    match ACTIVE_DIURNAL_THEME.load(Ordering::Relaxed) {
+        1 => DiurnalTheme::DanDaDan,
+        _ => DiurnalTheme::MontFuji,
+    }
+}
 
 // ─── Constantes 1080p Viewport & KTX ETC2 4K ──────────────────────────────────
 pub const SCREEN_W: i32 = 1920;
@@ -710,6 +762,7 @@ pub struct BentoRenderer {
     scratch: Box<[u8]>,
     bg_tex: [glow::Texture; 2],
     loaded_idx: [usize; 2],
+    loaded_theme: DiurnalTheme,
     pub has_textures: bool,
     blur_fbo: [glow::Framebuffer; 2],
     pub blur_tex: [glow::Texture; 2],
@@ -950,6 +1003,7 @@ impl BentoRenderer {
             scratch: vec![0u8; scratch_size].into_boxed_slice(),
             bg_tex,
             loaded_idx: [usize::MAX, usize::MAX],
+            loaded_theme: DiurnalTheme::MontFuji,
             has_textures: false,
             blur_fbo,
             blur_tex,
@@ -1038,6 +1092,13 @@ impl BentoRenderer {
         let idx_b = atmo.idx_b;
         let weight = atmo.blend_t;
         let exposure = atmo.exposure;
+
+        let cur_theme = get_diurnal_theme();
+        if cur_theme != self.loaded_theme {
+            self.loaded_theme = cur_theme;
+            self.loaded_idx = [usize::MAX, usize::MAX];
+            self.last_blur_weight = -999.0;
+        }
 
         if idx_a != self.loaded_idx[0] && self.upload_ktx(gl, self.bg_tex[0], DIURNAL_PHASES[idx_a].file).is_ok() {
             self.loaded_idx[0] = idx_a;
@@ -1219,11 +1280,12 @@ impl BentoRenderer {
         }
         let slot = std::sync::Arc::clone(&self.preload_slot);
         let tgt_arc = std::sync::Arc::clone(&self.preload_target);
+        let pc_dir = get_diurnal_theme().pc_dir();
         std::thread::spawn(move || {
             let candidates = [
-                format!("assets/diurnal_pc/{}", raw_name),
-                format!("C:/GAIA-TV/gaia-native/assets/diurnal_pc/{}", raw_name),
-                format!("../assets/diurnal_pc/{}", raw_name),
+                format!("assets/{}/{}", pc_dir, raw_name),
+                format!("C:/GAIA-TV/gaia-native/assets/{}/{}", pc_dir, raw_name),
+                format!("../assets/{}/{}", pc_dir, raw_name),
             ];
             for path in &candidates {
                 if let Ok(mut f) = File::open(path) {
@@ -1274,10 +1336,11 @@ impl BentoRenderer {
                 self.has_textures = true;
                 return Ok(());
             }
+            let pc_dir = get_diurnal_theme().pc_dir();
             let candidates = [
-                format!("assets/diurnal_pc/{}", raw_name),
-                format!("C:/GAIA-TV/gaia-native/assets/diurnal_pc/{}", raw_name),
-                format!("../assets/diurnal_pc/{}", raw_name),
+                format!("assets/{}/{}", pc_dir, raw_name),
+                format!("C:/GAIA-TV/gaia-native/assets/{}/{}", pc_dir, raw_name),
+                format!("../assets/{}/{}", pc_dir, raw_name),
             ];
             for path in &candidates {
                 if let Ok(mut f) = File::open(path) {
@@ -1323,13 +1386,14 @@ impl BentoRenderer {
             "12b_00h30.ktx" => "12_23h30.ktx",
             other => other,
         };
+        let adir = get_diurnal_theme().android_dir();
         let candidates = [
             format!("{}/{}", self.base_dir, filename),
-            format!("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal/{}", filename),
-            format!("/data/data/org.gaiatv.gaia/files/diurnal/{}", filename),
+            format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
+            format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
             format!("{}/{}", self.base_dir, fallback_name),
-            format!("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal/{}", fallback_name),
-            format!("/data/data/org.gaiatv.gaia/files/diurnal/{}", fallback_name),
+            format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+            format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
         ];
         let mut opened = None;
         for p in &candidates {

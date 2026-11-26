@@ -145,6 +145,17 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             }
             "valeur invalide (0..2)"
         }
+        "gaia_theme" => {
+            if let Some(v) = v_f32 {
+                let t = match v as u32 {
+                    1 => crate::bento_renderer::DiurnalTheme::DanDaDan,
+                    _ => crate::bento_renderer::DiurnalTheme::MontFuji,
+                };
+                crate::bento_renderer::set_diurnal_theme(t);
+                return t.label();
+            }
+            "valeur invalide (0|1)"
+        }
         _ => "convar inconnue",
     }
 }
