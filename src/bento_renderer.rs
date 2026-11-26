@@ -1386,15 +1386,27 @@ impl BentoRenderer {
             "12b_00h30.ktx" => "12_23h30.ktx",
             other => other,
         };
-        let adir = get_diurnal_theme().android_dir();
-        let candidates = [
-            format!("{}/{}", self.base_dir, filename),
-            format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
-            format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
-            format!("{}/{}", self.base_dir, fallback_name),
-            format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
-            format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
-        ];
+        let theme = get_diurnal_theme();
+        let adir = theme.android_dir();
+        let candidates = if theme == DiurnalTheme::MontFuji {
+            [
+                format!("{}/{}", self.base_dir, filename),
+                format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
+                format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
+                format!("{}/{}", self.base_dir, fallback_name),
+                format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+                format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+            ]
+        } else {
+            [
+                format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
+                format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
+                format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+                format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+                format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+                format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+            ]
+        };
         let mut opened = None;
         for p in &candidates {
             if let Ok(file) = File::open(p) {
