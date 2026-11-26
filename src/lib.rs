@@ -817,7 +817,15 @@ fn spawn_second_screen_server(tv_ip: String) {
                 .btn-ok{{background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#0f172a;border-color:rgba(254,240,138,0.7);font-weight:800;box-shadow:0 6px 20px rgba(245,158,11,0.35)}}\
                 .grid3{{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}}\
                 .grid2{{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}}\
-                .pill{{min-height:42px;padding:6px 8px;background:rgba(19,30,52,0.76);color:#e2e8f0;border:1px solid rgba(148,197,255,0.20);border-radius:14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;text-align:center;line-height:1.15;box-shadow:inset 0 1px 0 rgba(255,255,255,0.08);transition:transform 0.1s,border-color 0.15s}}\
+                .sec-row{{display:flex;align-items:center;justify-content:space-between;margin:14px 4px 8px}}\
+                .sec-row .sec-title{{margin:0}}\
+                .mini-off{{background:rgba(248,113,113,0.14);color:#fca5a5;border:1px solid rgba(248,113,113,0.38);border-radius:999px;padding:3px 10px;font-size:10px;font-weight:700;cursor:pointer;letter-spacing:0.4px}}\
+                .mini-off:active{{transform:scale(0.95);background:rgba(248,113,113,0.28)}}\
+                .pill{{min-height:42px;padding:6px 10px;background:rgba(19,30,52,0.76);color:#e2e8f0;border:1px solid rgba(148,197,255,0.20);border-radius:14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;line-height:1.15;box-shadow:inset 0 1px 0 rgba(255,255,255,0.08);transition:transform 0.1s,border-color 0.15s,background 0.15s,box-shadow 0.15s}}\
+                .pill.mod{{justify-content:space-between}}\
+                .pill .st{{font-size:9px;font-weight:800;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,0.08);color:#94a3b8;letter-spacing:0.4px}}\
+                .pill.on{{border-color:rgba(56,189,248,0.85);color:#ffffff;background:rgba(14,116,144,0.46);box-shadow:0 0 14px rgba(56,189,248,0.28),inset 0 1px 0 rgba(255,255,255,0.22)}}\
+                .pill.on .st{{background:rgba(52,211,153,0.26);color:#6ee7b7;border:1px solid rgba(52,211,153,0.45)}}\
                 .pill:active{{transform:scale(0.95);border-color:#38bdf8}}\
                 .p-cyan{{border-color:rgba(56,189,248,0.45);color:#7dd3fc;background:rgba(14,40,68,0.65)}}\
                 .p-gold{{border-color:rgba(251,191,36,0.45);color:#fde68a;background:rgba(48,36,14,0.60)}}\
@@ -872,8 +880,8 @@ fn spawn_second_screen_server(tv_ip: String) {
                 </div>\
                 <div class='sec-title'>Thèmes 4K &amp; Ambiances</div>\
                 <div class='grid2'>\
-                  <button class='pill p-cyan' onclick=\"cmd('/convar?set=gaia_theme&val=0','Thème Mont Fuji')\">🏔️ Mont Fuji 4K</button>\
-                  <button class='pill p-purp' onclick=\"cmd('/convar?set=gaia_theme&val=1','Thème Dan Da Dan')\">🛸 Dan Da Dan 4K</button>\
+                  <button class='pill p-cyan mod' id='thm-0' onclick=\"setTheme(0,'Thème Mont Fuji')\"><span>🏔️ Mont Fuji 4K</span><span class='st'>OFF</span></button>\
+                  <button class='pill p-purp mod' id='thm-1' onclick=\"setTheme(1,'Thème Dan Da Dan')\"><span>🛸 Dan Da Dan 4K</span><span class='st'>OFF</span></button>\
                 </div>\
                 <div class='grid2' style='margin-top:8px'>\
                   <button class='pill p-gold' onclick=\"cmd('/nav/scene/retro','Scène Rétro')\">🕹️ Rétro</button>\
@@ -881,16 +889,18 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='pill p-purp' onclick=\"cmd('/nav/scene/night','Scène Nuit')\">🌙 Nuit QC</button>\
                   <button class='pill' onclick=\"cmd('/nav/scene/standard','Standard')\">📺 Standard</button>\
                 </div>\
-                <div class='sec-title'>Audio, Bien-être &amp; Accessibilité</div>\
+                <div class='sec-row'><div class='sec-title'>Audio, Bien-être &amp; Accessibilité</div><button class='mini-off' onclick='disableAllModules()'>Tout OFF</button></div>\
                 <div class='grid2'>\
-                  <button class='pill' onclick=\"cmd('/convar?set=gaia_eq&val=2','Voix EQ')\">🎙️ Voix Claires</button>\
-                  <button class='pill' onclick=\"cmd('/convar?set=gaia_drc&val=1','DRC Nuit')\">🔇 DRC Nuit</button>\
-                  <button class='pill' onclick=\"cmd('/convar?set=gaia_virtual_bass&val=1','Virtual Bass')\">🔊 V-Bass</button>\
-                  <button class='pill' onclick=\"cmd('/convar?set=gaia_music&val=1','Musique Zen')\">🎵 Génératif</button>\
-                  <button class='pill p-purp' onclick=\"cmd('/convar?set=gaia_binaural&val=1','Binaural')\">🧠 Binaural</button>\
-                  <button class='pill p-mint' onclick=\"cmd('/convar?set=gaia_breath&val=1','Respiration')\">🌬️ Respiration</button>\
-                  <button class='pill p-gold' onclick=\"cmd('/convar?set=gaia_pomo&val=1','Pomodoro')\">⏱️ Pomodoro</button>\
-                  <button class='pill' onclick=\"cmd('/convar?set=gaia_colorblind&val=1','Daltonisme')\">👁️ Daltonisme</button>\
+                  <button class='pill mod' data-cvar='gaia_eq' data-on='2' data-off='0' onclick=\"toggleMod(this,'Voix Claires')\"><span>🎙️ Voix Claires</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod' data-cvar='gaia_drc' data-on='1' data-off='0' onclick=\"toggleMod(this,'DRC Nuit')\"><span>🔇 DRC Nuit</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod' data-cvar='gaia_virtual_bass' data-on='1' data-off='0' onclick=\"toggleMod(this,'V-Bass')\"><span>🔊 V-Bass</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod' data-cvar='gaia_ducking' data-on='1' data-off='0' onclick=\"toggleMod(this,'Ducking Audio')\"><span>🎛️ Ducking</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod' data-cvar='gaia_music' data-on='1' data-off='0' onclick=\"toggleMod(this,'Génératif')\"><span>🎵 Génératif</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod p-purp' data-cvar='gaia_binaural' data-on='1' data-off='0' onclick=\"toggleMod(this,'Binaural')\"><span>🧠 Binaural</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod p-mint' data-cvar='gaia_breath' data-on='1' data-off='0' onclick=\"toggleMod(this,'Respiration')\"><span>🌬️ Respiration</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod p-gold' data-cvar='gaia_pomo' data-on='1' data-off='0' onclick=\"toggleMod(this,'Pomodoro')\"><span>⏱️ Pomodoro</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod' data-cvar='gaia_colorblind' data-on='1' data-off='0' onclick=\"toggleMod(this,'Daltonisme')\"><span>👁️ Daltonisme</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod' data-cvar='gaia_mod' data-on='1' data-off='0' onclick=\"toggleMod(this,'Tracker MOD')\"><span>🎼 Tracker MOD</span><span class='st'>OFF</span></button>\
                 </div>\
                 <div class='sec-title'>🎮 Catalogue 36 Jeux (1-Clic)</div>\
                 <div class='glass'>\
@@ -899,7 +909,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                 </div>\
                 <div class='grid-games' id='ggrid'>{}</div>\
                 </div><div id='toast'></div>\
-                <script>function cmd(u,lbl){{fetch(u).then(function(){{var t=document.getElementById('toast');t.textContent=lbl+' ✓';t.style.opacity=1;clearTimeout(window._tt);window._tt=setTimeout(function(){{t.style.opacity=0;}},1400);}});}}function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}</script>\
+                <script>function toast(msg){{var t=document.getElementById('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(window._tt);window._tt=setTimeout(function(){{t.style.opacity=0;}},1400);}}function cmd(u,lbl){{fetch(u).then(function(){{toast(lbl+' ✓');}});}}function setBtnState(el,on){{if(!el)return;el.classList.toggle('on',!!on);var st=el.querySelector('.st');if(st)st.textContent=on?'ON':'OFF';}}function syncState(){{fetch('/api/convars').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('thm-0'),d.gaia_theme===0);setBtnState(document.getElementById('thm-1'),d.gaia_theme===1);var mods=document.querySelectorAll('[data-cvar]');for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),v=d[k],on=false;if(k==='gaia_eq')on=(v==='Clarté Dialogues');else if(k==='gaia_colorblind')on=(Number(v)>0);else on=!!v;setBtnState(el,on);}}}}).catch(function(){{}});}}function toggleMod(el,lbl){{var next=!el.classList.contains('on'),k=el.getAttribute('data-cvar'),val=el.getAttribute(next?'data-on':'data-off');setBtnState(el,next);fetch('/convar?set='+k+'&val='+val).then(function(){{toast(lbl+(next?' : ON ✓':' : OFF ✓'));syncState();}});}}function setTheme(idx,lbl){{fetch('/convar?set=gaia_theme&val='+idx).then(function(){{toast(lbl+' ✓');syncState();}});}}function disableAllModules(){{var mods=document.querySelectorAll('[data-cvar]');var ps=[];for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),off=el.getAttribute('data-off');setBtnState(el,false);ps.push(fetch('/convar?set='+k+'&val='+off));}}Promise.all(ps).then(function(){{toast('Tous les modules OFF ✓');syncState();}});}}function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}syncState();</script>\
                 </body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
             );
