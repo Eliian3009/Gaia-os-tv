@@ -290,7 +290,9 @@ impl Modules90State {
         match spec.kind {
             ModuleKind::Toggle => {
                 self.active_flags[idx] = !self.active_flags[idx];
-                if id == 6 {
+                if id == 5 || id == 7 {
+                    crate::media_oes::OES_VIDEO_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 6 {
                     crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 14 {
                     let next_p = crate::profiles::get_user_profile().next();

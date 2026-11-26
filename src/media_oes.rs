@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 pub static OES_VIDEO_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static OES_CHANNEL_IDX: AtomicUsize = AtomicUsize::new(0);
