@@ -2692,43 +2692,43 @@ pub unsafe fn render_live_home_ui(
         gl.active_texture(glow::TEXTURE0);
         gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
 
-        // Pilule QR Mobile (1400, 22, 132, 38, r=19)
-        let qx = 1400.0 * sx;
-        let qy = 22.0 * sy;
-        let qw = 132.0 * sx;
-        let qh = 38.0 * sy;
+        // Pilule QR (1588, 17, 72, 50, r=24) — raccourcie de moitié et agrandie +30%
+        let qx = 1588.0 * sx;
+        let qy = 17.0 * sy;
+        let qw = 72.0 * sx;
+        let qh = 50.0 * sy;
         let q_sel = shell.qr_modal_open || shell.header_focus == Some(0);
         let q_focus = if q_sel { 0.96 } else { 0.36 };
         let q_tint = if q_sel { [0.35, 0.88, 1.00] } else { [0.88, 0.94, 1.00] };
-        let q_a = if q_sel { 0.48 } else { 0.30 };
-        pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 19.0 * sy, vp_w, vp_h);
+        let q_a = if q_sel { 0.48 } else { 0.34 };
+        pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 24.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(qx, qy, qw, qh, vp_w, vp_h, [0.04, 0.07, 0.14, q_a]);
         batcher.flush_with_current_program(gl);
 
-        // Pilule Cycle Solaire 24h (1544, 22, 138, 38, r=19)
-        let bx = 1544.0 * sx;
-        let by = 22.0 * sy;
-        let bw = 138.0 * sx;
-        let bh = 38.0 * sy;
+        // Pilule Cycle Solaire 24h (1672, 17, 72, 50, r=24)
+        let bx = 1672.0 * sx;
+        let by = 17.0 * sy;
+        let bw = 72.0 * sx;
+        let bh = 50.0 * sy;
         let b_sel = shell.solar_tour_active || shell.header_focus == Some(1);
         let focus = if b_sel { 0.96 } else { 0.36 };
         let tint = if b_sel { [1.00, 0.80, 0.32] } else { [0.88, 0.94, 1.00] };
-        let bg_a = if b_sel { 0.46 } else { 0.30 };
-        pipe.glass_u.upload(gl, t, focus, tint, bw, bh, 19.0 * sy, vp_w, vp_h);
+        let bg_a = if b_sel { 0.46 } else { 0.34 };
+        pipe.glass_u.upload(gl, t, focus, tint, bw, bh, 24.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.04, 0.07, 0.14, bg_a]);
         batcher.flush_with_current_program(gl);
 
-        // Pilule Terre en Verre 3D juste à côté du Wi-Fi (1694, 22, 132, 38, r=19)
-        let gx = 1694.0 * sx;
-        let gy = 22.0 * sy;
-        let gw = 132.0 * sx;
-        let gh = 38.0 * sy;
+        // Pilule Terre 3D (1756, 17, 72, 50, r=24)
+        let gx = 1756.0 * sx;
+        let gy = 17.0 * sy;
+        let gw = 72.0 * sx;
+        let gh = 50.0 * sy;
         let g_sel = shell.header_focus == Some(2);
         let g_focus = if g_sel { 0.96 } else { 0.42 };
-        let g_a = if g_sel { 0.48 } else { 0.34 };
-        pipe.glass_u.upload(gl, t, g_focus, [0.35, 0.88, 1.00], gw, gh, 19.0 * sy, vp_w, vp_h);
+        let g_a = if g_sel { 0.48 } else { 0.36 };
+        pipe.glass_u.upload(gl, t, g_focus, [0.35, 0.88, 1.00], gw, gh, 24.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(gx, gy, gw, gh, vp_w, vp_h, [0.04, 0.08, 0.16, g_a]);
         batcher.flush_with_current_program(gl);
@@ -2739,9 +2739,9 @@ pub unsafe fn render_live_home_ui(
 
     // Bandeau supérieur
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::LogoGaia, 48.0 * sx, 8.0 * sy, 48.0 * sx, 48.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1410.0 * sx, 29.0 * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 1554.0 * sx, 30.0 * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::GlassEarth, 1703.0 * sx, 27.0 * sy, 28.0 * sx, 28.0 * sx, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1594.0 * sx, 28.0 * sy, 28.0 * sx, 28.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 1678.0 * sx, 28.0 * sy, 28.0 * sx, 28.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::GlassEarth, 1761.0 * sx, 25.0 * sy, 34.0 * sx, 34.0 * sy, [0, 0, 0, 0]);
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1842.0 * sx, 20.0 * sy, 42.0 * sx, 42.0 * sy, [0, 0, 0, 0]);
 
     // Météo Québec (Grand médaillon météo 110px à droite + 3 médaillons 54px en bas)
@@ -2762,7 +2762,7 @@ pub unsafe fn render_live_home_ui(
         };
 
         let cur_tint = if weather.ready { wmo_tint(weather.current_wmo) } else { [0, 0, 0, 0] };
-        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, (wx0 + w_r.w - 64.0) * sx, (wy0 + 18.0) * sy, 48.0 * sx, 48.0 * sy, cur_tint);
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, (w_r.x + w_r.w - 64.0) * sx, (w_r.y + 18.0) * sy, 48.0 * sx, 48.0 * sy, cur_tint);
     }
 
     // GAIA Modules : Pagode Smart Home 28px, Wi-Fi 26px
@@ -2865,32 +2865,31 @@ pub unsafe fn render_live_home_ui(
 
     fonts.begin();
 
-    // Libellés discrets des pilules QR Mobile, Cycle Solaire 24h & Terre 3D en haut à droite
+    // Libellés compacts (+30% taille) des pilules QR, 24h & 3D en haut à droite
     {
-        let qx = 1400.0 * sx;
-        let qy = 22.0 * sy;
-        let q_col = if shell.qr_modal_open || shell.header_focus == Some(0) { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.92] };
-        fonts.queue_text("QR Mobile", qx + 36.0 * sx, qy + 9.0 * sy, 16.0 * sy, vp_w, vp_h, q_col);
+        let qx = 1588.0 * sx;
+        let qy = 17.0 * sy;
+        let q_col = if shell.qr_modal_open || shell.header_focus == Some(0) { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.96] };
+        fonts.queue_text("QR", qx + 36.0 * sx, qy + 14.0 * sy, 19.0 * sy, vp_w, vp_h, q_col);
 
-        let bx = 1544.0 * sx;
-        let by = 22.0 * sy;
+        let bx = 1672.0 * sx;
+        let by = 17.0 * sy;
         if shell.solar_tour_active {
             let hh = atmo.hour_f.rem_euclid(24.0);
             let hr = hh.floor() as u32;
-            let mn = ((hh - (hr as f32)) * 60.0).round() as u32 % 60;
-            let mut sbuf = StackBuf::<24>::new();
+            let mut sbuf = StackBuf::<16>::new();
             {
                 use core::fmt::Write;
-                let _ = write!(sbuf, "24h · {:02}h{:02}", hr, mn);
+                let _ = write!(sbuf, "{:02}h", hr);
             }
-            fonts.queue_text(sbuf.as_str(), bx + 36.0 * sx, by + 7.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.98]);
+            fonts.queue_text(sbuf.as_str(), bx + 34.0 * sx, by + 14.0 * sy, 19.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.99]);
         } else {
-            fonts.queue_text("Cycle 24h", bx + 38.0 * sx, by + 9.0 * sy, 16.0 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.95]);
+            fonts.queue_text("24h", bx + 34.0 * sx, by + 14.0 * sy, 19.0 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
         }
 
-        let gx = 1694.0 * sx;
-        let gy = 22.0 * sy;
-        fonts.queue_text("Terre 3D", gx + 38.0 * sx, gy + 9.0 * sy, 16.0 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.98]);
+        let gx = 1756.0 * sx;
+        let gy = 17.0 * sy;
+        fonts.queue_text("3D", gx + 40.0 * sx, gy + 14.0 * sy, 19.0 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.99]);
     }
 
 
@@ -2993,10 +2992,11 @@ pub unsafe fn render_live_home_ui(
             }
         }
 
-        // En-tête droite : Rendez-vous & compte
+        // En-tête droite : Rendez-vous & compte aligné à droite
         let rdv_x0 = x0 + 754.0 * sx;
         fonts.queue_text("Rendez-vous", rdv_x0, y0 + 14.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
-        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 216.0) * sx, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
+        let email_w = fonts.measure_text("julien.dlh@gmail.com", 15.0 * sy);
+        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 20.0) * sx - email_w, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
 
         let default_events = [
             ("Dim 22 Nov", "20:00", "Nettoyage offre emploi", "Automatisme Gmail"),

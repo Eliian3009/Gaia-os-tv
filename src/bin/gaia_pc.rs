@@ -557,11 +557,11 @@ impl ApplicationHandler for AppDesktop {
                                         self.state.on_back();
                                     }
                                 }
-                            } else if lx >= 1400.0 && lx <= 1532.0 && ly >= 22.0 && ly <= 60.0 {
+                            } else if lx >= 1588.0 && lx <= 1660.0 && ly >= 17.0 && ly <= 67.0 {
                                 self.state.toggle_qr_modal();
-                            } else if lx >= 1544.0 && lx <= 1682.0 && ly >= 22.0 && ly <= 60.0 {
+                            } else if lx >= 1672.0 && lx <= 1744.0 && ly >= 17.0 && ly <= 67.0 {
                                 self.state.trigger_solar_tour();
-                            } else if lx >= 1694.0 && lx <= 1826.0 && ly >= 22.0 && ly <= 60.0 {
+                            } else if lx >= 1756.0 && lx <= 1828.0 && ly >= 17.0 && ly <= 67.0 {
                                 self.state.view_mode = ViewMode::ChalkboardScreensaver;
                                 self.state.selected_note = 6;
                                 self.state.detail_view.open = true;
