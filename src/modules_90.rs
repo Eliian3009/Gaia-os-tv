@@ -290,7 +290,9 @@ impl Modules90State {
         match spec.kind {
             ModuleKind::Toggle => {
                 self.active_flags[idx] = !self.active_flags[idx];
-                if id == 5 || id == 7 {
+                if id == 1 {
+                    crate::convars::CVAR_TARGET_FPS.store(if self.active_flags[idx] { 60 } else { 30 }, std::sync::atomic::Ordering::Relaxed);
+                } else if id == 5 || id == 7 {
                     crate::media_oes::OES_VIDEO_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 6 {
                     crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
@@ -494,5 +496,6 @@ mod tests {
         crate::room_acoustics::VIRTUAL_BASS_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::room_acoustics::set_eq_profile(crate::room_acoustics::EqProfile::Standard);
         crate::convars::CVAR_EXPOSURE_MILLI.store(1000, std::sync::atomic::Ordering::Relaxed);
+        crate::convars::CVAR_TARGET_FPS.store(60, std::sync::atomic::Ordering::Relaxed);
     }
 }

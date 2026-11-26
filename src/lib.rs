@@ -2328,6 +2328,17 @@ impl GaiaApp {
                 4 => self.on_key_event(20, true),
                 5 => self.on_key_event(23, true),
                 6 | 9 => self.on_key_event(4, true),
+                10 => {
+                    self.game_hub.selected = 0;
+                    self.launch_selected_game_hub_item();
+                }
+                11 => {
+                    self.shell.qr_modal_open = false;
+                    self.shell.folders.close();
+                    self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
+                    self.shell.modules90.open = !self.shell.modules90.open;
+                    self.audio.trigger_chime();
+                }
                 12 => self.toggle_quality_mode(),
                 15 => {
                     self.phases_ctrl.ext.cycle_filter(true);
