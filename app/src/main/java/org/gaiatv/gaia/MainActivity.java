@@ -819,6 +819,108 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    private void writeStoreStatus(String id, String state, int pct, String msg) {
+        try {
+            java.io.File st = new java.io.File(getFilesDir(), "store_status.json");
+            String json = "{\"id\":\"" + id + "\",\"state\":\"" + state + "\",\"pct\":" + pct + ",\"msg\":\"" + msg.replace("\"", "'") + "\"}";
+            java.nio.file.Files.write(st.toPath(), json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {}
+    }
+
+    private void handleStoreDownload(String spec) {
+        final String[] parts = spec.split("\\|", 4);
+        if (parts.length < 4) return;
+        final String id = parts[0];
+        final String urlStr = parts[1];
+        final String fileName = parts[2];
+        final boolean isWad = "1".equals(parts[3]);
+        new Thread(() -> {
+            writeStoreStatus(id, "downloading", 0, "Connexion...");
+            try {
+                String curUrl = urlStr;
+                java.net.HttpURLConnection conn = null;
+                for (int hop = 0; hop < 6; hop++) {
+                    conn = (java.net.HttpURLConnection) new java.net.URL(curUrl).openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "GAIA-TV-OS/1.0");
+                    int code = conn.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) break;
+                        curUrl = loc;
+                    } else {
+                        break;
+                    }
+                }
+                if (conn == null || conn.getResponseCode() >= 400) {
+                    writeStoreStatus(id, "error", 0, "HTTP " + (conn != null ? conn.getResponseCode() : 0));
+                    return;
+                }
+                int total = conn.getContentLength();
+                java.io.File outDir = isWad
+                    ? new java.io.File(getFilesDir(), "wads")
+                    : new java.io.File("/sdcard/Download");
+                if (!outDir.exists()) outDir.mkdirs();
+                java.io.File outFile = new java.io.File(outDir, fileName);
+                try (java.io.InputStream in = conn.getInputStream();
+                     java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                    byte[] buf = new byte[16384];
+                    long done = 0;
+                    int lastPct = -1;
+                    int r;
+                    while ((r = in.read(buf)) > 0) {
+                        fos.write(buf, 0, r);
+                        done += r;
+                        int pct = total > 0 ? (int) Math.min(99, (done * 100L) / total) : 50;
+                        if (pct != lastPct && pct % 5 == 0) {
+                            lastPct = pct;
+                            writeStoreStatus(id, "downloading", pct, (done / 1024) + " Ko");
+                        }
+                    }
+                }
+                if (isWad && fileName.toLowerCase().endsWith(".zip")) {
+                    try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new java.io.FileInputStream(outFile))) {
+                        java.util.zip.ZipEntry ze;
+                        while ((ze = zis.getNextEntry()) != null) {
+                            String zn = new java.io.File(ze.getName()).getName();
+                            if (zn.toLowerCase().endsWith(".wad")) {
+                                java.io.File wf = new java.io.File(outDir, zn.toUpperCase());
+                                try (java.io.FileOutputStream wos = new java.io.FileOutputStream(wf)) {
+                                    byte[] b = new byte[8192];
+                                    int n;
+                                    while ((n = zis.read(b)) > 0) wos.write(b, 0, n);
+                                }
+                            }
+                        }
+                    }
+                    outFile.delete();
+                    writeStoreStatus(id, "done", 100, "WAD installé dans GAIA");
+                } else if (!isWad && fileName.toLowerCase().endsWith(".apk")) {
+                    writeStoreStatus(id, "done", 100, "APK prêt : " + outFile.getAbsolutePath());
+                    try {
+                        android.os.StrictMode.VmPolicy.Builder builder = new android.os.StrictMode.VmPolicy.Builder();
+                        android.os.StrictMode.setVmPolicy(builder.build());
+                        Intent inst = new Intent(Intent.ACTION_VIEW);
+                        inst.setDataAndType(Uri.fromFile(outFile), "application/vnd.android.package-archive");
+                        inst.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(inst);
+                    } catch (Throwable ex) {
+                        Log.w(TAG, "GAIA-STORE-INSTALL-ERR: " + ex.getMessage());
+                    }
+                } else {
+                    writeStoreStatus(id, "done", 100, "Téléchargé");
+                }
+                Log.i(TAG, "GAIA-STORE-DL-OK -> " + id);
+            } catch (Throwable e) {
+                Log.w(TAG, "GAIA-STORE-DL-ERR: " + e.getMessage());
+                writeStoreStatus(id, "error", 0, e.getMessage() != null ? e.getMessage() : "Erreur réseau");
+            }
+        }, "gaia-store-dl").start();
+    }
+
     private void switchTvSource(String sourceId) {
         try {
             android.media.tv.TvInputManager tvMgr = (android.media.tv.TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
@@ -868,6 +970,8 @@ public class MainActivity extends NativeActivity {
                 }
             } else if (rawCmd.startsWith("WAD:")) {
                 Log.i(TAG, "GAIA-WAD-CMD -> " + rawCmd);
+            } else if (rawCmd.startsWith("STORE_DL:")) {
+                handleStoreDownload(rawCmd.substring(9));
             } else if (rawCmd.equals("WATCHNEXT:OPEN") && !lastWatchNextUri.isEmpty()) {
                 Intent i = Intent.parseUri(lastWatchNextUri, Intent.URI_INTENT_SCHEME);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
