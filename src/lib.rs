@@ -585,7 +585,7 @@ fn spawn_second_screen_server(tv_ip: String) {
             else if req_str.contains("GET /nav/down")   { REMOTE_PENDING_CMD.store(4, Ordering::Relaxed); }
             else if req_str.contains("GET /nav/ok")     { REMOTE_PENDING_CMD.store(5, Ordering::Relaxed); }
             else if req_str.contains("GET /nav/seal")   { REMOTE_PENDING_CMD.store(6, Ordering::Relaxed); }
-            else if req_str.contains("GET /nav/night")  { REMOTE_PENDING_CMD.store(9, Ordering::Relaxed); }
+            else if req_str.contains("GET /nav/night")  { REMOTE_PENDING_CMD.store(19, Ordering::Relaxed); }
             else if req_str.contains("GET /nav/back")   { REMOTE_PENDING_CMD.store(9, Ordering::Relaxed); }
             else if req_str.contains("GET /nav/doom1")  { REMOTE_PENDING_CMD.store(10, Ordering::Relaxed); }
             else if req_str.contains("GET /nav/menu")   { REMOTE_PENDING_CMD.store(11, Ordering::Relaxed); }
@@ -696,7 +696,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                 } else if line.contains("quality=fluid") {
                     REMOTE_PENDING_CMD.store(12, Ordering::Relaxed);
                 } else if line.contains("night=toggle") {
-                    REMOTE_PENDING_CMD.store(9, Ordering::Relaxed);
+                    REMOTE_PENDING_CMD.store(19, Ordering::Relaxed);
                 }
                 if let Some(c_pos) = line.find("country=") {
                     let val_str = &line[c_pos + 8..];
@@ -790,6 +790,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                 ));
             }
 
+            let (rec_title, rec_sub) = crate::chalkboard_news::ContinentId::recommend_media_for_hour(h as u8);
             let body = format!(
                 "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,user-scalable=no'>\
                 <title>GAIA-TV OS · Télécommande Salon</title>\
@@ -814,7 +815,8 @@ fn spawn_second_screen_server(tv_ip: String) {
                 <h2>GAIA-TV OS · SMART TV</h2>\
                 <div class='card'>\
                 <b>Québec :</b> {:02}:{:02} · <b>SoC :</b> {:.1}°C · <b>RAM :</b> {} Mo<br>\
-                <b>IP TV :</b> {} · <b>Soleil :</b> {:.1}° · <b>Ambiance :</b> WLED/Urushi\
+                <b>IP TV :</b> {} · <b>Soleil :</b> {:.1}° · <b>Ambiance :</b> WLED/Urushi<br>\
+                <b>Pour vous :</b> {} — <span style='color:#ccc'>{}</span>\
                 </div>\
                 <div class='dpad'>\
                 <div class='row'><button class='btn' onclick=\"fetch('/nav/up')\">▲ HAUT</button></div>\
@@ -857,9 +859,14 @@ fn spawn_second_screen_server(tv_ip: String) {
                 </div>\
                 </div>\
                 <div class='hub-title'>🎮 Catalogue des 36 Jeux (Lancement 1-Clic) :</div>\
-                <div class='grid-games'>{}</div>\
+                <div class='card' style='text-align:left'>\
+                <input id='gsearch' type='text' placeholder='🔍 Filtrer un jeu (DOOM, Zelda, Mario...)' oninput='filterGames()' style='width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid #d49522;background:#0a0806;color:#fff;font-size:14px;margin-bottom:6px'>\
+                <div style='color:#bbb;font-size:11px'>💡 <b>Compagnon Jeux :</b> DOOM (IDDQD / IDKFA) · RétroArch (Select+Start = Menu) · HDMI 1 (4K 144Hz VRR)</div>\
+                </div>\
+                <div class='grid-games' id='ggrid'>{}</div>\
+                <script>function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}</script>\
                 </body></html>",
-                h, m, temp, free_ram, tv_ip, sun_el, game_buttons
+                h, m, temp, free_ram, tv_ip, sun_el, rec_title, rec_sub, game_buttons
             );
 
             let resp = format!(
@@ -2185,14 +2192,42 @@ impl GaiaApp {
         // 8. Écran de veille Tableau Zen (ChalkboardScreensaver)
         if self.shell.view_mode == crate::app_shell::ViewMode::ChalkboardScreensaver {
             match key_code {
-                4 | 111 | 97 | 189 | 23 | 66 | 96 => {
+                4 | 111 | 97 | 189 => {
+                    if self.shell.detail_view.open {
+                        self.shell.detail_view.open = false;
+                        self.shell.solar.active = false;
+                    } else {
+                        self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
+                    }
+                    self.audio.trigger_chime();
+                    self.refresh_hud_buffers();
+                }
+                23 | 66 | 96 => {
+                    self.shell.detail_view.open = false;
+                    self.shell.solar.active = false;
                     self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
                     self.audio.trigger_chime();
                     self.refresh_hud_buffers();
                 }
+                19 => {
+                    if !self.shell.washi_screensaver {
+                        self.shell.nav_up();
+                        self.audio.trigger_footstep();
+                    }
+                }
+                20 => {
+                    if !self.shell.washi_screensaver {
+                        self.shell.nav_down();
+                        self.audio.trigger_footstep();
+                    }
+                }
                 21 => { self.shell.solar.cycle_country(-1); self.audio.trigger_footstep(); }
                 22 => { self.shell.solar.cycle_country(1); self.audio.trigger_footstep(); }
-                92 | 93 => { self.shell.washi_screensaver = !self.shell.washi_screensaver; self.audio.trigger_chime(); }
+                92 | 93 => {
+                    self.shell.washi_screensaver = !self.shell.washi_screensaver;
+                    self.shell.detail_view.open = false;
+                    self.audio.trigger_chime();
+                }
                 _ => {}
             }
             return;
@@ -2293,6 +2328,13 @@ impl GaiaApp {
                 4 => self.on_key_event(20, true),
                 5 => self.on_key_event(23, true),
                 6 | 9 => self.on_key_event(4, true),
+                12 => self.toggle_quality_mode(),
+                15 => {
+                    self.phases_ctrl.ext.cycle_filter(true);
+                    self.audio.trigger_chime();
+                    self.refresh_hud_buffers();
+                }
+                19 => self.toggle_night_mode(),
                 14 => {
                     self.game_hub.open = true;
                     self.phases_ctrl.open_game_hub();
@@ -2600,23 +2642,25 @@ impl GaiaApp {
                         log::info!("GAIA-TIMING: sg.render = {} us, hud = {} us", t_sg_us, t_hud_us);
                     }
                 } else {
-                    s.live_pipe.earth_screensaver.update(dt);
-                    let secs = t_now as i64;
-                    let (_a, _b, _w, alpha_deg, _, _) = crate::day_cycle::compute_quebec_solar_cycle(secs);
-                    let sin_a = alpha_deg.to_radians().sin();
-                    let cos_a = alpha_deg.to_radians().cos();
-                    let sun_dir = [cos_a * 0.82, sin_a, cos_a * 0.57];
-                    let center_x = 0.35;
+                    if !self.shell.washi_screensaver {
+                        s.live_pipe.earth_screensaver.update(dt);
+                        let secs = t_now as i64;
+                        let (_a, _b, _w, alpha_deg, _, _) = crate::day_cycle::compute_quebec_solar_cycle(secs);
+                        let sin_a = alpha_deg.to_radians().sin();
+                        let cos_a = alpha_deg.to_radians().cos();
+                        let sun_dir = [cos_a * 0.82, sin_a, cos_a * 0.57];
+                        let center_x = 0.35;
 
-                    s.live_pipe.earth_screensaver.render(
-                        &s.gl,
-                        s.live_pipe.quad_vao,
-                        t_now,
-                        utc_hours,
-                        sun_dir,
-                        [0.8168, -1.2427], // Québec (46.8°N, 71.2°W)
-                        center_x,
-                    );
+                        s.live_pipe.earth_screensaver.render(
+                            &s.gl,
+                            s.live_pipe.quad_vao,
+                            t_now,
+                            utc_hours,
+                            sun_dir,
+                            [0.8168, -1.2427], // Québec (46.8°N, 71.2°W)
+                            center_x,
+                        );
+                    }
 
                     s.fonts.begin();
                     let fonts_ptr = &mut s.fonts as *mut font_renderer::FontRenderer;
@@ -2645,17 +2689,16 @@ impl GaiaApp {
                             1080.0,
                             &mut text_fn,
                         );
-                    }
-
-                    if self.shell.detail_view.open {
-                        crate::renderer::render_chalkboard_detail_card(
-                            &s.gl,
-                            &mut s.ui_batcher,
-                            &self.shell.detail_view,
-                            1920.0,
-                            1080.0,
-                            &mut text_fn,
-                        );
+                        if self.shell.detail_view.open {
+                            crate::renderer::render_chalkboard_detail_card(
+                                &s.gl,
+                                &mut s.ui_batcher,
+                                &self.shell.detail_view,
+                                1920.0,
+                                1080.0,
+                                &mut text_fn,
+                            );
+                        }
                     }
                     s.fonts.flush(&s.gl);
                 }
@@ -2667,7 +2710,7 @@ impl GaiaApp {
         } else {
             self.sys_telemetry[0]
         };
-        let want_30fps = temp_c >= 78.0;
+        let want_30fps = temp_c >= 78.0 || self.shell.thermal_gov.current_tier.frame_skip() > 1;
 
         if want_30fps {
             s.set_target_fps_hw(30);
@@ -2844,7 +2887,7 @@ pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativePollLaunchTarget(
 ) -> jstring {
     let payload = if let Ok(mut st) = crate::spatial_os::global_state().lock() {
         match st.take_launch_target() {
-            crate::spatial_os::LaunchTarget::None => String::new(),
+            crate::spatial_os::LaunchTarget::None => return std::ptr::null_mut(),
             crate::spatial_os::LaunchTarget::AndroidApp(pkg) => format!("APP:{}", pkg),
             crate::spatial_os::LaunchTarget::DoomWad(wad, map) => format!("WAD:{}:{}", wad, map),
             crate::spatial_os::LaunchTarget::RetroGame(id, system, core, rom_tag) => format!("GAME:{}:{}:{}:{}", id, system, core, rom_tag),
@@ -2852,7 +2895,7 @@ pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativePollLaunchTarget(
             crate::spatial_os::LaunchTarget::SystemAction(act) => format!("SYS:{}", act),
         }
     } else {
-        String::new()
+        return std::ptr::null_mut();
     };
 
     env.new_string(&payload)

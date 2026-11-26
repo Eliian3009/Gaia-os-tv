@@ -92,6 +92,14 @@ impl RingLog {
             copy_len -= 1;
         }
         buf[..copy_len].copy_from_slice(&raw[..copy_len]);
+        // Sanitisation PII zéro-allocation (masque la partie locale d'un email si présent)
+        if let Some(at_pos) = buf[..copy_len].iter().position(|&b| b == b'@') {
+            let mut i = at_pos;
+            while i > 0 && !buf[i - 1].is_ascii_whitespace() {
+                i -= 1;
+                buf[i] = b'*';
+            }
+        }
 
         self.entries[self.head] = RingLogEntry {
             timestamp_ms,
@@ -232,5 +240,16 @@ mod tests {
         push_log(LogLevel::Info, 100, "global_ring_ok");
         let json = export_logs_json();
         assert!(json.contains("global_ring_ok"));
+    }
+
+    #[test]
+    fn test_ring_log_pii_sanitization() {
+        let mut log = RingLog::new();
+        log.push(2, LogLevel::Info, 42, "Sync user julien.dlh@gmail.com OK");
+        let mut out = [RingLogEntry::empty(); RING_LOG_CAP];
+        log.snapshot_ordered(&mut out);
+        let msg = out[0].message_str();
+        assert!(!msg.contains("julien.dlh"), "Email local-part must be masked: {}", msg);
+        assert!(msg.contains("**********@gmail.com"), "Expected masked email: {}", msg);
     }
 }

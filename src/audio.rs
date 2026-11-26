@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 pub static AUDIO_MUTED: AtomicBool = AtomicBool::new(true);
 pub static MASTER_VOLUME_PCT: AtomicU8 = AtomicU8::new(0);
-pub static NIGHT_DIM_FACTOR_MILLI: AtomicU32 = AtomicU32::new(0);
+pub static NIGHT_DIM_FACTOR_MILLI: AtomicU32 = AtomicU32::new(1000);
 pub static AMBIENT_RAIN_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static ZEN_CHIME_ENV: AtomicU32 = AtomicU32::new(0);
 
@@ -71,6 +71,12 @@ pub fn fill_all_audio_samples(
     dsp_state: &mut crate::room_acoustics::RoomDspState,
     mod_state: &mut crate::mod_tracker::ModTrackerState,
 ) {
+    let master_vol = get_master_volume();
+    if master_vol <= 0.0001 {
+        out.fill(0.0);
+        return;
+    }
+
     fill_ambient_audio_samples(out, rng, pink_b, phase_idx);
 
     let gen_on = crate::generative_music::GENERATIVE_MUSIC_ACTIVE.load(Ordering::Relaxed);
@@ -85,27 +91,28 @@ pub fn fill_all_audio_samples(
             if gen_on {
                 crate::generative_music::fill_generative_music(&mut tmp[..n], gen_state);
                 for i in 0..n {
-                    chunk[i] = (chunk[i] + tmp[i]).clamp(-0.85, 0.85);
+                    chunk[i] += tmp[i];
                 }
             }
             if bin_on {
                 crate::binaural_engine::fill_binaural_stereo(&mut tmp[..n], bin_state);
                 for i in 0..n {
-                    chunk[i] = (chunk[i] + tmp[i]).clamp(-0.85, 0.85);
+                    chunk[i] += tmp[i];
                 }
             }
             if mod_on {
                 crate::mod_tracker::fill_mod_tracker_samples(&mut tmp[..n], mod_state);
                 for i in 0..n {
-                    chunk[i] = (chunk[i] + tmp[i]).clamp(-0.85, 0.85);
+                    chunk[i] += tmp[i];
                 }
             }
         }
     }
 
     let breath_mod = crate::breathing_zen::read_breath_audio_mod();
-    if (breath_mod - 1.0).abs() > 0.001 {
-        apply_buffer_gain_simd(out, breath_mod);
+    let total_gain = master_vol * breath_mod;
+    if (total_gain - 1.0).abs() > 0.001 {
+        apply_buffer_gain_simd(out, total_gain);
     }
 
     crate::room_acoustics::process_audio_dsp_inplace(out, dsp_state);
@@ -138,7 +145,8 @@ pub fn get_master_volume() -> f32 {
     if is_audio_muted() {
         0.0
     } else {
-        let pct = MASTER_VOLUME_PCT.load(Ordering::Relaxed) as f32 / 100.0;
+        let raw_pct = MASTER_VOLUME_PCT.load(Ordering::Relaxed);
+        let pct = crate::profiles::cap_volume_for_profile(raw_pct) as f32 / 100.0;
         let night = NIGHT_DIM_FACTOR_MILLI.load(Ordering::Relaxed) as f32 / 1000.0;
         (pct * night).clamp(0.0, 1.0)
     }

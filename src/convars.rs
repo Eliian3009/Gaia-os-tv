@@ -24,6 +24,12 @@ pub fn get_halflambert_weight() -> f32 {
     (CVAR_HALFLAMBERT_MILLI.load(Ordering::Relaxed) as f32 / 1000.0).clamp(0.0, 1.0)
 }
 
+#[inline]
+fn persist_if_live() {
+    #[cfg(not(test))]
+    let _ = crate::gaia_persist::save_live_to_disk();
+}
+
 /// Exécute une commande ConVar de type `nom=valeur` ou `(name, val)` et retourne un statut court.
 pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
     let v_f32 = val_str.trim().parse::<f32>().ok();
@@ -37,6 +43,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_exposure" => {
             if let Some(v) = v_f32 {
                 CVAR_EXPOSURE_MILLI.store((v.clamp(0.4, 1.6) * 1000.0) as u32, Ordering::Relaxed);
+                persist_if_live();
                 return "gaia_exposure mis a jour";
             }
             "valeur invalide (0.4..1.6)"
@@ -44,6 +51,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_halflambert" => {
             if let Some(v) = v_f32 {
                 CVAR_HALFLAMBERT_MILLI.store((v.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
+                persist_if_live();
                 return "gaia_halflambert mis a jour";
             }
             "valeur invalide (0.0..1.0)"
@@ -52,6 +60,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             if let Some(v) = v_f32 {
                 let fps = if v < 45.0 { 30 } else { 60 };
                 CVAR_TARGET_FPS.store(fps, Ordering::Relaxed);
+                persist_if_live();
                 return "gaia_target_fps mis a jour";
             }
             "valeur invalide (30 ou 60)"
@@ -73,6 +82,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_drc" => {
             if let Some(b) = v_bool {
                 crate::room_acoustics::DRC_NIGHT_ACTIVE.store(b, Ordering::Relaxed);
+                persist_if_live();
                 return if b { "gaia_drc ON" } else { "gaia_drc OFF" };
             }
             "valeur invalide (0|1)"
@@ -81,6 +91,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             if let Some(v) = v_f32 {
                 let idx = (v as usize).min(crate::room_acoustics::EqProfile::ALL.len() - 1);
                 crate::room_acoustics::set_eq_profile(crate::room_acoustics::EqProfile::ALL[idx]);
+                persist_if_live();
                 return crate::room_acoustics::EqProfile::ALL[idx].label();
             }
             "valeur invalide (0..4)"
@@ -89,6 +100,14 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             if let Some(b) = v_bool {
                 crate::breathing_zen::BREATHING_ACTIVE.store(b, Ordering::Relaxed);
                 return if b { "gaia_breath ON" } else { "gaia_breath OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_breath_mode" => {
+            if let Some(v) = v_f32 {
+                let mode = if v as u32 == 1 { 1 } else { 0 };
+                crate::breathing_zen::BREATH_PATTERN.store(mode, Ordering::Relaxed);
+                return if mode == 1 { "Respiration Sommeil 4-7-8" } else { "Respiration Cohérence 5.5s" };
             }
             "valeur invalide (0|1)"
         }
@@ -152,6 +171,8 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
                     _ => crate::bento_renderer::DiurnalTheme::MontFuji,
                 };
                 crate::bento_renderer::set_diurnal_theme(t);
+                #[cfg(not(test))]
+                let _ = crate::gaia_persist::save_live_to_disk();
                 return t.label();
             }
             "valeur invalide (0|1)"
@@ -163,7 +184,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
 /// Sérialise l'état courant des ConVars en JSON pour l'endpoint `:8080/api/convars`.
 pub fn convars_json() -> String {
     format!(
-        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{}}}",
+        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{}}}",
         get_exposure_scale(),
         get_halflambert_weight(),
         CVAR_TARGET_FPS.load(Ordering::Relaxed),
@@ -173,6 +194,12 @@ pub fn convars_json() -> String {
         crate::room_acoustics::get_eq_profile().label(),
         crate::breathing_zen::BREATHING_ACTIVE.load(Ordering::Relaxed),
         crate::pomodoro_focus::POMODORO_ACTIVE.load(Ordering::Relaxed),
+        crate::bento_renderer::get_diurnal_theme() as u32,
+        crate::color_grading::COLOR_BLIND_MODE.load(Ordering::Relaxed),
+        crate::room_acoustics::VIRTUAL_BASS_ACTIVE.load(Ordering::Relaxed),
+        crate::room_acoustics::DUCKING_ACTIVE.load(Ordering::Relaxed),
+        crate::mod_tracker::MOD_TRACKER_ACTIVE.load(Ordering::Relaxed),
+        crate::profiles::ACTIVE_PROFILE.load(Ordering::Relaxed),
     )
 }
 

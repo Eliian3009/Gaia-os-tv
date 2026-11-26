@@ -9,6 +9,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub static BREATHING_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Mode respiration encodé : 0 = Cohérence 5.5s, 1 = Sommeil 4-7-8
+pub static BREATH_PATTERN: AtomicU32 = AtomicU32::new(0);
 /// Facteur d'expansion normalisé * 1000 (250 .. 1000) lu par l'audio/HUD
 static BREATH_MOD_MILLI: AtomicU32 = AtomicU32::new(500);
 
@@ -69,6 +71,10 @@ impl BreathingState {
         if !BREATHING_ACTIVE.load(Ordering::Relaxed) {
             return;
         }
+        self.pattern = match BREATH_PATTERN.load(Ordering::Relaxed) {
+            1 => BreathingPattern::Sleep478,
+            _ => BreathingPattern::Coherence55,
+        };
         let dt = dt.clamp(0.001, 0.05);
         self.cycle_elapsed += dt;
 

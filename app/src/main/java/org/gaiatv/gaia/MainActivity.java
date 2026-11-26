@@ -39,6 +39,7 @@ public class MainActivity extends NativeActivity {
     private boolean stickWasActive = false;
     private String lastWatchNextUri = "";
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final java.util.concurrent.ExecutorService gaiaIoExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean pollingActive = false;
 
     private final Runnable pollRunnable = new Runnable() {
@@ -182,6 +183,7 @@ public class MainActivity extends NativeActivity {
             });
             ttsHandler.postDelayed(new Runnable() {
                 @Override public void run() {
+                    if (!bridgeRunning || isFinishing()) return;
                     try {
                         if (gaiaTtsReady && gaiaTts != null) {
                             String txt = nativePollTtsText();
@@ -190,7 +192,9 @@ public class MainActivity extends NativeActivity {
                             }
                         }
                     } catch (Throwable ignored) {}
-                    ttsHandler.postDelayed(this, 600);
+                    if (bridgeRunning && !isFinishing()) {
+                        ttsHandler.postDelayed(this, 600);
+                    }
                 }
             }, 1000);
         } catch (Throwable t) {
@@ -394,18 +398,6 @@ public class MainActivity extends NativeActivity {
                 android.util.Log.w("GAIA-ICONS", "Atlas icônes: " + e.getMessage());
             }
         }, "gaia-icons-export").start();
-
-        new Thread(() -> {
-            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
-            java.io.File out = new java.io.File(getFilesDir(), "now_playing.txt");
-            while (bridgeRunning && !isFinishing()) {
-                try {
-                    String status = (am != null && am.isMusicActive()) ? "LECTURE AUDIO ACTIVE" : "";
-                    java.nio.file.Files.write(out.toPath(), status.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                } catch (Exception ignored) {}
-                try { Thread.sleep(4000); } catch (InterruptedException ignored) { break; }
-            }
-        }, "gaia-now-playing").start();
     }
 
     private void setupHdmiPipPreview() {
@@ -475,12 +467,21 @@ public class MainActivity extends NativeActivity {
     protected void onPause() {
         pollingActive = false;
         mainHandler.removeCallbacks(pollRunnable);
+        ttsHandler.removeCallbacksAndMessages(null);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         bridgeRunning = false;
+        mainHandler.removeCallbacksAndMessages(null);
+        ttsHandler.removeCallbacksAndMessages(null);
+        if (gaiaTts != null) {
+            try { gaiaTts.stop(); gaiaTts.shutdown(); } catch (Throwable ignored) {}
+            gaiaTts = null;
+            gaiaTtsReady = false;
+        }
+        gaiaIoExecutor.shutdownNow();
         super.onDestroy();
     }
 
@@ -488,8 +489,6 @@ public class MainActivity extends NativeActivity {
     public void onBackPressed() {
         // Ne ferme jamais GAIA-TV OS : géré en temps réel par le loop natif Rust (D-Pad / Escape / Back)
     }
-
-    private long emergencyComboStartMs = 0L;
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
@@ -500,23 +499,8 @@ public class MainActivity extends NativeActivity {
             boolean isDown = (event.getAction() == KeyEvent.ACTION_DOWN);
             if (NativeBridge.nativeOnKeyEvent(code, isDown)) {
                 Log.w(TAG, "GAIA-EMERGENCY-RESET : Combinaison BACK + VOL_DOWN detectee (5s) via Rust -> Repli Stock Launcher");
-                emergencyComboStartMs = 0L;
                 launchStockTvLauncher();
                 return true;
-            }
-            if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_BACK) {
-                if (isDown) {
-                    if (emergencyComboStartMs == 0L) {
-                        emergencyComboStartMs = System.currentTimeMillis();
-                    } else if (System.currentTimeMillis() - emergencyComboStartMs >= 5000L) {
-                        Log.w(TAG, "GAIA-EMERGENCY-RESET : Combinaison BACK + VOL_DOWN detectee (5s) -> Repli Stock Launcher");
-                        emergencyComboStartMs = 0L;
-                        launchStockTvLauncher();
-                        return true;
-                    }
-                } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                    emergencyComboStartMs = 0L;
-                }
             }
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 switch (code) {
@@ -574,7 +558,8 @@ public class MainActivity extends NativeActivity {
                     lastStickNavMs = now;
                     stickWasActive = true;
                     triggerControllerHaptic(event.getDevice(), 15, 60);
-                    writeInternalFile("axis_cmd.txt", String.valueOf(cmd));
+                    final String axisCmd = String.valueOf(cmd);
+                    gaiaIoExecutor.execute(() -> writeInternalFile("axis_cmd.txt", axisCmd));
                     return true;
                 }
             } else if (!stickActive) {
@@ -606,6 +591,7 @@ public class MainActivity extends NativeActivity {
                     } catch (Throwable ignored) {}
 
                     lastWatchNextUri = wnUri;
+                    writeInternalFile("now_playing.txt", musicActive ? "LECTURE AUDIO ACTIVE" : "");
                     writeInternalFile("tv_status.txt", (musicActive ? "1" : "0") + "|" + wnTitle);
                     Thread.sleep(4000);
                 } catch (Throwable ignored) {

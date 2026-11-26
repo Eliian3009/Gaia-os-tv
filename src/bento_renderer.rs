@@ -188,8 +188,8 @@ pub struct BentoCardSpec {
 }
 
 pub const TOP_BAR_SPEC: BentoCardSpec = BentoCardSpec {
-    center: [960.0, 44.0],
-    half: [960.0, 44.0],
+    center: [960.0, 42.0],
+    half: [960.0, 42.0],
     radius: 0.0,
     is_subtile: false,
 };
@@ -537,9 +537,16 @@ void main() {
         col += rain.rgb * rain.a * u_rain_intensity * 0.45 * far_weather_occ;
     }
 
-    // Tone-Mapping ACES Filmic + Micro-dithering Bleu-Bruit/IGN anti-banding
+    // Tone-Mapping ACES Filmic + Accentuation Couleurs (Vibrance / Saturation / Contraste) + Micro-dithering IGN
     vec3 col_v2 = col * col;
-    col = mix(col, (col_v2 * 2.51 + col * 0.12) / (col_v2 * 2.43 + col * 0.59 + 0.14), 0.48);
+    col = mix(col, (col_v2 * 2.51 + col * 0.12) / (col_v2 * 2.43 + col * 0.59 + 0.14), 0.42);
+    float bg_luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float max_c = max(col.r, max(col.g, col.b));
+    float min_c = min(col.r, min(col.g, col.b));
+    float sat = max_c - min_c;
+    float vibrance = 1.24 + (1.0 - clamp(sat * 1.5, 0.0, 1.0)) * 0.24;
+    col = clamp(mix(vec3(bg_luma), col, vibrance), 0.0, 1.0);
+    col = clamp((col - 0.5) * 1.08 + 0.5, 0.0, 1.0);
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(fract(u_time) * 17.0, 0.0), vec2(0.06711056, 0.00583715))));
     col += (ign - 0.5) / 255.0;
     fragColor = vec4(col, 1.0);
@@ -676,13 +683,13 @@ void main() {
         texture(u_blur_tex, uv_b).b
     );
 
-    // Vibrancy / Luminance Boost style VisionOS
+    // Vibrancy / Contraste sombre style VisionOS (évite l'aspect laiteux)
     float luma = dot(bg, vec3(0.2126, 0.7152, 0.0722));
-    vec3 vibrant = mix(vec3(luma), bg, 1.20) * 1.10 + vec3(0.025);
+    vec3 vibrant = mix(vec3(luma), bg, 1.18) * 0.92;
 
-    float grain = (ign(gl_FragCoord.xy) - 0.5) * 0.018;
-    // Cristallisation légère sur les biseaux + rebond lumineux teinté (Color Bleeding)
-    float frost_crystal = smoothstep(0.65, 0.98, ign(floor(gl_FragCoord.xy * 0.5))) * edge_band * 0.05;
+    float grain = (ign(gl_FragCoord.xy) - 0.5) * 0.010;
+    // Givre très discret uniquement sur le biseau extérieur
+    float frost_crystal = smoothstep(0.78, 0.99, ign(floor(gl_FragCoord.xy * 0.5))) * edge_band * 0.015;
     vec3 glass = mix(vibrant, u_tint_rgb, u_tint_alpha) + grain + vec3(0.82, 0.92, 1.0) * frost_crystal;
 
     // Liseré spéculaire directionnel & Anneau de focus néon VisionOS 4K
@@ -705,8 +712,8 @@ void main() {
     float shadow_total = (shadow_a + focus_halo * 0.50 * u_focus) * (1.0 - mask);
     vec4 out_shadow = vec4(shadow_color * shadow_total, shadow_total);
 
-    // Verre cristallin éthéré : 54% d'opacité (jusqu'à 78% en focus)
-    float card_alpha = mix(0.54, 0.78, u_focus) * mask;
+    // Verre cristallin épuré : 38% d'opacité (jusqu'à 62% en focus)
+    float card_alpha = mix(0.38, 0.62, u_focus) * mask;
     vec4 out_card   = vec4(glass * card_alpha, card_alpha);
     fragColor = out_card + out_shadow;
 }
@@ -1110,22 +1117,6 @@ impl BentoRenderer {
             let next_idx = (idx_b + 1) % DIURNAL_PHASES.len();
             self.trigger_preload_async(DIURNAL_PHASES[next_idx].file);
         }
-
-        // Mise à jour UBO partagé (std140, 1 seul transfert GPU/frame)
-        let ubo_data = crate::render_advanced::GaiaSharedUbo {
-            resolution: [vp_w.max(1) as f32, vp_h.max(1) as f32],
-            sun_uv: atmo.sun_pos_uv,
-            time_sec: time,
-            night_dim: atmo.exposure,
-            exposure: crate::convars::get_exposure_scale(),
-            drs_scale: 1.0,
-            colorblind_mode: crate::color_grading::get_color_blind_mode() as u32,
-            thermal_tier: 0,
-            hour_f: atmo.hour_f,
-            pad0: 0.0,
-        };
-        gl.bind_buffer(glow::UNIFORM_BUFFER, Some(self.shared_ubo));
-        gl.buffer_sub_data_u8_slice(glow::UNIFORM_BUFFER, 0, bytemuck::bytes_of(&ubo_data));
         gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(self.shared_ubo));
 
         // 1. Fond diurne 1080p en cache (bg_cache_fbo) + Dual Kawase pyramide (240x135 -> 480x270)
@@ -1152,6 +1143,7 @@ impl BentoRenderer {
             gl.disable(glow::BLEND);
             gl.viewport(0, 0, bg_cache_w, bg_cache_h);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.bg_cache_fbo));
+            gl.clear(glow::COLOR_BUFFER_BIT);
             gl.use_program(Some(self.prog_bg));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.bg_tex[0]));
@@ -1174,6 +1166,7 @@ impl BentoRenderer {
             let dh = BLUR_H / 2;
             gl.viewport(0, 0, dw, dh);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.blur_fbo[1]));
+            gl.clear(glow::COLOR_BUFFER_BIT);
             gl.use_program(Some(self.prog_down));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.bg_cache_tex));
@@ -1186,6 +1179,7 @@ impl BentoRenderer {
 
             gl.viewport(0, 0, BLUR_W, BLUR_H);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.blur_fbo[0]));
+            gl.clear(glow::COLOR_BUFFER_BIT);
             gl.use_program(Some(self.prog_up));
             gl.bind_texture(glow::TEXTURE_2D, Some(self.blur_tex[1]));
             if let Some(l) = self.u_up.u_src.as_ref() { gl.uniform_1_i32(Some(l), 0); }

@@ -4,8 +4,8 @@ package = "com.netflix.ninja"
 activity = "com.netflix.ninja.MainActivity"
 
 [door.102]
-label = "YouTube"
-package = "com.google.android.youtube.tv"
+label = "SmartTube"
+package = "org.smarttube.stable"
 
 [door.103]
 label = "Plex"

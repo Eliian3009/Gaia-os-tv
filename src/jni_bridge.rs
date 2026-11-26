@@ -261,9 +261,9 @@ pub extern "system" fn Java_org_gaiatv_gaia_MainActivity_nativeRegisterInstalled
     let title = label.to_string_lossy().into_owned();
     let package = pkg.to_string_lossy().into_owned();
 
-    let idx = INSTALLED_APPS_COUNT.load(Ordering::Relaxed);
-    if idx < 64 {
-        if let Ok(mut table) = INSTALLED_APPS.lock() {
+    if let Ok(mut table) = INSTALLED_APPS.lock() {
+        let idx = INSTALLED_APPS_COUNT.load(Ordering::Relaxed);
+        if idx < 64 {
             table[idx].set(&title, &package);
             INSTALLED_APPS_COUNT.store(idx + 1, Ordering::Relaxed);
         }
@@ -284,9 +284,9 @@ pub extern "system" fn Java_org_gaiatv_gaia_MainActivity_nativeRegisterWatchNext
     let title_str = title.to_string_lossy().into_owned();
     let uri_str = uri.to_string_lossy().into_owned();
 
-    let idx = WATCH_NEXT_COUNT.load(Ordering::Relaxed);
-    if idx < 8 {
-        if let Ok(mut table) = WATCH_NEXT_LIST.lock() {
+    if let Ok(mut table) = WATCH_NEXT_LIST.lock() {
+        let idx = WATCH_NEXT_COUNT.load(Ordering::Relaxed);
+        if idx < 8 {
             table[idx].set(&title_str, &uri_str);
             WATCH_NEXT_COUNT.store(idx + 1, Ordering::Relaxed);
         }

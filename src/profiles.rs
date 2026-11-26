@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-static ACTIVE_PROFILE: AtomicU32 = AtomicU32::new(0);
+pub static ACTIVE_PROFILE: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserProfile {

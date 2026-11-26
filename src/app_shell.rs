@@ -472,12 +472,11 @@ impl AppShellState {
         self.profiler.record_frame_ms(dt_c * 1000.0);
         self.drs.update(self.profiler.avg_ms);
         self.breathing.tick(dt_c);
-        let chime_on = crate::audio::ZEN_CHIME_ENV.load(std::sync::atomic::Ordering::Relaxed) > 0;
         let toast_on = self.future.notifications.items.iter().any(|n| n.active);
         #[cfg(not(test))]
-        crate::room_acoustics::DUCKING_ACTIVE.store(chime_on || toast_on, std::sync::atomic::Ordering::Relaxed);
+        crate::room_acoustics::DUCKING_ACTIVE.store(toast_on, std::sync::atomic::Ordering::Relaxed);
         #[cfg(test)]
-        let _ = (chime_on, toast_on);
+        let _ = toast_on;
         let doy_approx = ((self.tick_counter / 86400) % 365 + 1) as u16;
         let _ = doy_approx;
         if self.modules90.is_active(82) {
@@ -494,6 +493,11 @@ impl AppShellState {
         }
         if let Some((title, msg)) = self.pomodoro.tick(dt_c) {
             crate::audio::trigger_zen_chime();
+            let mode = match self.pomodoro.phase {
+                crate::pomodoro_focus::PomodoroPhase::Work => crate::binaural_engine::BinauralMode::Focus,
+                _ => crate::binaural_engine::BinauralMode::Alpha,
+            };
+            crate::binaural_engine::set_binaural_mode(mode);
             self.future.notifications.push(title, msg, self.pomodoro.phase.accent_rgb(), 4.5);
         }
 
@@ -548,7 +552,7 @@ impl AppShellState {
             self.hdmi_focus_secs = 0.0;
         }
 
-        if self.view_mode == ViewMode::HomeGrid && !self.folders.is_open() {
+        if self.view_mode == ViewMode::HomeGrid && !self.folders.is_open() && !self.qr_modal_open && !self.modules90.open {
             if self.last_activity.elapsed().as_secs_f32() >= self.idle_timeout_secs {
                 self.view_mode = ViewMode::ChalkboardScreensaver;
                 self.detail_view.open = false;
@@ -681,6 +685,7 @@ impl AppShellState {
             if let Some(hf) = self.header_focus.take() {
                 self.selected_tile = match hf {
                     0 => 0,
+                    1 => 3,
                     _ => 4,
                 };
             } else {
@@ -803,6 +808,20 @@ impl AppShellState {
         self.last_back_press = now;
         self.notify_activity();
 
+        if self.qr_modal_open {
+            self.qr_modal_open = false;
+            self.focus_energy = 1.0;
+            return;
+        }
+        if self.modules90.open {
+            self.modules90.open = false;
+            self.focus_energy = 1.0;
+            return;
+        }
+        if self.header_focus.take().is_some() {
+            self.focus_energy = 1.0;
+            return;
+        }
         if self.folders.is_open() {
             self.folders.close();
             self.focus_energy = 1.0;

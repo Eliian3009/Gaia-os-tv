@@ -318,8 +318,6 @@ impl Modules90State {
                     crate::binaural_engine::BINAURAL_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 79 {
                     crate::pomodoro_focus::POMODORO_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
-                } else if id == 82 {
-                    crate::procedural_art::PROCEDURAL_ART_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 }
                 let msg = if self.active_flags[idx] { "Module ACTIVÉ" } else { "Module DÉSACTIVÉ" };
                 self.last_status = msg;
@@ -395,6 +393,8 @@ impl Modules90State {
                     82 => {
                         let next_t = crate::bento_renderer::get_diurnal_theme().next();
                         crate::bento_renderer::set_diurnal_theme(next_t);
+                        #[cfg(not(test))]
+                        let _ = crate::gaia_persist::save_live_to_disk();
                         next_t.label()
                     }
                     _ => "Action exécutée avec succès",
@@ -434,5 +434,16 @@ mod tests {
             assert!(!title.is_empty());
             assert!(!msg.is_empty());
         }
+
+        // Réinitialise les atomiques globaux pour éviter toute interférence avec les tests parallèles
+        crate::binaural_engine::BINAURAL_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::mod_tracker::MOD_TRACKER_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::breathing_zen::BREATHING_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::pomodoro_focus::POMODORO_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::audio_spectrum::SPECTRUM_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::audio::set_ambient_rain(false);
+        crate::procedural_art::PROCEDURAL_ART_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::room_acoustics::DRC_NIGHT_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }

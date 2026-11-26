@@ -1,6 +1,7 @@
 //! Pont C vers Doomgeneric — partagé PC + Android
 //! Sur PC : link statique libdoom1993_win.lib
 //! Sur Android : link dynamique libdoom1993.so
+#![allow(dead_code)]
 
 use std::ffi::CString;
 

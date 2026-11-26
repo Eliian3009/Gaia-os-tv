@@ -1209,6 +1209,7 @@ impl SolarGlobeRenderer {
     ) {
         let ephem = state.compute_ephemeris();
 
+        gl.disable(glow::DEPTH_TEST);
         gl.use_program(Some(self.program));
 
         gl.active_texture(glow::TEXTURE0);

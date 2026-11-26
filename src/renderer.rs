@@ -1477,40 +1477,6 @@ void main() {
 
 
 
-pub const KAWASE_BLUR_FRAG: &str = r#"#version 300 es
-
-precision mediump float;
-
-in highp vec2 v_uv;
-
-uniform sampler2D u_src_tex;
-
-uniform highp vec2 u_texel_size;
-
-uniform mediump float u_offset;
-
-out vec4 frag_color;
-
-void main() {
-
-    vec2 d = u_texel_size * (u_offset + 0.5);
-
-    vec3 c = texture(u_src_tex, v_uv + vec2(-d.x, -d.y)).rgb;
-
-    c     += texture(u_src_tex, v_uv + vec2( d.x, -d.y)).rgb;
-
-    c     += texture(u_src_tex, v_uv + vec2(-d.x,  d.y)).rgb;
-
-    c     += texture(u_src_tex, v_uv + vec2( d.x,  d.y)).rgb;
-
-    frag_color = vec4(c * 0.25, 1.0);
-
-}
-
-"#;
-
-
-
 pub const BLIT_FRAG: &str = r#"#version 300 es
 
 precision mediump float;
@@ -1528,127 +1494,6 @@ void main() {
 }
 
 "#;
-
-
-
-pub struct GlassBlurFbo {
-
-    pub fbo_scene: glow::Framebuffer,
-
-    pub tex_scene: glow::Texture,
-
-    pub fbo_blur: glow::Framebuffer,
-
-    pub tex_blur: glow::Texture,
-
-    pub blur_prog: glow::Program,
-
-    pub u_texel: Option<glow::UniformLocation>,
-
-    pub u_offset: Option<glow::UniformLocation>,
-
-}
-
-
-
-impl GlassBlurFbo {
-
-    pub unsafe fn new(gl: &glow::Context) -> Self {
-
-        use glow::HasContext;
-
-        let make_rt = |w: i32, h: i32| -> (glow::Framebuffer, glow::Texture) {
-            let tex = gl.create_texture().expect("rt tex");
-            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w, h, 0, glow::RGBA, glow::UNSIGNED_BYTE, None);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
-            let fbo = gl.create_framebuffer().expect("rt fbo");
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
-            (fbo, tex)
-        };
-
-        let (fbo_scene, tex_scene) = make_rt(SCENE_W, SCENE_H);
-        let (fbo_blur, tex_blur) = make_rt(BLUR_W, BLUR_H);
-
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-
-
-
-        let vs = gl.create_shader(glow::VERTEX_SHADER).expect("vs");
-
-        gl.shader_source(vs, QUAD_VS);
-
-        gl.compile_shader(vs);
-
-        let fs = gl.create_shader(glow::FRAGMENT_SHADER).expect("fs");
-
-        gl.shader_source(fs, KAWASE_BLUR_FRAG);
-
-        gl.compile_shader(fs);
-
-        let blur_prog = gl.create_program().expect("blur prog");
-
-        gl.attach_shader(blur_prog, vs);
-
-        gl.attach_shader(blur_prog, fs);
-
-        gl.link_program(blur_prog);
-
-        gl.delete_shader(vs);
-
-        gl.delete_shader(fs);
-
-
-
-        gl.use_program(Some(blur_prog));
-
-        if let Some(loc) = gl.get_uniform_location(blur_prog, "u_src_tex") {
-
-            gl.uniform_1_i32(Some(&loc), 0);
-
-        }
-
-        let u_texel = gl.get_uniform_location(blur_prog, "u_texel_size");
-
-        let u_offset = gl.get_uniform_location(blur_prog, "u_offset");
-
-        Self { fbo_scene, tex_scene, fbo_blur, tex_blur, blur_prog, u_texel, u_offset }
-
-    }
-
-
-
-    pub unsafe fn run_blur_pass(&self, gl: &glow::Context, quad_vao: glow::VertexArray) {
-
-        use glow::HasContext;
-
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo_blur));
-
-        gl.viewport(0, 0, BLUR_W, BLUR_H);
-
-        gl.use_program(Some(self.blur_prog));
-
-        gl.active_texture(glow::TEXTURE0);
-
-        gl.bind_texture(glow::TEXTURE_2D, Some(self.tex_scene));
-
-        if let Some(l) = self.u_texel.as_ref()  { gl.uniform_2_f32(Some(l), 1.0 / BLUR_W as f32, 1.0 / BLUR_H as f32); }
-
-        if let Some(l) = self.u_offset.as_ref() { gl.uniform_1_f32(Some(l), 1.85); }
-
-        gl.bind_vertex_array(Some(quad_vao));
-
-        gl.draw_arrays(glow::TRIANGLES, 0, 6);
-
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-
-    }
-
-}
 
 
 
@@ -2141,16 +1986,16 @@ void main() {
     float bg_b = texture(u_blur_tex, clamp(base_uv - disp_uv, vec2(0.0), vec2(1.0))).b;
     vec3 glass_bg = vec3(bg_r, bg_g, bg_b);
 
-    // 3) Micro-grain de verre sablé (Frosted Noise) + teinte de carte
-    float grain = (hash21(floor(gl_FragCoord.xy)) - 0.5) * 0.032;
-    vec3 col = mix(glass_bg, v_tint.rgb, clamp(v_tint.a + 0.18, 0.20, 0.68)) + grain;
+    // 3) Micro-grain de verre sablé léger + teinte de carte
+    float grain = (hash21(floor(gl_FragCoord.xy)) - 0.5) * 0.012;
+    vec3 col = mix(glass_bg, v_tint.rgb, clamp(v_tint.a + 0.18, 0.20, 0.74)) + grain;
 
-    // 4) Givre cristallin sur les bords en hiver (Québec < 0°C)
+    // 4) Reflet givre subtil sur l'arête uniquement (non envahissant)
     if (u_frost_intensity > 0.02) {
-        float frost_edge = smoothstep(-46.0, -2.0, d);
+        float frost_edge = smoothstep(-10.0, -1.0, d);
         float crystal = hash21(floor(v_local_px * 0.45)) * 0.55 + hash21(floor(v_local_px * 0.16)) * 0.45;
-        float frost_mask = frost_edge * smoothstep(0.38, 0.82, crystal) * u_frost_intensity;
-        col = mix(col, vec3(0.84, 0.93, 1.0), frost_mask * 0.52);
+        float frost_mask = frost_edge * smoothstep(0.55, 0.92, crystal) * u_frost_intensity;
+        col = mix(col, vec3(0.84, 0.93, 1.0), frost_mask * 0.14);
     }
 
     // 5) Reflet directionnel solaire + éclat des gouttes
@@ -2486,12 +2331,8 @@ impl UiTransitionState {
 }
 
 pub struct LiveHomePipeline {
-    pub landscape_prog: glow::Program,
-    pub landscape_u: LiveLandscapeUniforms,
     pub glass_prog: glow::Program,
     pub glass_u: GlassCardUniforms,
-    pub blit_prog: glow::Program,
-    pub u_blit_tex: Option<glow::UniformLocation>,
     pub icon_atlas: crate::app_icons::AppIconAtlas,
     pub quad_vao: glow::VertexArray,
     pub now_playing: crate::live_calendar::FixedCalStr<32>,
@@ -2516,20 +2357,9 @@ impl LiveHomePipeline {
 
         use glow::HasContext;
 
-        let landscape_prog = crate::shader_cache::load_or_compile_cached_program(gl, "landscape_live", QUAD_VS, LIVE_LANDSCAPE_FRAG);
-
-        let landscape_u = LiveLandscapeUniforms::new(gl, landscape_prog);
-
-
-
         let glass_prog = crate::shader_cache::load_or_compile_cached_program(gl, "glass_card_live", GLASS_CARD_VERT, GLASS_CARD_FRAG);
 
         let glass_u = GlassCardUniforms::new(gl, glass_prog);
-
-
-
-        let blit_prog = crate::shader_cache::load_or_compile_cached_program(gl, "blit_quad", QUAD_VS, BLIT_FRAG);
-        let u_blit_tex = gl.get_uniform_location(blit_prog, "u_tex");
 
         let icon_atlas = crate::app_icons::AppIconAtlas::new(gl, GLASS_CARD_VERT);
 
@@ -2587,12 +2417,8 @@ impl LiveHomePipeline {
         let hud_overlay = crate::hud_overlay::HudOverlay::new(gl).expect("hud overlay");
 
         Self {
-            landscape_prog,
-            landscape_u,
             glass_prog,
             glass_u,
-            blit_prog,
-            u_blit_tex,
             icon_atlas,
             quad_vao,
             now_playing: crate::live_calendar::FixedCalStr::empty(),
@@ -2694,7 +2520,7 @@ pub unsafe fn render_live_home_ui(
     let w_snap = crate::live_weather::read_live_weather_snapshot();
     let (_, _, w_cloud_01) = if w_snap.ready { crate::renderer::wmo_to_weather_fx(w_snap.current_wmo) } else { (0.0, 0.0, 0.0) };
     let mut atmo = crate::day_cycle::compute_day_atmosphere_at(now_secs + tour_offset_secs, -5, w_cloud_01);
-    atmo.exposure = (atmo.exposure * shell.future.settings.color_profile.exposure_bias()).clamp(0.45, 1.35);
+    atmo.exposure = (atmo.exposure * shell.future.settings.color_profile.exposure_bias() * shell.presence.dim_factor()).clamp(0.25, 1.35);
     let weather = crate::live_weather::read_live_weather_snapshot();
     let (weather_rain, weather_snow, weather_cloud) = if weather.ready {
         crate::renderer::wmo_to_weather_fx(weather.current_wmo)
@@ -2790,24 +2616,32 @@ pub unsafe fn render_live_home_ui(
         let t_col = (today_idx % 7) as f32;
         let t_row = (today_idx / 7) as f32;
 
-        pipe.glass_u.upload(gl, t, 0.6, [0.35, 0.72, 0.98], 46.0 * sx, 34.0 * sy, 10.0 * sy, vp_w, vp_h);
+        // Voile sombre dédié sous la grille mensuelle pour une lisibilité maximale
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(x0 + 16.0 * sx, y0 + 14.0 * sy, 704.0 * sx, (cal_rect.h - 28.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.09, 0.62]);
+        batcher.flush(gl);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+
+        pipe.glass_u.upload(gl, t, 0.6, [0.35, 0.72, 0.98], 48.0 * sx, 36.0 * sy, 10.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(
-            grid_x + t_col * cell_w + (cell_w - 46.0 * sx) * 0.5 - 12.0 * sx,
+            grid_x + t_col * cell_w + (cell_w - 48.0 * sx) * 0.5 - 12.0 * sx,
             grid_y + t_row * cell_h - 4.0 * sy,
-            46.0 * sx,
-            34.0 * sy,
+            48.0 * sx,
+            36.0 * sy,
             vp_w,
             vp_h,
-            [0.24, 0.54, 0.92, 0.72],
+            [0.24, 0.56, 0.96, 0.85],
         );
         batcher.flush_with_current_program(gl);
 
-        pipe.glass_u.upload(gl, t, 0.0, [0.32, 0.36, 0.48], row_w, row_h, 10.0 * sy, vp_w, vp_h);
+        pipe.glass_u.upload(gl, t, 0.0, [0.22, 0.28, 0.40], row_w, row_h, 10.0 * sy, vp_w, vp_h);
         batcher.begin();
         for r in 0..4 {
             let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
-            batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.05, 0.07, 0.13, 0.68]);
+            batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.03, 0.05, 0.10, 0.84]);
         }
         // Séparateur vertical entre grille mensuelle et liste RDV
         batcher.push_px_quad(x0 + 732.0 * sx, y0 + 22.0 * sy, 1.5 * sx, (cal_rect.h - 44.0) * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
@@ -2834,18 +2668,20 @@ pub unsafe fn render_live_home_ui(
             sel_tile.rect.h * sy,
             dt,
         );
-        pipe.glass_u.upload(gl, t, 1.0, [0.92, 0.74, 0.38], pw, ph, sel_tile.radius * sy, vp_w, vp_h);
-        batcher.begin();
-        batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.12, 0.15, 0.24, 0.30]);
-        batcher.flush_with_current_program(gl);
+        if modal_tf.backdrop_dim <= 0.95 {
+            pipe.glass_u.upload(gl, t, 1.0, [0.92, 0.74, 0.38], pw, ph, sel_tile.radius * sy, vp_w, vp_h);
+            batcher.begin();
+            batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.12, 0.15, 0.24, 0.30]);
+            batcher.flush_with_current_program(gl);
+        }
     }
 
     // E. Bandeau supérieur raffiné (voile sombre léger + liseré verre) & Pilule Cycle Solaire 24h
     {
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
-        batcher.push_px_quad(0.0, 0.0, vp_w, 74.0 * sy, vp_w, vp_h, [0.025, 0.045, 0.095, 0.34]);
-        batcher.push_px_quad(0.0, 74.0 * sy, vp_w, 1.5 * sy, vp_w, vp_h, [0.88, 0.94, 1.0, 0.22]);
+        batcher.push_px_quad(0.0, 0.0, vp_w, 84.0 * sy, vp_w, vp_h, [0.025, 0.045, 0.095, 0.34]);
+        batcher.push_px_quad(0.0, 84.0 * sy, vp_w, 1.5 * sy, vp_w, vp_h, [0.88, 0.94, 1.0, 0.22]);
         batcher.flush(gl);
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
         gl.use_program(Some(pipe.glass_prog));
@@ -3030,7 +2866,7 @@ pub unsafe fn render_live_home_ui(
         let qx = 1400.0 * sx;
         let qy = 22.0 * sy;
         let q_col = if shell.qr_modal_open || shell.header_focus == Some(0) { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.92] };
-        fonts.queue_text("QR Mobile", qx + 40.0 * sx, qy + 10.0 * sy, 14.5 * sy, vp_w, vp_h, q_col);
+        fonts.queue_text("QR Mobile", qx + 36.0 * sx, qy + 9.0 * sy, 16.0 * sy, vp_w, vp_h, q_col);
 
         let bx = 1544.0 * sx;
         let by = 22.0 * sy;
@@ -3043,56 +2879,57 @@ pub unsafe fn render_live_home_ui(
                 use core::fmt::Write;
                 let _ = write!(sbuf, "24h · {:02}h{:02}", hr, mn);
             }
-            fonts.queue_text(sbuf.as_str(), bx + 38.0 * sx, by + 8.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.98]);
+            fonts.queue_text(sbuf.as_str(), bx + 36.0 * sx, by + 7.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.98]);
         } else {
-            fonts.queue_text("Cycle 24h", bx + 42.0 * sx, by + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.92]);
+            fonts.queue_text("Cycle 24h", bx + 38.0 * sx, by + 9.0 * sy, 16.0 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.95]);
         }
 
         let gx = 1694.0 * sx;
         let gy = 22.0 * sy;
-        fonts.queue_text("Terre 3D", gx + 42.0 * sx, gy + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.96]);
+        fonts.queue_text("Terre 3D", gx + 38.0 * sx, gy + 9.0 * sy, 16.0 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.98]);
     }
 
 
 
     // 1. Bandeau Supérieur
     // Petit logo texte au pied de l'arbre
-    let brand_w = fonts.measure_text("GAIA-TV OS", 13.0 * sy);
+    let brand_w = fonts.measure_text("GAIA-TV OS", 14.5 * sy);
     let brand_x = (48.0 + 24.0) * sx - brand_w * 0.5;
-    fonts.queue_text("GAIA-TV OS", brand_x, 53.0 * sy, 13.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.92]);
+    fonts.queue_text("GAIA-TV OS", brand_x, 53.0 * sy, 14.5 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.95]);
 
     // Heure plus grosse et Date plus grosse, centrées ensemble dans le bandeau
     let clock_str = shell.left_header.clock.as_str();
     let date_str = shell.left_header.date.as_str();
-    let clk_w = fonts.measure_text(clock_str, 64.0 * sy);
-    let dot_w = fonts.measure_text(" · ", 44.0 * sy);
-    let date_w = fonts.measure_text(date_str, 34.0 * sy);
-    let start_x = (vp_w - (clk_w + dot_w + date_w)) * 0.5;
-    let clk_end = fonts.queue_text(clock_str, start_x, 10.0 * sy, 64.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
-    let dot_end = fonts.queue_text(" · ", clk_end + 4.0 * sx, 18.0 * sy, 44.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.75]);
-    fonts.queue_text(date_str, dot_end + 4.0 * sx, 24.0 * sy, 34.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.96]);
+    let clk_w = fonts.measure_text(clock_str, 70.0 * sy);
+    let dot_w = fonts.measure_text(" · ", 48.0 * sy);
+    let date_w = fonts.measure_text(date_str, 38.0 * sy);
+    let total_hdr_w = clk_w + dot_w + date_w + 8.0 * sx;
+    let start_x = ((vp_w - total_hdr_w) * 0.5).min(1380.0 * sx - total_hdr_w).max(200.0 * sx);
+    let clk_end = fonts.queue_text(clock_str, start_x, 8.0 * sy, 70.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+    let dot_end = fonts.queue_text(" · ", clk_end + 4.0 * sx, 16.0 * sy, 48.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.78]);
+    fonts.queue_text(date_str, dot_end + 4.0 * sx, 22.0 * sy, 38.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.98]);
 
     // 2. Textes des 9 Tuiles Bento
 
     // 0: Vidéos (carré 124×124)
     {
         let r = &BENTO_TILES[0].rect;
-        fonts.queue_text("Vidéos", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 15.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
-        fonts.queue_text("6", (r.x + r.w - 22.0) * sx, (r.y + 10.0) * sy, 12.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.90]);
+        fonts.queue_text("Vidéos", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("6", (r.x + r.w - 24.0) * sx, (r.y + 9.0) * sy, 14.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
     }
 
     // 1: Jeux (carré 124×124)
     {
         let r = &BENTO_TILES[1].rect;
-        fonts.queue_text("Jeux", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 15.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
-        fonts.queue_text("36", (r.x + r.w - 28.0) * sx, (r.y + 10.0) * sy, 12.0 * sy, vp_w, vp_h, [0.95, 0.65, 0.35, 0.90]);
+        fonts.queue_text("Jeux", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("36", (r.x + r.w - 30.0) * sx, (r.y + 9.0) * sy, 14.0 * sy, vp_w, vp_h, [0.95, 0.65, 0.35, 0.95]);
     }
 
     // 2: Sources TV (carré 124×124)
     {
         let r = &BENTO_TILES[2].rect;
-        fonts.queue_text("HDMI", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 15.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
-        fonts.queue_text("1·2·3", (r.x + r.w - 42.0) * sx, (r.y + 10.0) * sy, 11.0 * sy, vp_w, vp_h, [0.72, 0.80, 0.92, 0.82]);
+        fonts.queue_text("HDMI", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("1·2·3", (r.x + r.w - 46.0) * sx, (r.y + 9.0) * sy, 13.0 * sy, vp_w, vp_h, [0.72, 0.80, 0.92, 0.90]);
     }
 
     // 3: Calendrier standard + RDV (1428×368)
@@ -3112,7 +2949,7 @@ pub unsafe fn render_live_home_ui(
             use core::fmt::Write;
             let _ = write!(cal_hdr, "{} {}", month_name, cal_year);
         }
-        fonts.queue_text(cal_hdr.as_str(), x0 + 28.0 * sx, y0 + 16.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(cal_hdr.as_str(), x0 + 28.0 * sx, y0 + 14.0 * sy, 27.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
 
         // Jours de la semaine
         const WEEKDAYS: [&str; 7] = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
@@ -3121,8 +2958,8 @@ pub unsafe fn render_live_home_ui(
         let grid_x = x0 + 28.0 * sx;
         let grid_y = y0 + 96.0 * sy;
         for (c, wd) in WEEKDAYS.iter().enumerate() {
-            let wd_col = if c == 0 || c == 6 { [0.78, 0.86, 0.98, 0.90] } else { [0.90, 0.94, 1.00, 0.95] };
-            fonts.queue_text(wd, grid_x + (c as f32) * cell_w + 18.0 * sx, y0 + 58.0 * sy, 15.0 * sy, vp_w, vp_h, wd_col);
+            let wd_col = if c == 0 || c == 6 { [0.80, 0.88, 1.0, 0.95] } else { [0.94, 0.97, 1.00, 0.98] };
+            fonts.queue_text(wd, grid_x + (c as f32) * cell_w + 15.0 * sx, y0 + 56.0 * sy, 17.5 * sy, vp_w, vp_h, wd_col);
         }
 
         // Grille des jours 1..cal_days_in_month
@@ -3137,25 +2974,25 @@ pub unsafe fn render_live_home_ui(
             }
             let is_today = d == cal_today;
             let is_rdv = d == 22 || d == 24;
-            let tx = grid_x + c * cell_w + (if d < 10 { 28.0 } else { 22.0 }) * sx;
-            let ty = grid_y + row * cell_h + 4.0 * sy;
+            let tx = grid_x + c * cell_w + (if d < 10 { 26.0 } else { 19.0 }) * sx;
+            let ty = grid_y + row * cell_h + 2.0 * sy;
             let d_col = if is_today {
                 [1.0, 1.0, 1.0, 1.0]
             } else if is_rdv {
-                [1.0, 0.88, 0.52, 0.99]
+                [1.0, 0.90, 0.52, 1.0]
             } else {
-                [0.95, 0.98, 1.00, 0.95]
+                [0.98, 0.99, 1.00, 0.98]
             };
-            fonts.queue_text(dbuf.as_str(), tx, ty, 18.0 * sy, vp_w, vp_h, d_col);
+            fonts.queue_text(dbuf.as_str(), tx, ty, 22.0 * sy, vp_w, vp_h, d_col);
             if is_rdv && !is_today {
-                fonts.queue_text("·", tx + 6.0 * sx, ty + 14.0 * sy, 18.0 * sy, vp_w, vp_h, [0.40, 0.80, 1.0, 0.95]);
+                fonts.queue_text("·", tx + 8.0 * sx, ty + 16.0 * sy, 20.0 * sy, vp_w, vp_h, [0.40, 0.85, 1.0, 0.98]);
             }
         }
 
         // En-tête droite : Rendez-vous & compte
         let rdv_x0 = x0 + 754.0 * sx;
-        fonts.queue_text("Rendez-vous", rdv_x0, y0 + 16.0 * sy, 21.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 178.0) * sx, y0 + 20.0 * sy, 13.0 * sy, vp_w, vp_h, [0.82, 0.85, 0.92, 0.85]);
+        fonts.queue_text("Rendez-vous", rdv_x0, y0 + 14.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 205.0) * sx, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
 
         let default_events = [
             ("Dim 22 Nov", "20:00", "Nettoyage offre emploi", "Automatisme Gmail"),
@@ -3177,16 +3014,16 @@ pub unsafe fn render_live_home_ui(
                 default_events[row]
             };
 
-            let d_end = fonts.queue_text(date_str, rdv_x0 + 22.0 * sx, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.98]);
+            let d_end = fonts.queue_text(date_str, rdv_x0 + 22.0 * sx, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.99]);
             let tm_end = if !time_str.is_empty() {
-                let p_end = fonts.queue_text(" · ", d_end, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.80, 0.84, 0.92, 0.80]);
-                fonts.queue_text(time_str, p_end, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.98])
+                let p_end = fonts.queue_text(" · ", d_end, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [0.84, 0.88, 0.96, 0.85]);
+                fonts.queue_text(time_str, p_end, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.99])
             } else {
                 d_end
             };
-            let sep_end = fonts.queue_text(" — ", tm_end, ry + 10.0 * sy, 14.5 * sy, vp_w, vp_h, [0.85, 0.88, 0.95, 0.85]);
-            fonts.queue_text(title_str, sep_end, ry + 10.0 * sy, 15.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-            fonts.queue_text(loc_str, rdv_x0 + 22.0 * sx, ry + 36.0 * sy, 12.5 * sy, vp_w, vp_h, [0.86, 0.90, 0.96, 0.92]);
+            let sep_end = fonts.queue_text(" — ", tm_end, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.90]);
+            fonts.queue_text(title_str, sep_end, ry + 8.0 * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+            fonts.queue_text(loc_str, rdv_x0 + 22.0 * sx, ry + 36.0 * sy, 14.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.95]);
         }
     }
 
@@ -3198,9 +3035,9 @@ pub unsafe fn render_live_home_ui(
         gl.enable(glow::BLEND);
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
-        batcher.push_px_quad(x0 + 4.0 * sx, y0 + 4.0 * sy, (r.w - 8.0) * sx, (r.h - 8.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.34]);
+        batcher.push_px_quad(x0 + 4.0 * sx, y0 + 4.0 * sy, (r.w - 8.0) * sx, (r.h - 8.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.45]);
         batcher.flush(gl);
-        fonts.queue_text("Météo Québec", x0 + 16.0 * sx, y0 + 12.0 * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        fonts.queue_text("Météo Québec", x0 + 14.0 * sx, y0 + 10.0 * sy, 20.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
 
         let mut b_sub = StackBuf::<64>::new();
         let insolation_pct = (atmo.insolation_factor * 100.0).round() as i32;
@@ -3218,16 +3055,16 @@ pub unsafe fn render_live_home_ui(
                 let _ = write!(b_sub, "Nuit · Lever {:02}:{:02}", sr_h, sr_m);
             }
         }
-        fonts.queue_text(b_sub.as_str(), x0 + 16.0 * sx, y0 + 34.0 * sy, 12.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.94]);
+        fonts.queue_text(b_sub.as_str(), x0 + 14.0 * sx, y0 + 34.0 * sy, 13.5 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
 
         fonts.queue_text(
             weather.current_temp_text.as_str(),
-            x0 + 16.0 * sx,
-            y0 + 54.0 * sy,
-            34.0 * sy,
+            x0 + 14.0 * sx,
+            y0 + 52.0 * sy,
+            38.0 * sy,
             vp_w,
             vp_h,
-            [1.0, 1.0, 1.0, 0.98],
+            [1.0, 1.0, 1.0, 0.99],
         );
 
         let col_w = (r.w - 24.0) / 3.0 * sx;
@@ -3238,50 +3075,153 @@ pub unsafe fn render_live_home_ui(
             let center_x = col_x + col_w * 0.5;
             fonts.queue_text(
                 day.label,
-                center_x - (day.label.chars().count() as f32 * 3.0) * sx,
-                y0 + 96.0 * sy,
-                11.0 * sy,
+                center_x - (day.label.chars().count() as f32 * 3.5) * sx,
+                y0 + 94.0 * sy,
+                13.0 * sy,
                 vp_w,
                 vp_h,
-                [0.82, 0.86, 0.94, 0.88],
+                [0.86, 0.90, 0.98, 0.94],
             );
             fonts.queue_text(
                 day.temp_text.as_str(),
-                center_x - 12.0 * sx,
-                y0 + 112.0 * sy,
-                13.5 * sy,
+                center_x - 14.0 * sx,
+                y0 + 111.0 * sy,
+                15.5 * sy,
                 vp_w,
                 vp_h,
-                [1.0, 1.0, 1.0, 0.96],
+                [1.0, 1.0, 1.0, 0.98],
             );
         }
     }
     // 5: GAIA Modules (carré 124×124)
     {
         let r = &BENTO_TILES[5].rect;
-        fonts.queue_text("Modules", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 15.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        fonts.queue_text("Modules", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 17.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
 
         let sub0 = &MODULE_SUBTILES[0];
-        fonts.queue_text("Maison", (sub0.x + 6.0) * sx, (sub0.y + 5.0) * sy, 11.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
-        fonts.queue_text("21.5°C", (sub0.x + 6.0) * sx, (sub0.y + 20.0) * sy, 12.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("Maison", (sub0.x + 6.0) * sx, (sub0.y + 4.0) * sy, 13.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+        fonts.queue_text("21.5°C", (sub0.x + 6.0) * sx, (sub0.y + 19.0) * sy, 14.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
 
         let sub1 = &MODULE_SUBTILES[1];
-        fonts.queue_text("Wi-Fi 6", (sub1.x + 6.0) * sx, (sub1.y + 5.0) * sy, 11.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
-        fonts.queue_text("Actif", (sub1.x + 6.0) * sx, (sub1.y + 20.0) * sy, 11.5 * sy, vp_w, vp_h, [0.45, 0.95, 0.65, 0.98]);
+        fonts.queue_text("Wi-Fi 6", (sub1.x + 6.0) * sx, (sub1.y + 4.0) * sy, 13.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("Actif", (sub1.x + 6.0) * sx, (sub1.y + 19.0) * sy, 13.5 * sy, vp_w, vp_h, [0.45, 0.95, 0.65, 0.98]);
     }
 
     // 6: Paramètres (carré 124×124)
     {
         let r = &BENTO_TILES[6].rect;
-        fonts.queue_text("Paramètres", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.96]);
+        fonts.queue_text("Paramètres", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 16.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         if cfg!(target_os = "android") {
-            fonts.queue_text("4K · 60 FPS", (r.x + 22.0) * sx, (r.y + 98.0) * sy, 11.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
+            fonts.queue_text("4K · 60 FPS", (r.x + 16.0) * sx, (r.y + 96.0) * sy, 13.0 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
         } else {
-            fonts.queue_text("GL 3.3 · 60Hz", (r.x + 18.0) * sx, (r.y + 98.0) * sy, 11.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
+            fonts.queue_text("GL 3.3 · 60Hz", (r.x + 14.0) * sx, (r.y + 96.0) * sy, 13.0 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
         }
     }
 
     fonts.flush(gl);
+
+    // HUD & Widgets ambiants (rendus AVANT les modales pour ne jamais les recouvrir)
+    if shell.modules90.is_active(43) || shell.modules90.is_active(87) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(24.0 * sx, 92.0 * sy, 390.0 * sx, 30.0 * sy, vp_w, vp_h, [0.03, 0.05, 0.10, 0.78]);
+        batcher.flush(gl);
+        fonts.begin();
+        let mut hud_line = StackBuf::<64>::new();
+        {
+            use core::fmt::Write;
+            if shell.modules90.is_active(43) && shell.modules90.is_active(87) {
+                let soc_c = crate::hardware::read_soc_temp_celsius();
+                let _ = write!(hud_line, "{:.0} FPS · SoC {:.0}C ({})", shell.future.diag.fps, soc_c, shell.thermal_gov.current_tier.icon_char());
+            } else if shell.modules90.is_active(43) {
+                let fps = shell.profiler.avg_fps();
+                let _ = write!(hud_line, "{:.0} FPS · P99 {:.1}ms (S:{})", fps, shell.profiler.p99_ms, shell.profiler.stutter_count);
+            } else {
+                let soc_c = crate::hardware::read_soc_temp_celsius();
+                let ram_mb = crate::hardware::read_free_ram_mb();
+                let _ = write!(hud_line, "SoC {:.0}C · {} · {} Mo", soc_c, shell.thermal_gov.current_tier.label(), ram_mb);
+            }
+        }
+        fonts.queue_text(hud_line.as_str(), 36.0 * sx, 99.0 * sy, 14.0 * sy, vp_w, vp_h, [0.40, 0.96, 0.72, 0.98]);
+        fonts.flush(gl);
+    }
+
+    // Pilule Pomodoro Focus (#79) dégagée à gauche de Météo Québec (y=96..128)
+    if shell.pomodoro.phase != crate::pomodoro_focus::PomodoroPhase::Idle {
+        let (mm, ss) = shell.pomodoro.time_display();
+        let acc = shell.pomodoro.phase.accent_rgb();
+        let px = 1320.0 * sx;
+        let py = 96.0 * sy;
+        let pw = 276.0 * sx;
+        let ph = 32.0 * sy;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.04, 0.06, 0.12, 0.82]);
+        batcher.push_px_quad(px, py + ph - 3.0 * sy, pw * shell.pomodoro.progress.clamp(0.0, 1.0), 3.0 * sy, vp_w, vp_h, [acc[0], acc[1], acc[2], 0.95]);
+        batcher.flush(gl);
+        fonts.begin();
+        let mut pbuf = StackBuf::<48>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(pbuf, "{:02}:{:02} · {}", mm, ss, shell.pomodoro.phase.label());
+        }
+        fonts.queue_text(pbuf.as_str(), px + 12.0 * sx, py + 8.0 * sy, 13.0 * sy, vp_w, vp_h, [0.95, 0.97, 1.0, 0.96]);
+        fonts.flush(gl);
+    }
+
+    // Particules Saisonnières Sumi-e (#82) — 1 seul Draw Call, 0 allocation
+    if shell.modules90.is_active(82) && !shell.solar.active {
+        let col = shell.sumie_particles.kind.rgba();
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        for p in &shell.sumie_particles.particles {
+            let x = p.x * vp_w;
+            let y = p.y * vp_h;
+            let s = p.size_px * sx;
+            batcher.push_px_quad(x, y, s, s, vp_w, vp_h, col);
+        }
+        batcher.flush(gl);
+    }
+
+    // Guide de Respiration Cohérence Cardiaque (#49) centré dans la bande céleste (y=34%)
+    if crate::breathing_zen::BREATHING_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        let exp = shell.breathing.expansion;
+        let box_s = (70.0 + exp * 75.0) * sy;
+        let cx = vp_w * 0.5;
+        let cy = vp_h * 0.34;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(cx - box_s * 0.5, cy - box_s * 0.5, box_s, box_s, vp_w, vp_h, [0.22, 0.85, 0.72, 0.24 + exp * 0.26]);
+        batcher.flush(gl);
+        fonts.begin();
+        let lbl = shell.breathing.stage.label();
+        let lw = fonts.measure_text(lbl, 14.0 * sy);
+        fonts.queue_text(lbl, cx - lw * 0.5, cy - 8.0 * sy, 14.0 * sy, vp_w, vp_h, [0.92, 0.98, 0.96, 0.95]);
+        fonts.flush(gl);
+    }
+
+    // Spectre Audio 32 Bandes Liquid Glass (#29) au-dessus de la carte Calendrier (y <= 660)
+    if crate::audio_spectrum::SPECTRUM_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        let mut bands = [0.0f32; 32];
+        crate::audio_spectrum::read_spectrum_bands(&mut bands);
+        let base_x = 36.0 * sx;
+        let base_y = 660.0 * sy;
+        let bar_w = 10.0 * sx;
+        let gap = 4.0 * sx;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        for (i, &val) in bands.iter().enumerate() {
+            let bh = (4.0 + val * 64.0) * sy;
+            let bx = base_x + (i as f32) * (bar_w + gap);
+            batcher.push_px_quad(bx, base_y - bh, bar_w, bh, vp_w, vp_h, [0.22, 0.85, 0.62, 0.78]);
+        }
+        batcher.flush(gl);
+    }
 
     if modal_tf.should_draw {
         render_large_glass_folder_modal(gl, pipe, batcher, fonts, shell, &atmo, t, vp_w, vp_h, modal_tf);
@@ -3523,105 +3463,6 @@ pub unsafe fn render_live_home_ui(
         }
         batcher.flush(gl);
     }
-    if shell.modules90.is_active(43) || shell.modules90.is_active(87) {
-        gl.enable(glow::BLEND);
-        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-        batcher.begin();
-        batcher.push_px_quad(24.0 * sx, 76.0 * sy, 390.0 * sx, 30.0 * sy, vp_w, vp_h, [0.03, 0.05, 0.10, 0.78]);
-        batcher.flush(gl);
-        fonts.begin();
-        let mut hud_line = StackBuf::<64>::new();
-        {
-            use core::fmt::Write;
-            if shell.modules90.is_active(43) && shell.modules90.is_active(87) {
-                let soc_c = crate::hardware::read_soc_temp_celsius();
-                let _ = write!(hud_line, "{:.0} FPS · SoC {:.0}C ({})", shell.future.diag.fps, soc_c, shell.thermal_gov.current_tier.icon_char());
-            } else if shell.modules90.is_active(43) {
-                let fps = shell.profiler.avg_fps();
-                let _ = write!(hud_line, "{:.0} FPS · P99 {:.1}ms (S:{})", fps, shell.profiler.p99_ms, shell.profiler.stutter_count);
-            } else {
-                let soc_c = crate::hardware::read_soc_temp_celsius();
-                let ram_mb = crate::hardware::read_free_ram_mb();
-                let _ = write!(hud_line, "SoC {:.0}C · {} · {} Mo", soc_c, shell.thermal_gov.current_tier.label(), ram_mb);
-            }
-        }
-        fonts.queue_text(hud_line.as_str(), 36.0 * sx, 83.0 * sy, 14.0 * sy, vp_w, vp_h, [0.40, 0.96, 0.72, 0.98]);
-        fonts.flush(gl);
-    }
-
-    // Pilule Pomodoro Focus (#79) & Prochain Événement Astro Offline
-    if shell.pomodoro.phase != crate::pomodoro_focus::PomodoroPhase::Idle {
-        let (mm, ss) = shell.pomodoro.time_display();
-        let acc = shell.pomodoro.phase.accent_rgb();
-        let px = vp_w - 300.0 * sx;
-        let py = 76.0 * sy;
-        let pw = 276.0 * sx;
-        let ph = 32.0 * sy;
-        gl.enable(glow::BLEND);
-        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-        batcher.begin();
-        batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.04, 0.06, 0.12, 0.82]);
-        batcher.push_px_quad(px, py + ph - 3.0 * sy, pw * shell.pomodoro.progress.clamp(0.0, 1.0), 3.0 * sy, vp_w, vp_h, [acc[0], acc[1], acc[2], 0.95]);
-        batcher.flush(gl);
-        fonts.begin();
-        let mut pbuf = StackBuf::<48>::new();
-        {
-            use core::fmt::Write;
-            let _ = write!(pbuf, "{:02}:{:02} · {}", mm, ss, shell.pomodoro.phase.label());
-        }
-        fonts.queue_text(pbuf.as_str(), px + 12.0 * sx, py + 8.0 * sy, 13.0 * sy, vp_w, vp_h, [0.95, 0.97, 1.0, 0.96]);
-        fonts.flush(gl);
-    }
-
-    // Particules Saisonnières Sumi-e (#82) — 1 seul Draw Call, 0 allocation
-    if shell.modules90.is_active(82) && !shell.solar.active {
-        let col = shell.sumie_particles.kind.rgba();
-        gl.enable(glow::BLEND);
-        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-        batcher.begin();
-        for p in &shell.sumie_particles.particles {
-            let x = p.x * vp_w;
-            let y = p.y * vp_h;
-            let s = p.size_px * sx;
-            batcher.push_px_quad(x, y, s, s, vp_w, vp_h, col);
-        }
-        batcher.flush(gl);
-    }
-
-    // Guide de Respiration Cohérence Cardiaque (#49)
-    if crate::breathing_zen::BREATHING_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
-        let exp = shell.breathing.expansion;
-        let box_s = (70.0 + exp * 75.0) * sy;
-        let cx = vp_w * 0.5;
-        let cy = vp_h * 0.16;
-        gl.enable(glow::BLEND);
-        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-        batcher.begin();
-        batcher.push_px_quad(cx - box_s * 0.5, cy - box_s * 0.5, box_s, box_s, vp_w, vp_h, [0.22, 0.85, 0.72, 0.24 + exp * 0.26]);
-        batcher.flush(gl);
-        fonts.begin();
-        fonts.queue_text(shell.breathing.stage.label(), cx - 44.0 * sx, cy - 8.0 * sy, 14.0 * sy, vp_w, vp_h, [0.92, 0.98, 0.96, 0.95]);
-        fonts.flush(gl);
-    }
-
-    // Spectre Audio 32 Bandes Liquid Glass (#29)
-    if crate::audio_spectrum::SPECTRUM_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
-        let mut bands = [0.0f32; 32];
-        crate::audio_spectrum::read_spectrum_bands(&mut bands);
-        let base_x = 40.0 * sx;
-        let base_y = vp_h - 44.0 * sy;
-        let bar_w = 10.0 * sx;
-        let gap = 4.0 * sx;
-        gl.enable(glow::BLEND);
-        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-        batcher.begin();
-        for (i, &val) in bands.iter().enumerate() {
-            let bh = (4.0 + val * 64.0) * sy;
-            let bx = base_x + (i as f32) * (bar_w + gap);
-            batcher.push_px_quad(bx, base_y - bh, bar_w, bh, vp_w, vp_h, [0.22, 0.85, 0.62, 0.78]);
-        }
-        batcher.flush(gl);
-    }
 
     // --- PHASES 8, 18 & 20 : Toast Notification, OSD Volume eARC & Overlay Diagnostic [F12] ---
     {
@@ -3637,12 +3478,14 @@ pub unsafe fn render_live_home_ui(
             batcher.flush_with_current_program(gl);
         };
 
-        // 1. Toast Notification (Phase 8) en haut à gauche sous le bandeau
+        let hud_43_87 = shell.modules90.is_active(43) || shell.modules90.is_active(87);
+
+        // 1. Toast Notification (Phase 8) en haut à gauche sous le bandeau / HUD
         if let Some(toast) = shell.future.notifications.active_toast() {
             let tw = 380.0 * sx;
             let th = 72.0 * sy;
             let tx = 36.0 * sx;
-            let ty = 104.0 * sy;
+            let ty = if hud_43_87 { 130.0 * sy } else { 96.0 * sy };
             draw_glass_hud(batcher, tx, ty, tw, th, 14.0 * sy, toast.accent, 0.72);
             fonts.begin();
             fonts.queue_text(toast.title.as_str(), tx + 18.0 * sx, ty + 14.0 * sy, 14.0 * sy, vp_w, vp_h, [1.0, 0.90, 0.55, 0.98]);
@@ -3681,7 +3524,13 @@ pub unsafe fn render_live_home_ui(
             let dw = 420.0 * sx;
             let dh = 228.0 * sy;
             let dx = 36.0 * sx;
-            let dy = 192.0 * sy;
+            let dy = if shell.future.notifications.active_toast().is_some() {
+                if hud_43_87 { 212.0 * sy } else { 178.0 * sy }
+            } else if hud_43_87 {
+                130.0 * sy
+            } else {
+                96.0 * sy
+            };
             draw_glass_hud(batcher, dx, dy, dw, dh, 16.0 * sy, [0.06, 0.10, 0.18], 0.82);
             let mut l1 = StackBuf::<64>::new();
             let mut l2 = StackBuf::<64>::new();
@@ -3745,28 +3594,6 @@ pub unsafe fn render_large_glass_folder_modal(
 ) {
     use glow::HasContext;
     use crate::app_grid::GAME_HUB_ITEMS;
-
-#[derive(Copy, Clone)]
-#[allow(dead_code)]
-pub struct StackBuf<const N: usize> {
-    pub buf: [u8; N],
-    pub len: usize,
-}
-#[allow(dead_code)]
-impl<const N: usize> StackBuf<N> {
-    pub fn new() -> Self { Self { buf: [0u8; N], len: 0 } }
-    pub fn as_str(&self) -> &str { core::str::from_utf8(&self.buf[..self.len]).unwrap_or("") }
-}
-impl<const N: usize> core::fmt::Write for StackBuf<N> {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let b = s.as_bytes();
-        let rem = N.saturating_sub(self.len);
-        let n = b.len().min(rem);
-        self.buf[self.len..self.len + n].copy_from_slice(&b[..n]);
-        self.len += n;
-        Ok(())
-    }
-}
     use crate::folders::{ActiveFolderKind, GAIA_MODULES, VIDEO_APPS, TV_INPUT_ITEMS};
 
     let folder = shell.folders.active_folder;
@@ -4299,25 +4126,6 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
                 .unwrap_or(0);
             let (_a, _b, _w, alpha_deg, doy, insolation) = crate::day_cycle::compute_quebec_solar_cycle(secs);
 
-            struct StackBuf<const N: usize> {
-                buf: [u8; N],
-                len: usize,
-            }
-            #[allow(dead_code)]
-impl<const N: usize> StackBuf<N> {
-                fn new() -> Self { Self { buf: [0u8; N], len: 0 } }
-                fn as_str(&self) -> &str { core::str::from_utf8(&self.buf[..self.len]).unwrap_or("") }
-            }
-            impl<const N: usize> core::fmt::Write for StackBuf<N> {
-                fn write_str(&mut self, s: &str) -> core::fmt::Result {
-                    let b = s.as_bytes();
-                    let rem = N.saturating_sub(self.len);
-                    let n = b.len().min(rem);
-                    self.buf[self.len..self.len + n].copy_from_slice(&b[..n]);
-                    self.len += n;
-                    Ok(())
-                }
-            }
             use core::fmt::Write;
 
             let top_w = 968.0 * sx;
@@ -4871,7 +4679,8 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
 
     draw_text_fn(header.clock.as_str(), 140.0, 130.0, 11.2, ivory);
     draw_text_fn(header.date.as_str(), 140.0, 405.0, 3.0, ivory_soft);
-    draw_text_fn("Québec · Ambiant", 140.0, 488.0, 1.18, gold_txt);
+    draw_text_fn("Québec · Mode Veille Zen", 140.0, 488.0, 1.18, gold_txt);
+    draw_text_fn("OK / RETOUR : Accueil · CH+/CH- : Tableau", 140.0, 935.0, 0.92, [0.76, 0.72, 0.65, 0.78]);
 
     // 4. Cartouche Supérieur : MÉTÉO · QUÉBEC (3 jours)
     draw_text_fn("MÉTÉO · QUÉBEC", card_x + 32.0, wx_y + 28.0, 0.88, gold_txt);
@@ -4879,8 +4688,12 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
     let cond_str = if wx.ready { wx.current_condition } else { "Synchro Open-Meteo" };
     draw_text_fn(temp_str, card_x + 32.0, wx_y + 82.0, 4.1, ivory);
     let felt = wx.current_temp_c - 4.0;
-    let cond_line = format!("{} · Ressenti {:.0}°", cond_str, felt);
-    draw_text_fn(&cond_line, card_x + 32.0, wx_y + 200.0, 1.05, [0.81, 0.78, 0.73, 0.95]);
+    let mut cond_buf = StackBuf::<64>::new();
+    {
+        use core::fmt::Write;
+        let _ = write!(cond_buf, "{} · Ressenti {:.0}°", cond_str, felt);
+    }
+    draw_text_fn(cond_buf.as_str(), card_x + 32.0, wx_y + 200.0, 1.05, [0.81, 0.78, 0.73, 0.95]);
 
     for (d, day) in wx.days.iter().enumerate() {
         let dx = card_x + 32.0 + (d as f32) * 148.0;
@@ -4904,11 +4717,11 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
             let ev = &cal.events[i];
             let ey = ag_y + 102.0 + (i as f32) * 72.0;
             let t_txt = if ev.time.as_str().is_empty() { ev.date.as_str() } else { ev.time.as_str() };
-            draw_text_fn(t_txt, card_x + 32.0, ey, 1.05, gold_txt);
+            draw_text_fn(t_txt, card_x + 32.0, ey, 1.0, gold_txt);
             let raw_title = ev.title.as_str();
             let mut trunc_buf = StackBuf::<40>::new();
-            let title_str = if raw_title.chars().count() > 28 {
-                for ch in raw_title.chars().take(26) {
+            let title_str = if raw_title.chars().count() > 24 {
+                for ch in raw_title.chars().take(22) {
                     let _ = core::fmt::Write::write_char(&mut trunc_buf, ch);
                 }
                 let _ = core::fmt::Write::write_str(&mut trunc_buf, "..");
@@ -4916,7 +4729,7 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
             } else {
                 raw_title
             };
-            draw_text_fn(title_str, card_x + 122.0, ey, 1.05, ivory);
+            draw_text_fn(title_str, card_x + 154.0, ey, 1.0, ivory);
         }
     }
 }

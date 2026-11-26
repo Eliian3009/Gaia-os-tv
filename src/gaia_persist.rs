@@ -37,10 +37,11 @@ impl GaiaBinaryPersist {
     }
 
     pub fn from_live() -> Self {
+        let theme_bit = crate::bento_renderer::get_diurnal_theme() as u32;
         let mut s = Self {
             active_modules_lo: 0,
             magic: *b"GAIA",
-            active_modules_hi: 0,
+            active_modules_hi: 0x8000_0000 | ((theme_bit & 0xFF) << 24),
             version: 1,
             exposure_milli: crate::convars::CVAR_EXPOSURE_MILLI.load(std::sync::atomic::Ordering::Relaxed) as u16,
             halflambert_milli: crate::convars::CVAR_HALFLAMBERT_MILLI.load(std::sync::atomic::Ordering::Relaxed) as u16,
@@ -77,6 +78,13 @@ impl GaiaBinaryPersist {
         crate::convars::CVAR_EXPOSURE_MILLI.store((self.exposure_milli as u32).clamp(400, 1600), std::sync::atomic::Ordering::Relaxed);
         crate::convars::CVAR_HALFLAMBERT_MILLI.store((self.halflambert_milli as u32).min(1000), std::sync::atomic::Ordering::Relaxed);
         crate::convars::CVAR_TARGET_FPS.store(if self.target_fps < 45 { 30 } else { 60 }, std::sync::atomic::Ordering::Relaxed);
+        if (self.active_modules_hi & 0x8000_0000) != 0 {
+            let t = match (self.active_modules_hi >> 24) & 0x7F {
+                1 => crate::bento_renderer::DiurnalTheme::DanDaDan,
+                _ => crate::bento_renderer::DiurnalTheme::MontFuji,
+            };
+            crate::bento_renderer::set_diurnal_theme(t);
+        }
     }
 }
 

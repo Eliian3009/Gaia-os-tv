@@ -58,15 +58,16 @@ impl DoomWadTextureManager {
         Self::generate_fallback_layers(&mut all_layers_rgba);
 
         let wad_candidates = [
-            "/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD",
-            "/data/data/org.gaiatv.gaia/files/wads/DOOM2.WAD",
             "/sdcard/Android/data/org.gaiatv.gaia/files/wads/DOOM.WAD",
             "/sdcard/Android/data/org.gaiatv.gaia/files/wads/DOOM2.WAD",
-            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/DOOM.WAD",
-            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/DOOM2.WAD",
-            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/PLUTONIA.WAD",
-            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/freedoom1.wad",
-            "/sdcard/Android/data/com.alienware.jarvistv/files/wads/freedoom2.wad",
+            "/sdcard/Android/data/org.gaiatv.gaia/files/wads/PLUTONIA.WAD",
+            "/sdcard/Android/data/org.gaiatv.gaia/files/wads/TNT.WAD",
+            "/sdcard/Android/data/org.gaiatv.gaia/files/wads/freedoom1.wad",
+            "/sdcard/Android/data/org.gaiatv.gaia/files/wads/freedoom2.wad",
+            "/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD",
+            "/data/data/org.gaiatv.gaia/files/wads/DOOM2.WAD",
+            "/data/data/org.gaiatv.gaia/files/wads/PLUTONIA.WAD",
+            "/data/data/org.gaiatv.gaia/files/wads/TNT.WAD",
             "/sdcard/gaia_tv/wads/DOOM.WAD",
             "/sdcard/gaia_tv/wads/DOOM2.WAD",
             "wads/DOOM.WAD",

@@ -36,6 +36,8 @@ pub struct GenerativeState {
     pub beat_accum: f32,
     /// LFO lent pour modulation de profondeur
     pub lfo_phase: f32,
+    /// Phase indépendante du drone (évite tout clic au bouclage du LFO)
+    pub drone_phase: f32,
     /// Filtre passe-bas IIR 1er ordre (état)
     pub lpf_z1: f32,
     /// Reverb à ligne de délai courte (comb filter)
@@ -51,6 +53,7 @@ impl Default for GenerativeState {
             seq_step: 0,
             beat_accum: 0.0,
             lfo_phase: 0.0,
+            drone_phase: 0.0,
             lpf_z1: 0.0,
             reverb_buf: [0.0; 2048],
             reverb_idx: 0,
@@ -158,10 +161,10 @@ pub fn fill_generative_music(out: &mut [f32], state: &mut GenerativeState) {
             mix += wave * state.osc_env[i] * voice_vol;
         }
 
-        // --- Sous-basse continue (drone) ---
+        // --- Sous-basse continue (drone à phase indépendante sans discontinuité) ---
         let drone_freq = midi_to_hz(base_midi - 12.0);
-        let drone_phase = state.lfo_phase * drone_freq / 0.3;
-        let drone = (drone_phase * core::f32::consts::TAU).sin() * 0.08 * hour_energy.clamp(0.1, 0.4);
+        state.drone_phase = (state.drone_phase + drone_freq * dt).fract();
+        let drone = (state.drone_phase * core::f32::consts::TAU).sin() * 0.08 * hour_energy.clamp(0.1, 0.4);
         mix += drone;
 
         // --- Filtre passe-bas IIR (douceur) ---

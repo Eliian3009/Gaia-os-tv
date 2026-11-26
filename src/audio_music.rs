@@ -294,7 +294,7 @@ impl PureMusicSequencer {
         self.carol_phase_c = (self.carol_phase_c + cfreq * dt) % 1.0;
         let carol = (self.carol_phase_c * core::f32::consts::TAU + mod_sig).sin() * cenv * 0.16;
 
-        (fm + carol * self.music_volume)
+        fm + carol * self.music_volume
     }
 }
 

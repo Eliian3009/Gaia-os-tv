@@ -321,8 +321,10 @@ pub fn process_audio_dsp_inplace(samples: &mut [f32], state: &mut RoomDspState) 
             state.vbass_lp += VBASS_LP_COEFF * (y - state.vbass_lp);
             state.vbass_dc += VBASS_DC_COEFF * (state.vbass_lp - state.vbass_dc);
             let sub_band = state.vbass_lp - state.vbass_dc;
-            let harmonics = soft_clip_tanh(sub_band * 2.5) - sub_band;
-            y += harmonics * 0.35;
+            let sq = sub_band * sub_band * 3.0;
+            let odd = soft_clip_tanh(sub_band * 2.5) - sub_band * 2.5;
+            let harmonics = (sq + odd).clamp(-0.35, 0.35);
+            y += harmonics * 0.45;
         }
 
         if drc_on {
