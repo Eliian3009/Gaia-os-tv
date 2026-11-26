@@ -115,6 +115,138 @@ pub fn compute_iss_unit_dir(days_since_j2000: f64) -> [f32; 3] {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub struct PlanetEphemeris {
+    pub name: &'static str,
+    pub dist_au: f32,
+    pub alt_quebec_deg: f32,
+    pub az_quebec_deg: f32,
+    pub visible_above_horizon: bool,
+}
+
+#[inline]
+pub fn iss_altitude_quebec_deg(iss_dir: [f32; 3]) -> f32 {
+    // Vecteur unitaire ECEF de Québec (46.8139° N, -71.2080° W)
+    let lat = 46.8139f32.to_radians();
+    let lon = (-71.2080f32).to_radians();
+    let q = [lat.cos() * lon.cos(), lat.sin(), lat.cos() * lon.sin()];
+    // Rayon orbital ISS ~1.064 R_T
+    let dx = iss_dir[0] * 1.064 - q[0];
+    let dy = iss_dir[1] * 1.064 - q[1];
+    let dz = iss_dir[2] * 1.064 - q[2];
+    let d_len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.001);
+    let dot = (dx * q[0] + dy * q[1] + dz * q[2]) / d_len;
+    dot.clamp(-1.0, 1.0).asin().to_degrees()
+}
+
+/// Éphémérides képlériennes J2000 réelles des 7 planètes + altitude/azimut à Québec (46.81°N, 71.21°O)
+pub fn compute_planets_quebec(d_j2000: f64, utc_hours: f64) -> [PlanetEphemeris; 7] {
+    // (nom, a_UA, e, i_deg, Omega_deg, w_bar_deg, L0_deg, n_deg_per_day)
+    const ELEMS: [(&str, f64, f64, f64, f64, f64, f64, f64); 8] = [
+        ("Terre",   1.00000, 0.01671, 0.000,   0.00, 102.937, 100.464, 0.985609),
+        ("Mercure", 0.38710, 0.20563, 7.005,  48.33,  77.456, 252.251, 4.092339),
+        ("Vénus",   0.72333, 0.00677, 3.395,  76.68, 131.533, 181.980, 1.602130),
+        ("Mars",    1.52368, 0.09340, 1.850,  49.56, 336.041, 355.453, 0.524033),
+        ("Jupiter", 5.20260, 0.04849, 1.303, 100.46,  14.331,  34.404, 0.083091),
+        ("Saturne", 9.55491, 0.05551, 2.489, 113.67,  93.057,  50.077, 0.033459),
+        ("Uranus", 19.21845, 0.04630, 0.773,  74.01, 173.005, 314.055, 0.011728),
+        ("Neptune",30.11039, 0.00899, 1.770, 131.78,  48.124, 304.349, 0.005981),
+    ];
+
+    let helio = |idx: usize| -> [f64; 3] {
+        let (_, a, e, inc_d, om_d, wb_d, l0_d, n_d) = ELEMS[idx];
+        let m = ((l0_d + n_d * d_j2000 - wb_d).rem_euclid(360.0)).to_radians();
+        let mut ea = m + e * m.sin();
+        for _ in 0..3 {
+            ea -= (ea - e * ea.sin() - m) / (1.0 - e * ea.cos());
+        }
+        let xv = a * (ea.cos() - e);
+        let yv = a * ((1.0 - e * e).sqrt() * ea.sin());
+        let v = yv.atan2(xv);
+        let r = (xv * xv + yv * yv).sqrt();
+        let om = om_d.to_radians();
+        let w = (wb_d - om_d).to_radians();
+        let inc = inc_d.to_radians();
+        let u = v + w;
+        [
+            r * (om.cos() * u.cos() - om.sin() * u.sin() * inc.cos()),
+            r * (om.sin() * u.cos() + om.cos() * u.sin() * inc.cos()),
+            r * (u.sin() * inc.sin()),
+        ]
+    };
+
+    let earth = helio(0);
+    let obliq = 23.439f64.to_radians();
+    let q_lat = 46.8139f64.to_radians();
+    let gmst_deg = (280.46061837 + 360.98564736629 * d_j2000 + utc_hours * 0.0).rem_euclid(360.0);
+    let lst = (gmst_deg - 71.2080).to_radians();
+
+    let mut out = [PlanetEphemeris {
+        name: "",
+        dist_au: 1.0,
+        alt_quebec_deg: 0.0,
+        az_quebec_deg: 0.0,
+        visible_above_horizon: false,
+    }; 7];
+
+    for p in 0..7 {
+        let pos = helio(p + 1);
+        let gx = pos[0] - earth[0];
+        let gy = pos[1] - earth[1];
+        let gz = pos[2] - earth[2];
+        let dist = (gx * gx + gy * gy + gz * gz).sqrt().max(0.001);
+
+        // Écliptique -> Équatorial (RA, Dec)
+        let xeq = gx;
+        let yeq = gy * obliq.cos() - gz * obliq.sin();
+        let zeq = gy * obliq.sin() + gz * obliq.cos();
+        let ra = yeq.atan2(xeq);
+        let dec = (zeq / dist).clamp(-1.0, 1.0).asin();
+        let ha = lst - ra;
+
+        let sin_alt = (q_lat.sin() * dec.sin() + q_lat.cos() * dec.cos() * ha.cos()).clamp(-1.0, 1.0);
+        let alt = sin_alt.asin();
+        let cos_az = ((dec.sin() - q_lat.sin() * sin_alt) / (q_lat.cos() * alt.cos().max(1e-5))).clamp(-1.0, 1.0);
+        let mut az_deg = cos_az.acos().to_degrees();
+        if ha.sin() > 0.0 {
+            az_deg = 360.0 - az_deg;
+        }
+        let alt_deg = alt.to_degrees() as f32;
+        out[p] = PlanetEphemeris {
+            name: ELEMS[p + 1].0,
+            dist_au: dist as f32,
+            alt_quebec_deg: alt_deg,
+            az_quebec_deg: az_deg as f32,
+            visible_above_horizon: alt_deg > 5.0,
+        };
+    }
+    out
+}
+
+pub fn quebec_sky_json() -> String {
+    let state = SolarGlobeState::default();
+    let ephem = state.compute_ephemeris();
+    let unix_secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(1_763_830_000.0);
+    let h_utc = (unix_secs % 86_400.0) / 3600.0;
+    let planets = compute_planets_quebec(ephem.days_since_j2000, h_utc);
+    let iss_alt = iss_altitude_quebec_deg(ephem.iss_dir);
+    let mut plist = String::with_capacity(512);
+    for (i, p) in planets.iter().enumerate() {
+        if i > 0 { plist.push(','); }
+        plist.push_str(&format!(
+            "{{\"name\":\"{}\",\"dist_au\":{:.2},\"alt\":{:.1},\"az\":{:.0},\"visible\":{}}}",
+            p.name, p.dist_au, p.alt_quebec_deg, p.az_quebec_deg, p.visible_above_horizon
+        ));
+    }
+    format!(
+        "{{\"sun_elev_qc\":{:.1},\"moon_pct\":{:.0},\"iss_alt_qc\":{:.1},\"planets\":[{}]}}",
+        ephem.quebec_solar_elev_deg,
+        ephem.moon_illumination * 100.0,
+        iss_alt,
+        plist
+    )
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct EphemerisSnapshot {
     /// Direction unitaire vers le Soleil dans le repère de scène
     pub sun_dir: [f32; 3],
@@ -1623,7 +1755,7 @@ pub unsafe fn render_solar_hud<FText>(
     let card_x = 48.0 * sx;
     let card_y = 48.0 * sy;
     let card_w = 540.0 * sx;
-    let card_h = 268.0 * sy;
+    let card_h = 302.0 * sy;
     // Fond verre nocturne éthéré avec liseré cyan céleste
     batcher.push_px_quad(card_x, card_y, card_w, card_h, vp_w, vp_h, [0.012, 0.022, 0.045, 0.84]);
     batcher.push_px_quad(card_x, card_y, card_w, 2.0 * sy, vp_w, vp_h, [0.35, 0.82, 1.0, 0.88]);
@@ -1690,6 +1822,23 @@ pub unsafe fn render_solar_hud<FText>(
     let mut iss_buf = SolarStackBuf::<80>::new();
     let _ = write!(iss_buf, "ISS : {:.1}°{}, {:.1}°{} · Lune : {:.0}%", iss_lat.abs(), iss_ns, iss_lon.abs(), iss_ew, ephem.moon_illumination * 100.0);
     draw_text_fn(iss_buf.as_str(), card_x + 24.0 * sx, card_y + 234.0 * sy, 0.85, [0.45, 0.85, 1.0, 0.88]);
+
+    // Planète la plus haute dans le ciel de Québec ce soir (éphéméride J2000 réelle)
+    let h_utc = ((unix_secs % 86_400) as f64) / 3600.0;
+    let planets = compute_planets_quebec(ephem.days_since_j2000, h_utc);
+    let mut best_p = planets[3]; // Jupiter par défaut
+    for &pl in &planets {
+        if pl.alt_quebec_deg > best_p.alt_quebec_deg {
+            best_p = pl;
+        }
+    }
+    let mut sky_buf = SolarStackBuf::<80>::new();
+    if best_p.visible_above_horizon {
+        let _ = write!(sky_buf, "Ciel QC : {} ({:.0}° alt, {:.2} UA)", best_p.name, best_p.alt_quebec_deg, best_p.dist_au);
+    } else {
+        let _ = write!(sky_buf, "Ciel QC : {} à {:.2} UA (sous horizon)", best_p.name, best_p.dist_au);
+    }
+    draw_text_fn(sky_buf.as_str(), card_x + 24.0 * sx, card_y + 266.0 * sy, 0.85, [1.0, 0.88, 0.52, 0.92]);
 
     // Légende de commandes en bas
     let legend = "D-Pad : Pivoter · LT / RT : Zoom · LB / RB : Pays Précédent / Suivant · RETOUR : Quitter";
@@ -1874,5 +2023,27 @@ pub unsafe fn render_solar_hud<FText>(
             };
             draw_text_fn(city.name, tx, ty, 0.80, col);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_kepler_planets_and_quebec_sky_json() {
+        let planets = compute_planets_quebec(9826.0, 22.0);
+        assert_eq!(planets.len(), 7);
+        assert_eq!(planets[0].name, "Mercure");
+        assert_eq!(planets[3].name, "Jupiter");
+        for p in &planets {
+            assert!(p.dist_au > 0.2 && p.dist_au < 35.0, "dist_au out of range for {}", p.name);
+            assert!(p.alt_quebec_deg >= -90.0 && p.alt_quebec_deg <= 90.0);
+            assert!(p.az_quebec_deg >= 0.0 && p.az_quebec_deg <= 360.0);
+        }
+        let json = quebec_sky_json();
+        assert!(json.contains("\"planets\":["));
+        assert!(json.contains("Jupiter"));
+        assert!(json.contains("moon_pct"));
     }
 }

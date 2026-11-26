@@ -37,17 +37,29 @@ impl GaiaBinaryPersist {
     }
 
     pub fn from_live() -> Self {
+        use std::sync::atomic::Ordering::Relaxed;
         let theme_bit = crate::bento_renderer::get_diurnal_theme() as u32;
+        let mut flags_lo = 0u64;
+        if crate::generative_music::GENERATIVE_MUSIC_ACTIVE.load(Relaxed) { flags_lo |= 1 << 0; }
+        if crate::binaural_engine::BINAURAL_ACTIVE.load(Relaxed) { flags_lo |= 1 << 1; }
+        if crate::room_acoustics::VIRTUAL_BASS_ACTIVE.load(Relaxed) { flags_lo |= 1 << 2; }
+        if crate::room_acoustics::DUCKING_ACTIVE.load(Relaxed) { flags_lo |= 1 << 3; }
+        if crate::breathing_zen::BREATHING_ACTIVE.load(Relaxed) { flags_lo |= 1 << 4; }
+        if crate::pomodoro_focus::POMODORO_ACTIVE.load(Relaxed) { flags_lo |= 1 << 5; }
+        if crate::mod_tracker::MOD_TRACKER_ACTIVE.load(Relaxed) { flags_lo |= 1 << 6; }
+        let cb = crate::color_grading::COLOR_BLIND_MODE.load(Relaxed) as u64;
+        flags_lo |= (cb & 0x3) << 8;
+
         let mut s = Self {
-            active_modules_lo: 0,
+            active_modules_lo: flags_lo,
             magic: *b"GAIA",
             active_modules_hi: 0x8000_0000 | ((theme_bit & 0xFF) << 24),
             version: 1,
-            exposure_milli: crate::convars::CVAR_EXPOSURE_MILLI.load(std::sync::atomic::Ordering::Relaxed) as u16,
-            halflambert_milli: crate::convars::CVAR_HALFLAMBERT_MILLI.load(std::sync::atomic::Ordering::Relaxed) as u16,
-            target_fps: crate::convars::CVAR_TARGET_FPS.load(std::sync::atomic::Ordering::Relaxed) as u16,
+            exposure_milli: crate::convars::CVAR_EXPOSURE_MILLI.load(Relaxed) as u16,
+            halflambert_milli: crate::convars::CVAR_HALFLAMBERT_MILLI.load(Relaxed) as u16,
+            target_fps: crate::convars::CVAR_TARGET_FPS.load(Relaxed) as u16,
             eq_profile: crate::room_acoustics::get_eq_profile() as u8,
-            drc_night: crate::room_acoustics::DRC_NIGHT_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) as u8,
+            drc_night: crate::room_acoustics::DRC_NIGHT_ACTIVE.load(Relaxed) as u8,
             boot_failures: 0,
             safe_mode: 0,
             checksum: 0,
@@ -72,12 +84,27 @@ impl GaiaBinaryPersist {
     }
 
     pub fn apply_to_live(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
         let eq_idx = (self.eq_profile as usize).min(crate::room_acoustics::EqProfile::ALL.len() - 1);
         crate::room_acoustics::set_eq_profile(crate::room_acoustics::EqProfile::ALL[eq_idx]);
-        crate::room_acoustics::DRC_NIGHT_ACTIVE.store(self.drc_night != 0, std::sync::atomic::Ordering::Relaxed);
-        crate::convars::CVAR_EXPOSURE_MILLI.store((self.exposure_milli as u32).clamp(400, 1600), std::sync::atomic::Ordering::Relaxed);
-        crate::convars::CVAR_HALFLAMBERT_MILLI.store((self.halflambert_milli as u32).min(1000), std::sync::atomic::Ordering::Relaxed);
-        crate::convars::CVAR_TARGET_FPS.store(if self.target_fps < 45 { 30 } else { 60 }, std::sync::atomic::Ordering::Relaxed);
+        crate::room_acoustics::DRC_NIGHT_ACTIVE.store(self.drc_night != 0, Relaxed);
+        crate::convars::CVAR_EXPOSURE_MILLI.store((self.exposure_milli as u32).clamp(400, 1600), Relaxed);
+        crate::convars::CVAR_HALFLAMBERT_MILLI.store((self.halflambert_milli as u32).min(1000), Relaxed);
+        crate::convars::CVAR_TARGET_FPS.store(if self.target_fps < 45 { 30 } else { 60 }, Relaxed);
+        crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store((self.active_modules_lo & (1 << 0)) != 0, Relaxed);
+        crate::binaural_engine::BINAURAL_ACTIVE.store((self.active_modules_lo & (1 << 1)) != 0, Relaxed);
+        crate::room_acoustics::VIRTUAL_BASS_ACTIVE.store((self.active_modules_lo & (1 << 2)) != 0, Relaxed);
+        crate::room_acoustics::DUCKING_ACTIVE.store((self.active_modules_lo & (1 << 3)) != 0, Relaxed);
+        crate::breathing_zen::BREATHING_ACTIVE.store((self.active_modules_lo & (1 << 4)) != 0, Relaxed);
+        crate::pomodoro_focus::POMODORO_ACTIVE.store((self.active_modules_lo & (1 << 5)) != 0, Relaxed);
+        crate::mod_tracker::MOD_TRACKER_ACTIVE.store((self.active_modules_lo & (1 << 6)) != 0, Relaxed);
+        let cb_mode = match (self.active_modules_lo >> 8) & 0x3 {
+            1 => crate::color_grading::ColorBlindMode::Deuteranopia,
+            2 => crate::color_grading::ColorBlindMode::Protanopia,
+            3 => crate::color_grading::ColorBlindMode::Tritanopia,
+            _ => crate::color_grading::ColorBlindMode::Normal,
+        };
+        crate::color_grading::set_color_blind_mode(cb_mode);
         if (self.active_modules_hi & 0x8000_0000) != 0 {
             let t = match (self.active_modules_hi >> 24) & 0x7F {
                 1 => crate::bento_renderer::DiurnalTheme::DanDaDan,

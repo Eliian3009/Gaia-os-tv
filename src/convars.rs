@@ -68,6 +68,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_music" => {
             if let Some(b) = v_bool {
                 crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(b, Ordering::Relaxed);
+                persist_if_live();
                 return if b { "gaia_music ON" } else { "gaia_music OFF" };
             }
             "valeur invalide (0|1)"
@@ -75,6 +76,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_binaural" => {
             if let Some(b) = v_bool {
                 crate::binaural_engine::BINAURAL_ACTIVE.store(b, Ordering::Relaxed);
+                persist_if_live();
                 return if b { "gaia_binaural ON" } else { "gaia_binaural OFF" };
             }
             "valeur invalide (0|1)"
@@ -99,6 +101,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_breath" => {
             if let Some(b) = v_bool {
                 crate::breathing_zen::BREATHING_ACTIVE.store(b, Ordering::Relaxed);
+                persist_if_live();
                 return if b { "gaia_breath ON" } else { "gaia_breath OFF" };
             }
             "valeur invalide (0|1)"
@@ -114,6 +117,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_pomo" => {
             if let Some(b) = v_bool {
                 crate::pomodoro_focus::POMODORO_ACTIVE.store(b, Ordering::Relaxed);
+                persist_if_live();
                 return if b { "gaia_pomo ON" } else { "gaia_pomo OFF" };
             }
             "valeur invalide (0|1)"
@@ -127,6 +131,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
                     _ => (crate::color_grading::ColorBlindMode::Normal, "Daltonisme: Normal"),
                 };
                 crate::color_grading::set_color_blind_mode(mode);
+                persist_if_live();
                 return lbl;
             }
             "valeur invalide (0..3)"
@@ -134,6 +139,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_virtual_bass" => {
             if let Some(b) = v_bool {
                 crate::room_acoustics::VIRTUAL_BASS_ACTIVE.store(b, Ordering::Relaxed);
+                persist_if_live();
                 return if b { "gaia_virtual_bass ON" } else { "gaia_virtual_bass OFF" };
             }
             "valeur invalide (0|1)"
@@ -141,6 +147,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_ducking" => {
             if let Some(b) = v_bool {
                 crate::room_acoustics::DUCKING_ACTIVE.store(b, Ordering::Relaxed);
+                persist_if_live();
                 return if b { "gaia_ducking ON" } else { "gaia_ducking OFF" };
             }
             "valeur invalide (0|1)"
@@ -148,6 +155,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_mod" => {
             if let Some(b) = v_bool {
                 crate::mod_tracker::MOD_TRACKER_ACTIVE.store(b, Ordering::Relaxed);
+                persist_if_live();
                 return if b { "gaia_mod ON" } else { "gaia_mod OFF" };
             }
             "valeur invalide (0|1)"

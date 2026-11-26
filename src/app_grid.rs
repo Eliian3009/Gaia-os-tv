@@ -370,3 +370,123 @@ pub fn build_wad_map_geometry(wad_path: &str, map_name: &str) -> Option<Vec<f32>
 
     Some(out)
 }
+
+#[derive(Clone, Debug)]
+pub struct DetectedRom {
+    pub title: String,
+    pub path: String,
+    pub system: &'static str,
+    pub is_wad: bool,
+    pub size_kb: u64,
+}
+
+pub fn classify_rom_ext(ext: &str) -> Option<(&'static str, bool)> {
+    match ext.to_ascii_lowercase().as_str() {
+        "wad" => Some(("DOOM / WAD", true)),
+        "nes" => Some(("NES", false)),
+        "sfc" | "smc" => Some(("SNES", false)),
+        "gba" => Some(("GBA", false)),
+        "gbc" | "gb" => Some(("GameBoy", false)),
+        "md" | "gen" => Some(("Genesis", false)),
+        "iso" | "chd" | "pbp" | "cue" => Some(("PS1 / ISO", false)),
+        "zip" | "7z" => Some(("Arcade", false)),
+        _ => None,
+    }
+}
+
+pub fn scan_rom_dirs(dirs: &[&str]) -> Vec<DetectedRom> {
+    let mut found = Vec::new();
+    let mut seen_names: Vec<String> = Vec::new();
+    fn visit(dir: &std::path::Path, depth: u8, out: &mut Vec<DetectedRom>, seen: &mut Vec<String>) {
+        if depth > 2 || out.len() >= 128 { return; }
+        let Ok(entries) = std::fs::read_dir(dir) else { return; };
+        for ent in entries.flatten() {
+            if out.len() >= 128 { break; }
+            let p = ent.path();
+            if p.is_dir() {
+                visit(&p, depth + 1, out, seen);
+                continue;
+            }
+            let Some(ext) = p.extension().and_then(|s| s.to_str()) else { continue; };
+            let Some((system, is_wad)) = classify_rom_ext(ext) else { continue; };
+            let Some(fname) = p.file_name().and_then(|s| s.to_str()) else { continue; };
+            let key = fname.to_ascii_lowercase();
+            if seen.contains(&key) { continue; }
+            seen.push(key);
+            let title = p.file_stem().and_then(|s| s.to_str()).unwrap_or(fname).replace(['_', '-'], " ");
+            let size_kb = ent.metadata().map(|m| m.len() / 1024).unwrap_or(0);
+            out.push(DetectedRom {
+                title,
+                path: p.to_string_lossy().into_owned(),
+                system,
+                is_wad,
+                size_kb,
+            });
+        }
+    }
+    for &d in dirs {
+        visit(std::path::Path::new(d), 0, &mut found, &mut seen_names);
+    }
+    found
+}
+
+pub fn scan_tv_roms() -> Vec<DetectedRom> {
+    let mut dirs: Vec<String> = vec![
+        "/data/data/org.gaiatv.gaia/files/wads".to_string(),
+        "/sdcard/Android/data/org.gaiatv.gaia/files/wads".to_string(),
+        "/sdcard/ROMs".to_string(),
+        "/sdcard/Download".to_string(),
+    ];
+    if let Ok(entries) = std::fs::read_dir("/storage") {
+        for ent in entries.flatten() {
+            let name = ent.file_name().to_string_lossy().into_owned();
+            if name != "emulated" && name != "self" {
+                dirs.push(format!("/storage/{}/ROMs", name));
+                dirs.push(format!("/storage/{}/wads", name));
+            }
+        }
+    }
+    let refs: Vec<&str> = dirs.iter().map(|s| s.as_str()).collect();
+    scan_rom_dirs(&refs)
+}
+
+pub fn roms_json() -> String {
+    let roms = scan_tv_roms();
+    let mut out = String::with_capacity(512);
+    out.push('[');
+    for (i, r) in roms.iter().enumerate() {
+        if i > 0 { out.push(','); }
+        let safe_title = r.title.replace('"', "'");
+        let safe_path = r.path.replace('\\', "/").replace('"', "'");
+        out.push_str(&format!(
+            "{{\"title\":\"{}\",\"path\":\"{}\",\"system\":\"{}\",\"is_wad\":{},\"size_kb\":{}}}",
+            safe_title, safe_path, r.system, r.is_wad, r.size_kb
+        ));
+    }
+    out.push(']');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rom_scanner_and_classification() {
+        assert_eq!(classify_rom_ext("WAD"), Some(("DOOM / WAD", true)));
+        assert_eq!(classify_rom_ext("sfc"), Some(("SNES", false)));
+        assert_eq!(classify_rom_ext("txt"), None);
+
+        let dir = std::env::temp_dir().join("gaia_rom_scan_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let wad = dir.join("DOOM_TEST.WAD");
+        let snes = dir.join("Super_Mario.sfc");
+        let _ = std::fs::write(&wad, b"PWADtest");
+        let _ = std::fs::write(&snes, b"SNES");
+        let res = scan_rom_dirs(&[dir.to_string_lossy().as_ref()]);
+        assert_eq!(res.len(), 2);
+        let _ = std::fs::remove_file(&wad);
+        let _ = std::fs::remove_file(&snes);
+        let _ = std::fs::remove_dir(&dir);
+    }
+}
