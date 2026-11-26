@@ -12,18 +12,20 @@ REF_KTX = r"C:\GAIA-TV\gaia-native\assets\diurnal_ktx_4k\00_01h30.ktx"
 os.makedirs(PC_OUT, exist_ok=True)
 os.makedirs(KTX_OUT, exist_ok=True)
 
-# 10 uploaded Dan Da Dan images mapped to 13 key diurnal slots
+# All 13 key diurnal slots mapped directly to uploaded Dan Da Dan images
 KEY_MAP = {
     "00_01h30": "media_1795700807804_ba132464.webp",  # Deep Night UFO
-    "01_04h00": "media_1795700812769_1055f8c8.webp",  # Dusk Purple-Pink
-    "02_06h00": "media_1795700839521_b9486521.webp",  # Dawn Violet-Orange
-    "03_07h30": "media_1795700840993_cbcde9d6.webp",  # Sunrise Golden
-    "04_09h00": "media_1795700841948_a9b14ec3.webp",  # Morning Clear
-    "05_12h00": "media_1795700845680_a8120cf5.webp",  # Zenith Sun
-    "06_14h15": "media_1795700843967_d75bb8e1.webp",  # Afternoon Clear
-    # 07, 08, 09 synthesized via golden/twilight blend below
+    "01_04h00": "media_1795700810415_6e7cf1a4.webp",  # Night Starry Aurora
+    "02_06h00": "media_1795700812769_1055f8c8.webp",  # Pre-Dawn Purple-Pink
+    "03_07h30": "media_1795700839521_b9486521.webp",  # Dawn Violet-Orange
+    "04_09h00": "media_1795700840993_cbcde9d6.webp",  # Sunrise Golden
+    "05_12h00": "media_1795700855572_7d1047de.webp",  # High Zenith Sun
+    "06_14h15": "media_1795700856725_1a6ea029.webp",  # Afternoon Clear
+    "07_16h30": "media_1795700857908_07e92b49.webp",  # Sun Descending behind Mt Fuji
+    "08_17h45": "media_1795700841948_a9b14ec3.webp",  # Golden Light
+    "09_18h45": "media_1795700853595_c046384f.webp",  # Late Day
     "10_19h30": "media_1795700811609_e36d1011.webp",  # Twilight Moon Left
-    "11_20h30": "media_1795700810415_6e7cf1a4.webp",  # Night Starry Aurora
+    "11_20h30": "media_1795700843967_d75bb8e1.webp",  # Dusk Clear
     "12_23h30": "media_1795700809114_50dfe985.webp",  # Deep Night Crescent Moon
 }
 
@@ -37,16 +39,11 @@ def load_upscale_4k(fname):
     im4k = im4k.filter(ImageFilter.UnsharpMask(radius=1.1, percent=55, threshold=2))
     return im4k
 
-print("Upscaling 10 Dan Da Dan images to 4K (3840x2160)...")
+print("Upscaling all 13 Dan Da Dan key images to 4K (3840x2160)...")
 keys_img = {}
 for k, fname in KEY_MAP.items():
     keys_img[k] = load_upscale_4k(fname)
     print(f"  4K ready: {k}")
-
-# Synthesize 07_16h30, 08_17h45, 09_18h45 for seamless 24h transition
-keys_img["07_16h30"] = Image.blend(keys_img["06_14h15"], keys_img["03_07h30"], 0.45)
-keys_img["08_17h45"] = Image.blend(keys_img["02_06h00"], keys_img["01_04h00"], 0.45)
-keys_img["09_18h45"] = Image.blend(keys_img["01_04h00"], keys_img["10_19h30"], 0.55)
 
 ORDERED_KEYS = [
     "00_01h30", "01_04h00", "02_06h00", "03_07h30", "04_09h00", "05_12h00",
