@@ -36,36 +36,36 @@ pub struct BentoTile {
 }
 
 pub const BENTO_TILES: [BentoTile; 7] = [
-    // Dock bas-droit en tuiles carrées (124×124)
-    BentoTile { id: TileId::Videos,        title: "Vidéos",       subtitle: "Cinéma & Séries",        rect: Rect::new(1484.0, 782.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · 36 Titres",      rect: Rect::new(1622.0, 782.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(1760.0, 782.0, 124.0, 124.0), radius: 16.0 },
+    // Dock haut-droit sous Météo Québec en tuiles carrées (124×124)
+    BentoTile { id: TileId::Videos,        title: "Vidéos",       subtitle: "Cinéma & Séries",        rect: Rect::new(1484.0, 274.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · 36 Titres",      rect: Rect::new(1622.0, 274.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(1760.0, 274.0, 124.0, 124.0), radius: 16.0 },
 
-    // Bas-gauche : Calendrier doublé en hauteur (380×368)
+    // Bas-gauche : Calendrier doublé en hauteur (1428×368)
     BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "julien.dlh@gmail.com",   rect: Rect::new(36.0,   676.0, 1428.0, 368.0), radius: 18.0 },
 
     // Haut-droit spacieux (x: 1560..1884, y: 104..258) — Météo Québec Open-Meteo
     BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(1560.0, 104.0, 324.0, 154.0), radius: 16.0 },
 
-    // Rangée basse droite en carré (124×124) : GAIA Modules & Paramètres
-    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(1622.0, 920.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(1760.0, 920.0, 124.0, 124.0), radius: 16.0 },
+    // 2e rangée sous Météo Québec en carré (124×124) : GAIA Modules & Paramètres
+    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(1622.0, 412.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(1760.0, 412.0, 124.0, 124.0), radius: 16.0 },
 ];
 
 pub const TOP_BANNER_RECT: Rect = Rect::new(0.0, 0.0, 1920.0, 84.0);
 
-/// 2 sous-cartes empilées dans GAIA Modules carré (x: 1630..1738, y: 948..1038)
+/// 2 sous-cartes empilées dans GAIA Modules carré (x: 1630..1738, y: 440..530)
 pub const MODULE_SUBTILES: [Rect; 2] = [
-    Rect::new(1630.0, 948.0, 108.0, 40.0), // Smart Home (haut)
-    Rect::new(1630.0, 994.0, 108.0, 40.0), // Wi-Fi 6 (bas)
+    Rect::new(1630.0, 440.0, 108.0, 40.0), // Smart Home (haut)
+    Rect::new(1630.0, 486.0, 108.0, 40.0), // Wi-Fi 6 (bas)
 ];
 
 /// 4 vignettes vidéo en grille 2×2 dans le carré Vidéos (124×124)
 pub const VIDEO_THUMBS: [Rect; 4] = [
-    Rect::new(1500.0, 812.0, 42.0, 42.0),
-    Rect::new(1550.0, 812.0, 42.0, 42.0),
-    Rect::new(1500.0, 858.0, 42.0, 42.0),
-    Rect::new(1550.0, 858.0, 42.0, 42.0),
+    Rect::new(1500.0, 304.0, 42.0, 42.0),
+    Rect::new(1550.0, 304.0, 42.0, 42.0),
+    Rect::new(1500.0, 350.0, 42.0, 42.0),
+    Rect::new(1550.0, 350.0, 42.0, 42.0),
 ];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

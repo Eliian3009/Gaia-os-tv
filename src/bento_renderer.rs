@@ -195,25 +195,25 @@ pub const TOP_BAR_SPEC: BentoCardSpec = BentoCardSpec {
 };
 
 pub const MAIN_CARDS: [BentoCardSpec; 7] = [
-    // 0: Vidéos carré (1484, 782, 124, 124)
-    BentoCardSpec { center: [1546.0, 844.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
-    // 1: Jeux carré (1622, 782, 124, 124)
-    BentoCardSpec { center: [1684.0, 844.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
-    // 2: Sources TV carré (1760, 782, 124, 124)
-    BentoCardSpec { center: [1822.0, 844.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 0: Vidéos carré (1484, 274, 124, 124)
+    BentoCardSpec { center: [1546.0, 336.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 1: Jeux carré (1622, 274, 124, 124)
+    BentoCardSpec { center: [1684.0, 336.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 2: Sources TV carré (1760, 274, 124, 124)
+    BentoCardSpec { center: [1822.0, 336.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
     // 3: Calendrier standard élargi (36, 676, 1428, 368)
     BentoCardSpec { center: [750.0, 860.0], half: [714.0, 184.0], radius: 18.0, is_subtile: false },
     // 4: Météo Québec (1560, 104, 324, 154)
     BentoCardSpec { center: [1722.0, 181.0], half: [162.0, 77.0], radius: 16.0, is_subtile: false },
-    // 5: GAIA Modules carré (1622, 920, 124, 124)
-    BentoCardSpec { center: [1684.0, 982.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
-    // 6: Paramètres carré (1760, 920, 124, 124)
-    BentoCardSpec { center: [1822.0, 982.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 5: GAIA Modules carré (1622, 412, 124, 124)
+    BentoCardSpec { center: [1684.0, 474.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 6: Paramètres carré (1760, 412, 124, 124)
+    BentoCardSpec { center: [1822.0, 474.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
 ];
 
 pub const SUB_CARDS: [BentoCardSpec; 2] = [
-    BentoCardSpec { center: [1684.0, 968.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
-    BentoCardSpec { center: [1684.0, 1014.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
+    BentoCardSpec { center: [1684.0, 460.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
+    BentoCardSpec { center: [1684.0, 506.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
 ];
 
 // ─── Shaders GLSL 300 es ──────────────────────────────────────────────────────
