@@ -5,7 +5,7 @@ edition = "2021"
 
 [lib]
 name = "gaia"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 
 [[bin]]
@@ -14,9 +14,13 @@ path = "src/bin/gaia_pc.rs"
 
 [dependencies]
 glam = "0.29"
-glow = "0.13"
+glow = "0.14"
 log = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
+
+[features]
+default = []
+ram-only = []
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 winit = "0.30"
@@ -36,6 +40,8 @@ android_logger = "0.13"
 libc = "0.2"
 
 [profile.release]
-opt-level = "s"
-lto = true
+opt-level = 3
+lto = "fat"
 codegen-units = 1
+panic = "abort"
+strip = "symbols"
