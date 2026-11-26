@@ -306,12 +306,21 @@ impl Modules90State {
                     crate::audio::set_ambient_rain(self.active_flags[idx]);
                 } else if id == 29 {
                     crate::audio_spectrum::SPECTRUM_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 30 {
+                    crate::room_acoustics::VIRTUAL_BASS_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 31 {
                     crate::mod_tracker::MOD_TRACKER_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 48 {
                     crate::room_acoustics::DRC_NIGHT_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 49 {
                     crate::breathing_zen::BREATHING_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 52 {
+                    let eq = if self.active_flags[idx] {
+                        crate::room_acoustics::EqProfile::VoiceClarity
+                    } else {
+                        crate::room_acoustics::EqProfile::Standard
+                    };
+                    crate::room_acoustics::set_eq_profile(eq);
                 } else if id == 53 && self.active_flags[idx] {
                     crate::audio::trigger_zen_chime();
                 } else if id == 55 {
@@ -346,6 +355,43 @@ impl Modules90State {
                         2 => "Veille programmée : 30 min",
                         3 => "Veille programmée : 60 min",
                         _ => "Minuteur sommeil annulé",
+                    };
+                    self.last_status = msg;
+                    return (spec.name, msg);
+                }
+                if id == 12 {
+                    let (milli, msg) = match self.presets[idx] {
+                        1 => (850, "Cinéma Sombre (0.85x)"),
+                        2 => (1150, "HDR Vif (1.15x)"),
+                        3 => (1300, "Éclat 4K Max (1.30x)"),
+                        _ => (1000, "Calibrage Standard (1.00x)"),
+                    };
+                    crate::convars::CVAR_EXPOSURE_MILLI.store(milli, std::sync::atomic::Ordering::Relaxed);
+                    self.last_status = msg;
+                    return (spec.name, msg);
+                }
+                if id == 75 {
+                    let msg = match self.presets[idx] {
+                        1 => {
+                            crate::audio::set_ambient_rain(true);
+                            crate::room_acoustics::DRC_NIGHT_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+                            "Ambiance Pluie Zen + DRC"
+                        }
+                        2 => {
+                            crate::audio::set_ambient_rain(false);
+                            crate::convars::CVAR_EXPOSURE_MILLI.store(850, std::sync::atomic::Ordering::Relaxed);
+                            "Ambiance Cinéma Sombre"
+                        }
+                        3 => {
+                            crate::convars::CVAR_EXPOSURE_MILLI.store(1200, std::sync::atomic::Ordering::Relaxed);
+                            crate::room_acoustics::DRC_NIGHT_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+                            "Ambiance Salon Lumineux"
+                        }
+                        _ => {
+                            crate::audio::set_ambient_rain(false);
+                            crate::convars::CVAR_EXPOSURE_MILLI.store(1000, std::sync::atomic::Ordering::Relaxed);
+                            "Ambiance Standard"
+                        }
                     };
                     self.last_status = msg;
                     return (spec.name, msg);
@@ -445,5 +491,8 @@ mod tests {
         crate::audio::set_ambient_rain(false);
         crate::procedural_art::PROCEDURAL_ART_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::room_acoustics::DRC_NIGHT_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::room_acoustics::VIRTUAL_BASS_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        crate::room_acoustics::set_eq_profile(crate::room_acoustics::EqProfile::Standard);
+        crate::convars::CVAR_EXPOSURE_MILLI.store(1000, std::sync::atomic::Ordering::Relaxed);
     }
 }
