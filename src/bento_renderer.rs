@@ -732,6 +732,7 @@ pub struct BentoRenderer {
     u_up: KawaseUniforms,
     u_glass: GlassUniforms,
     quad_vao: glow::VertexArray,
+    pub shared_ubo: glow::Buffer,
     _quad_vbo: glow::Buffer,
     focus_springs: [Spring1D; 7],
     pub cam_spring: Spring2D,
@@ -782,8 +783,9 @@ impl BentoRenderer {
         let blur_tex = [bt0, bt1];
 
         for i in 0..2 {
+            let (bw, bh) = if i == 1 { (BLUR_W / 2, BLUR_H / 2) } else { (BLUR_W, BLUR_H) };
             gl.bind_texture(glow::TEXTURE_2D, Some(blur_tex[i]));
-            gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, BLUR_W, BLUR_H);
+            gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, bw, bh);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
@@ -926,6 +928,23 @@ impl BentoRenderer {
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
 
+        let shared_ubo = gl.create_buffer().map_err(|e| format!("SharedUbo: {}", e))?;
+        let init_ubo = crate::render_advanced::GaiaSharedUbo {
+            resolution: [SCREEN_W as f32, SCREEN_H as f32],
+            sun_uv: [0.5, 0.2],
+            time_sec: 0.0,
+            night_dim: 1.0,
+            exposure: 1.0,
+            drs_scale: 1.0,
+            colorblind_mode: 0,
+            thermal_tier: 0,
+            hour_f: 12.0,
+            pad0: 0.0,
+        };
+        gl.bind_buffer(glow::UNIFORM_BUFFER, Some(shared_ubo));
+        gl.buffer_data_u8_slice(glow::UNIFORM_BUFFER, bytemuck::bytes_of(&init_ubo), glow::DYNAMIC_DRAW);
+        gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(shared_ubo));
+
         Ok(Self {
             base_dir: base_dir.to_owned(),
             scratch: vec![0u8; scratch_size].into_boxed_slice(),
@@ -953,6 +972,7 @@ impl BentoRenderer {
             u_up,
             u_glass,
             quad_vao,
+            shared_ubo,
             _quad_vbo: quad_vbo,
             focus_springs: [Spring1D::default(); 7],
             cam_spring: Spring2D::default(),
@@ -1030,7 +1050,24 @@ impl BentoRenderer {
             self.trigger_preload_async(DIURNAL_PHASES[next_idx].file);
         }
 
-        // 1. Fond diurne 1080p en cache (bg_cache_fbo) + Dual Kawase 480x270
+        // Mise à jour UBO partagé (std140, 1 seul transfert GPU/frame)
+        let ubo_data = crate::render_advanced::GaiaSharedUbo {
+            resolution: [vp_w.max(1) as f32, vp_h.max(1) as f32],
+            sun_uv: atmo.sun_pos_uv,
+            time_sec: time,
+            night_dim: atmo.exposure,
+            exposure: crate::convars::get_exposure_scale(),
+            drs_scale: 1.0,
+            colorblind_mode: crate::color_grading::get_color_blind_mode() as u32,
+            thermal_tier: 0,
+            hour_f: atmo.hour_f,
+            pad0: 0.0,
+        };
+        gl.bind_buffer(glow::UNIFORM_BUFFER, Some(self.shared_ubo));
+        gl.buffer_sub_data_u8_slice(glow::UNIFORM_BUFFER, 0, bytemuck::bytes_of(&ubo_data));
+        gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(self.shared_ubo));
+
+        // 1. Fond diurne 1080p en cache (bg_cache_fbo) + Dual Kawase pyramide (240x135 -> 480x270)
         // Recalculé uniquement si la caméra bouge, le blend/exposition change, ou s'il y a neige/pluie active.
         let need_bg = (weight - self.last_blur_weight).abs() > 0.005
             || (exposure - self.last_blur_exposure).abs() > 0.01
@@ -1071,19 +1108,22 @@ impl BentoRenderer {
             gl.bind_vertex_array(Some(self.quad_vao));
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
 
-            // Passe Dual Kawase (1 downsample depuis bg_cache_tex -> 1 upsample)
-            gl.viewport(0, 0, BLUR_W, BLUR_H);
+            // Passe Dual Kawase (1 downsample 240x135 depuis bg_cache_tex -> 1 upsample 480x270)
+            let dw = BLUR_W / 2;
+            let dh = BLUR_H / 2;
+            gl.viewport(0, 0, dw, dh);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.blur_fbo[1]));
             gl.use_program(Some(self.prog_down));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.bg_cache_tex));
             if let Some(l) = self.u_down.u_src.as_ref() { gl.uniform_1_i32(Some(l), 0); }
             if let Some(l) = self.u_down.u_halfpixel.as_ref() {
-                gl.uniform_2_f32(Some(l), 0.5 / BLUR_W as f32, 0.5 / BLUR_H as f32);
+                gl.uniform_2_f32(Some(l), 0.5 / dw as f32, 0.5 / dh as f32);
             }
             if let Some(l) = self.u_down.u_offset.as_ref() { gl.uniform_1_f32(Some(l), 1.5); }
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
 
+            gl.viewport(0, 0, BLUR_W, BLUR_H);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.blur_fbo[0]));
             gl.use_program(Some(self.prog_up));
             gl.bind_texture(glow::TEXTURE_2D, Some(self.blur_tex[1]));
