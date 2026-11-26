@@ -62,6 +62,38 @@ impl GaiaBinaryPersist {
         }
         Some(s)
     }
+
+    pub fn apply_to_live(&self) {
+        let eq_idx = (self.eq_profile as usize).min(crate::room_acoustics::EqProfile::ALL.len() - 1);
+        crate::room_acoustics::set_eq_profile(crate::room_acoustics::EqProfile::ALL[eq_idx]);
+        crate::room_acoustics::DRC_NIGHT_ACTIVE.store(self.drc_night != 0, std::sync::atomic::Ordering::Relaxed);
+        crate::convars::CVAR_EXPOSURE_MILLI.store((self.exposure_milli as u32).clamp(400, 1600), std::sync::atomic::Ordering::Relaxed);
+        crate::convars::CVAR_HALFLAMBERT_MILLI.store((self.halflambert_milli as u32).min(1000), std::sync::atomic::Ordering::Relaxed);
+        crate::convars::CVAR_TARGET_FPS.store(if self.target_fps < 45 { 30 } else { 60 }, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+pub fn default_persist_path() -> &'static str {
+    #[cfg(target_os = "android")]
+    { "/data/data/org.gaiatv.gaia/files/gaia_state.bin" }
+    #[cfg(not(target_os = "android"))]
+    { "gaia_state.bin" }
+}
+
+pub fn save_live_to_disk() -> bool {
+    let snap = GaiaBinaryPersist::from_live();
+    std::fs::write(default_persist_path(), bytemuck::bytes_of(&snap)).is_ok()
+}
+
+pub fn load_live_from_disk() -> bool {
+    let Ok(bytes) = std::fs::read(default_persist_path()) else {
+        return false;
+    };
+    let Some(snap) = GaiaBinaryPersist::decode_checked(&bytes) else {
+        return false;
+    };
+    snap.apply_to_live();
+    true
 }
 
 #[cfg(test)]

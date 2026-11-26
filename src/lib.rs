@@ -70,6 +70,7 @@ pub mod pvs_culling;
 pub mod mdns_responder;
 pub mod mqtt_lite;
 pub mod gaia_persist;
+pub mod audio_spectrum;
 pub mod world_news_bridge;
 pub mod engine3d_core;
 pub mod folder_navigation;

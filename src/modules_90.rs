@@ -294,6 +294,8 @@ impl Modules90State {
                     crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 28 {
                     crate::audio::set_ambient_rain(self.active_flags[idx]);
+                } else if id == 29 {
+                    crate::audio_spectrum::SPECTRUM_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 48 {
                     crate::room_acoustics::DRC_NIGHT_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 49 {
@@ -371,7 +373,10 @@ impl Modules90State {
                     10 => "Ping LAN 10.0.0.1 < 1 ms · Wi-Fi 6 OK",
                     32 => "Synchronisation .dsg & saves lancée",
                     35 => "Signal HDMI-CEC envoyé aux appareils",
-                    39 => "Config binaire GAIA prête (32 octets)",
+                    39 => {
+                        let _ = crate::gaia_persist::save_live_to_disk();
+                        "Config binaire GAIA sauvegardée (32 octets)"
+                    }
                     65 => crate::jni_bridge::read_av_capabilities().summary_label(),
                     _ => "Action exécutée avec succès",
                 };

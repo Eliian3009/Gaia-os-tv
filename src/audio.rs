@@ -101,6 +101,7 @@ pub fn fill_all_audio_samples(
     }
 
     crate::room_acoustics::process_audio_dsp_inplace(out, dsp_state);
+    crate::audio_spectrum::push_audio_spectrum_samples(out);
 }
 
 #[inline]

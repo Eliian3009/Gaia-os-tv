@@ -3574,6 +3574,25 @@ pub unsafe fn render_live_home_ui(
         fonts.flush(gl);
     }
 
+    // Spectre Audio 32 Bandes Liquid Glass (#29)
+    if crate::audio_spectrum::SPECTRUM_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        let mut bands = [0.0f32; 32];
+        crate::audio_spectrum::read_spectrum_bands(&mut bands);
+        let base_x = 40.0 * sx;
+        let base_y = vp_h - 44.0 * sy;
+        let bar_w = 10.0 * sx;
+        let gap = 4.0 * sx;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        for (i, &val) in bands.iter().enumerate() {
+            let bh = (4.0 + val * 64.0) * sy;
+            let bx = base_x + (i as f32) * (bar_w + gap);
+            batcher.push_px_quad(bx, base_y - bh, bar_w, bh, vp_w, vp_h, [0.22, 0.85, 0.62, 0.78]);
+        }
+        batcher.flush(gl);
+    }
+
     // --- PHASES 8, 18 & 20 : Toast Notification, OSD Volume eARC & Overlay Diagnostic [F12] ---
     {
         let draw_glass_hud = |batcher: &mut ZeroAllocUiBatcher, x: f32, y: f32, w: f32, h: f32, rad: f32, accent: [f32; 3], alpha: f32| {
