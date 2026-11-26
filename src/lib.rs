@@ -782,6 +782,44 @@ fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 continue;
             }
+            else if req_str.contains("GET /api/wol") {
+                let ok = crate::modules_90::send_wol_magic_packet([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+                let json = format!("{{\"ok\":{},\"msg\":\"Paquet Wake-on-LAN envoyé\"}}", ok);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                continue;
+            }
+            else if req_str.contains("GET /api/modules90/toggle?id=") {
+                let mut new_active = false;
+                if let Some(pos) = req_str.find("GET /api/modules90/toggle?id=") {
+                    let tok = req_str[pos + 29..].split(&['&', ' ', '\r', '\n'][..]).next().unwrap_or("0");
+                    if let Ok(id) = tok.parse::<u8>() {
+                        if (1..=90).contains(&id) {
+                            new_active = crate::modules_90::toggle_global_bit(id);
+                            crate::modules_90::REMOTE_MOD90_TOGGLE.store(id, Ordering::Relaxed);
+                        }
+                    }
+                }
+                let json = format!("{{\"ok\":true,\"active\":{}}}", new_active);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                continue;
+            }
+            else if req_str.contains("GET /api/modules90") {
+                let json = crate::modules_90::modules_90_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                continue;
+            }
             else if let Some(pos) = req_str.find("GET /api/launch_path?path=") {
                 let line = req_str[pos + 26..].split_whitespace().next().unwrap_or("");
                 let decoded = line.replace("%2F", "/").replace("%20", " ");
@@ -1014,6 +1052,10 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='pill' onclick=\"applyProfile('std')\">♻️ Standard</button>\
                 </div>\
                 <div class='glass' style='margin-top:8px'>\
+                  <div class='grid2' style='margin-bottom:8px'>\
+                    <button class='pill p-gold' onclick='wakePc()'>⚡ Réveiller PC (WOL)</button>\
+                    <button class='pill p-cyan' onclick='runDiag()'>🩺 Diag Live</button>\
+                  </div>\
                   <div class='tip' style='margin-bottom:8px'><b>Envoyer un WAD / ROM vers la TV :</b> (.wad, .nes, .sfc, .gba, .md, .zip)</div>\
                   <input id='romfile' type='file' style='width:100%;color:#cbd5e1;font-size:12px;margin-bottom:8px'>\
                   <div class='grid2'>\
@@ -1022,6 +1064,18 @@ fn spawn_second_screen_server(tv_ip: String) {
                   </div>\
                   <div id='romlist' class='grid-games' style='margin-top:8px'></div>\
                 </div>\
+                <div class='sec-row'><div class='sec-title'>🧩 90 Modules GAIA</div><button class='mini-off' style='color:#7dd3fc;border-color:rgba(56,189,248,0.45);background:rgba(14,116,144,0.22)' onclick='loadMods90()'>Actualiser</button></div>\
+                <div class='glass'>\
+                  <div class='grid3' style='margin-bottom:8px'>\
+                    <button class='pill p-gold' onclick='setFam(0)'>🎮 Gaming</button>\
+                    <button class='pill p-mint' onclick='setFam(1)'>🎵 Audio</button>\
+                    <button class='pill p-cyan' onclick='setFam(2)'>🎬 Vidéo</button>\
+                    <button class='pill p-gold' onclick='setFam(3)'>📅 Quotidien</button>\
+                    <button class='pill p-purp' onclick='setFam(4)'>🏠 Domotique</button>\
+                    <button class='pill p-cyan' onclick='setFam(5)'>⚙️ Système</button>\
+                  </div>\
+                  <div id='mod90grid' class='grid2'></div>\
+                </div>\
                 <div class='sec-title'>🎮 Catalogue 36 Jeux (1-Clic)</div>\
                 <div class='glass'>\
                   <input id='gsearch' class='search' type='text' placeholder='🔍 Filtrer un jeu (DOOM, Zelda, Mario...)' oninput='filterGames()'>\
@@ -1029,7 +1083,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                 </div>\
                 <div class='grid-games' id='ggrid'>{}</div>\
                 </div><div id='toast'></div>\
-                <script>function toast(msg){{var t=document.getElementById('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(window._tt);window._tt=setTimeout(function(){{t.style.opacity=0;}},1600);}}function cmd(u,lbl){{fetch(u).then(function(){{toast(lbl+' ✓');}});}}function setBtnState(el,on){{if(!el)return;el.classList.toggle('on',!!on);var st=el.querySelector('.st');if(st)st.textContent=on?'ON':'OFF';}}function syncState(){{fetch('/api/convars').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('thm-0'),d.gaia_theme===0);setBtnState(document.getElementById('thm-1'),d.gaia_theme===1);var mods=document.querySelectorAll('[data-cvar]');for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),v=d[k],on=false;if(k==='gaia_eq')on=(v==='Clarté Dialogues');else if(k==='gaia_colorblind')on=(Number(v)>0);else on=!!v;setBtnState(el,on);}}}}).catch(function(){{}});}}function toggleMod(el,lbl){{var next=!el.classList.contains('on'),k=el.getAttribute('data-cvar'),val=el.getAttribute(next?'data-on':'data-off');setBtnState(el,next);fetch('/convar?set='+k+'&val='+val).then(function(){{toast(lbl+(next?' : ON ✓':' : OFF ✓'));syncState();}});}}function setTheme(idx,lbl){{fetch('/convar?set=gaia_theme&val='+idx).then(function(){{toast(lbl+' ✓');syncState();}});}}function disableAllModules(){{var mods=document.querySelectorAll('[data-cvar]');var ps=[];for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),off=el.getAttribute('data-off');setBtnState(el,false);ps.push(fetch('/convar?set='+k+'&val='+off));}}Promise.all(ps).then(function(){{toast('Tous les modules OFF ✓');syncState();}});}}function applyProfile(p){{var cmds=[];if(p==='cinema'){{cmds=[['/nav/scene/cinema'],['gaia_eq','2'],['gaia_virtual_bass','1'],['gaia_drc','0']];}}else if(p==='retro'){{cmds=[['/nav/scene/retro'],['gaia_target_fps','60'],['gaia_eq','0'],['gaia_drc','0']];}}else if(p==='night'){{cmds=[['/nav/scene/night'],['gaia_drc','1'],['gaia_music','1'],['gaia_target_fps','30']];}}else{{cmds=[['/nav/scene/standard'],['gaia_eq','0'],['gaia_drc','0'],['gaia_virtual_bass','0'],['gaia_music','0']];}}var ps=cmds.map(function(c){{return c.length===1?fetch(c[0]):fetch('/convar?set='+c[0]+'&val='+c[1]);}});Promise.all(ps).then(function(){{toast('Profil '+p+' appliqué ✓');syncState();}});}}function loadSky(){{fetch('/api/solar/sky').then(function(r){{return r.json();}}).then(function(s){{var vis=s.planets.filter(function(p){{return p.visible;}}).map(function(p){{return p.name+' '+Math.round(p.alt)+'°';}});var txt='🌕 Lune '+s.moon_pct+'% · 🛰️ ISS '+Math.round(s.iss_alt_qc)+'° · ☀️ Soleil '+s.sun_elev_qc+'°';if(vis.length)txt+='<br>🔭 Visibles ce soir : <b>'+vis.join(' · ')+'</b>';else txt+='<br>🔭 Planètes majeures sous l\\'horizon actuellement';document.getElementById('skysum').innerHTML=txt;}}).catch(function(){{}});}}function scanRoms(){{fetch('/api/roms').then(function(r){{return r.json();}}).then(function(arr){{var box=document.getElementById('romlist');if(!arr.length){{box.innerHTML='<div class=\"tip\">Aucune ROM/WAD détectée</div>';return;}}box.innerHTML=arr.slice(0,12).map(function(x){{return '<button class=\"gbtn\" style=\"border-left:4px solid #38bdf8\" onclick=\"cmd(\\'/api/launch_path?path='+encodeURIComponent(x.path)+'\\',\\''+x.title+'\\')\"><b>'+x.title+'</b><small>'+x.system+' · '+x.size_kb+' Ko</small></button>';}}).join('');toast(arr.length+' ROMs/WADs détectées ✓');}}).catch(function(){{}});}}function uploadRom(){{var inp=document.getElementById('romfile');if(!inp.files||!inp.files[0]){{toast('Choisis un fichier d\\'abord');return;}}var f=inp.files[0];toast('Envoi de '+f.name+'...');fetch('/api/upload?name='+encodeURIComponent(f.name),{{method:'POST',body:f}}).then(function(r){{return r.json();}}).then(function(d){{if(d.ok){{toast(f.name+' envoyé ('+Math.round(d.bytes/1024)+' Ko) ✓');scanRoms();}}else{{toast('Format non supporté');}}}}).catch(function(){{toast('Erreur transfert');}});}}function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}syncState();loadSky();scanRoms();</script>\
+                <script>function toast(msg){{var t=document.getElementById('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(window._tt);window._tt=setTimeout(function(){{t.style.opacity=0;}},1600);}}function cmd(u,lbl){{fetch(u).then(function(){{toast(lbl+' ✓');}});}}function setBtnState(el,on){{if(!el)return;el.classList.toggle('on',!!on);var st=el.querySelector('.st');if(st)st.textContent=on?'ON':'OFF';}}function syncState(){{fetch('/api/convars').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('thm-0'),d.gaia_theme===0);setBtnState(document.getElementById('thm-1'),d.gaia_theme===1);var mods=document.querySelectorAll('[data-cvar]');for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),v=d[k],on=false;if(k==='gaia_eq')on=(v==='Clarté Dialogues');else if(k==='gaia_colorblind')on=(Number(v)>0);else on=!!v;setBtnState(el,on);}}}}).catch(function(){{}});}}function toggleMod(el,lbl){{var next=!el.classList.contains('on'),k=el.getAttribute('data-cvar'),val=el.getAttribute(next?'data-on':'data-off');setBtnState(el,next);fetch('/convar?set='+k+'&val='+val).then(function(){{toast(lbl+(next?' : ON ✓':' : OFF ✓'));syncState();}});}}function setTheme(idx,lbl){{fetch('/convar?set=gaia_theme&val='+idx).then(function(){{toast(lbl+' ✓');syncState();}});}}function disableAllModules(){{var mods=document.querySelectorAll('[data-cvar]');var ps=[];for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),off=el.getAttribute('data-off');setBtnState(el,false);ps.push(fetch('/convar?set='+k+'&val='+off));}}Promise.all(ps).then(function(){{toast('Tous les modules OFF ✓');syncState();}});}}function applyProfile(p){{var cmds=[];if(p==='cinema'){{cmds=[['/nav/scene/cinema'],['gaia_eq','2'],['gaia_virtual_bass','1'],['gaia_drc','0']];}}else if(p==='retro'){{cmds=[['/nav/scene/retro'],['gaia_target_fps','60'],['gaia_eq','0'],['gaia_drc','0']];}}else if(p==='night'){{cmds=[['/nav/scene/night'],['gaia_drc','1'],['gaia_music','1'],['gaia_target_fps','30']];}}else{{cmds=[['/nav/scene/standard'],['gaia_eq','0'],['gaia_drc','0'],['gaia_virtual_bass','0'],['gaia_music','0']];}}var ps=cmds.map(function(c){{return c.length===1?fetch(c[0]):fetch('/convar?set='+c[0]+'&val='+c[1]);}});Promise.all(ps).then(function(){{toast('Profil '+p+' appliqué ✓');syncState();}});}}function loadSky(){{fetch('/api/solar/sky').then(function(r){{return r.json();}}).then(function(s){{var vis=s.planets.filter(function(p){{return p.visible;}}).map(function(p){{return p.name+' '+Math.round(p.alt)+'°';}});var txt='🌕 Lune '+s.moon_pct+'% · 🛰️ ISS '+Math.round(s.iss_alt_qc)+'° (+'+s.iss_next_min+'m max '+s.iss_next_elev+'°) · ☀️ '+s.sun_elev_qc+'°';if(vis.length)txt+='<br>🔭 Visibles ce soir : <b>'+vis.join(' · ')+'</b>';else txt+='<br>🔭 Planètes majeures sous l\\'horizon actuellement';document.getElementById('skysum').innerHTML=txt;}}).catch(function(){{}});}}function wakePc(){{fetch('/api/wol').then(function(r){{return r.json();}}).then(function(d){{toast(d.msg+' ✓');}});}}function runDiag(){{fetch('/api/toolbox/diag').then(function(r){{return r.json();}}).then(function(d){{toast('SoC '+d.temp_c+'°C · RAM '+d.ram_mb+' Mo · '+d.roms+' ROMs ✓');}});}}window._m90=[];window._fam=0;function setFam(f){{window._fam=f;renderMods90();}}function renderMods90(){{var box=document.getElementById('mod90grid');if(!box)return;var list=window._m90.filter(function(m){{return m.fam===window._fam;}});box.innerHTML=list.map(function(m){{return '<button class=\"pill mod '+(m.active?'on':'')+'\" onclick=\"toggleMod90('+m.id+',\\''+m.name.replace(/'/g,'')+'\\')\"><span>'+m.name+'</span><span class=\"st\">'+(m.active?'ON':'OFF')+'</span></button>';}}).join('');}}function loadMods90(){{fetch('/api/modules90').then(function(r){{return r.json();}}).then(function(arr){{window._m90=arr;renderMods90();}}).catch(function(){{}});}}function toggleMod90(id,nm){{fetch('/api/modules90/toggle?id='+id).then(function(){{toast(nm+' ✓');setTimeout(loadMods90,180);}});}}function scanRoms(){{fetch('/api/roms').then(function(r){{return r.json();}}).then(function(arr){{var box=document.getElementById('romlist');if(!arr.length){{box.innerHTML='<div class=\"tip\">Aucune ROM/WAD détectée</div>';return;}}box.innerHTML=arr.slice(0,12).map(function(x){{return '<button class=\"gbtn\" style=\"border-left:4px solid #38bdf8\" onclick=\"cmd(\\'/api/launch_path?path='+encodeURIComponent(x.path)+'\\',\\''+x.title+'\\')\"><b>'+x.title+'</b><small>'+x.system+' · '+x.size_kb+' Ko</small></button>';}}).join('');toast(arr.length+' ROMs/WADs détectées ✓');}}).catch(function(){{}});}}function uploadRom(){{var inp=document.getElementById('romfile');if(!inp.files||!inp.files[0]){{toast('Choisis un fichier d\\'abord');return;}}var f=inp.files[0];toast('Envoi de '+f.name+'...');fetch('/api/upload?name='+encodeURIComponent(f.name),{{method:'POST',body:f}}).then(function(r){{return r.json();}}).then(function(d){{if(d.ok){{toast(f.name+' envoyé ('+Math.round(d.bytes/1024)+' Ko) ✓');scanRoms();}}else{{toast('Format non supporté');}}}}).catch(function(){{toast('Erreur transfert');}});}}function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}syncState();loadSky();scanRoms();loadMods90();</script>\
                 </body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
             );
@@ -2502,6 +2556,13 @@ impl GaiaApp {
             }
         }
 
+        let mod90_id = crate::modules_90::REMOTE_MOD90_TOGGLE.swap(0, Ordering::Relaxed);
+        if (1..=90).contains(&mod90_id) {
+            let (title, msg) = self.shell.modules90.execute_module(mod90_id);
+            log::info!("MOD90 -> {}: {}", title, msg);
+            self.audio.trigger_chime();
+            self.refresh_hud_buffers();
+        }
         let rcmd = REMOTE_PENDING_CMD.swap(0, Ordering::Relaxed);
         if rcmd > 0 {
             match rcmd {

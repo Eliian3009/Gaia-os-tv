@@ -138,6 +138,37 @@ pub fn iss_altitude_quebec_deg(iss_dir: [f32; 3]) -> f32 {
     dot.clamp(-1.0, 1.0).asin().to_degrees()
 }
 
+/// Prédit le prochain passage ISS > 10° au-dessus de Québec dans les prochaines 24h: (minutes, élévation_max)
+pub fn predict_next_iss_pass_quebec(d_j2000: f64) -> (u32, f32) {
+    let lat = 46.8139f64.to_radians();
+    let mut in_pass = false;
+    let mut pass_start = 0u32;
+    let mut max_el = -90.0f32;
+    for min in 0..1440u32 {
+        let d = d_j2000 + (min as f64) / 1440.0;
+        let dir = compute_iss_unit_dir(d);
+        let lst = (280.46061837 + 360.98564736629 * d - 71.2080).rem_euclid(360.0).to_radians();
+        let q = [(lat.cos() * lst.cos()) as f32, lat.sin() as f32, (lat.cos() * lst.sin()) as f32];
+        let dx = dir[0] * 1.064 - q[0];
+        let dy = dir[1] * 1.064 - q[1];
+        let dz = dir[2] * 1.064 - q[2];
+        let d_len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.001);
+        let el = ((dx * q[0] + dy * q[1] + dz * q[2]) / d_len).clamp(-1.0, 1.0).asin().to_degrees();
+        if el >= 10.0 {
+            if !in_pass {
+                in_pass = true;
+                pass_start = min;
+                max_el = el;
+            } else if el > max_el {
+                max_el = el;
+            }
+        } else if in_pass {
+            return (pass_start, max_el);
+        }
+    }
+    if in_pass { (pass_start, max_el) } else { (0, 0.0) }
+}
+
 /// Éphémérides képlériennes J2000 réelles des 7 planètes + altitude/azimut à Québec (46.81°N, 71.21°O)
 pub fn compute_planets_quebec(d_j2000: f64, utc_hours: f64) -> [PlanetEphemeris; 7] {
     // (nom, a_UA, e, i_deg, Omega_deg, w_bar_deg, L0_deg, n_deg_per_day)
@@ -229,6 +260,7 @@ pub fn quebec_sky_json() -> String {
     let h_utc = (unix_secs % 86_400.0) / 3600.0;
     let planets = compute_planets_quebec(ephem.days_since_j2000, h_utc);
     let iss_alt = iss_altitude_quebec_deg(ephem.iss_dir);
+    let (iss_next_min, iss_next_elev) = predict_next_iss_pass_quebec(ephem.days_since_j2000);
     let mut plist = String::with_capacity(512);
     for (i, p) in planets.iter().enumerate() {
         if i > 0 { plist.push(','); }
@@ -238,10 +270,12 @@ pub fn quebec_sky_json() -> String {
         ));
     }
     format!(
-        "{{\"sun_elev_qc\":{:.1},\"moon_pct\":{:.0},\"iss_alt_qc\":{:.1},\"planets\":[{}]}}",
+        "{{\"sun_elev_qc\":{:.1},\"moon_pct\":{:.0},\"iss_alt_qc\":{:.1},\"iss_next_min\":{},\"iss_next_elev\":{:.0},\"planets\":[{}]}}",
         ephem.quebec_solar_elev_deg,
         ephem.moon_illumination * 100.0,
         iss_alt,
+        iss_next_min,
+        iss_next_elev,
         plist
     )
 }
@@ -1823,20 +1857,21 @@ pub unsafe fn render_solar_hud<FText>(
     let _ = write!(iss_buf, "ISS : {:.1}°{}, {:.1}°{} · Lune : {:.0}%", iss_lat.abs(), iss_ns, iss_lon.abs(), iss_ew, ephem.moon_illumination * 100.0);
     draw_text_fn(iss_buf.as_str(), card_x + 24.0 * sx, card_y + 234.0 * sy, 0.85, [0.45, 0.85, 1.0, 0.88]);
 
-    // Planète la plus haute dans le ciel de Québec ce soir (éphéméride J2000 réelle)
+    // Planète la plus haute dans le ciel de Québec ce soir (éphéméride J2000 réelle) + prochain passage ISS
     let h_utc = ((unix_secs % 86_400) as f64) / 3600.0;
     let planets = compute_planets_quebec(ephem.days_since_j2000, h_utc);
+    let (iss_next_min, iss_next_el) = predict_next_iss_pass_quebec(ephem.days_since_j2000);
     let mut best_p = planets[3]; // Jupiter par défaut
     for &pl in &planets {
         if pl.alt_quebec_deg > best_p.alt_quebec_deg {
             best_p = pl;
         }
     }
-    let mut sky_buf = SolarStackBuf::<80>::new();
+    let mut sky_buf = SolarStackBuf::<96>::new();
     if best_p.visible_above_horizon {
-        let _ = write!(sky_buf, "Ciel QC : {} ({:.0}° alt, {:.2} UA)", best_p.name, best_p.alt_quebec_deg, best_p.dist_au);
+        let _ = write!(sky_buf, "Ciel QC : {} ({:.0}°) · ISS +{}m ({:.0}°)", best_p.name, best_p.alt_quebec_deg, iss_next_min, iss_next_el);
     } else {
-        let _ = write!(sky_buf, "Ciel QC : {} à {:.2} UA (sous horizon)", best_p.name, best_p.dist_au);
+        let _ = write!(sky_buf, "Ciel QC : {} ({:.2} UA) · ISS +{}m ({:.0}°)", best_p.name, best_p.dist_au, iss_next_min, iss_next_el);
     }
     draw_text_fn(sky_buf.as_str(), card_x + 24.0 * sx, card_y + 266.0 * sy, 0.85, [1.0, 0.88, 0.52, 0.92]);
 
@@ -2045,5 +2080,6 @@ mod tests {
         assert!(json.contains("\"planets\":["));
         assert!(json.contains("Jupiter"));
         assert!(json.contains("moon_pct"));
+        assert!(json.contains("iss_next_min"));
     }
 }

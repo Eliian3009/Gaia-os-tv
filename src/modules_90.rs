@@ -275,6 +275,24 @@ impl Modules90State {
 
     /// Exécute ou bascule l'un des 90 modules et retourne (titre, message) pour toast Liquid Glass.
     pub fn execute_module(&mut self, id: u8) -> (&'static str, &'static str) {
+        let res = self.execute_module_inner(id);
+        self.sync_global_bits();
+        res
+    }
+
+    pub fn sync_global_bits(&self) {
+        let mut lo = 0u64;
+        let mut hi = 0u64;
+        for id in 1..=90usize {
+            if self.active_flags[id] {
+                if id < 64 { lo |= 1u64 << id; } else { hi |= 1u64 << (id - 64); }
+            }
+        }
+        MODULES90_BITS[0].store(lo, std::sync::atomic::Ordering::Relaxed);
+        MODULES90_BITS[1].store(hi, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn execute_module_inner(&mut self, id: u8) -> (&'static str, &'static str) {
         let idx = id as usize;
         if idx == 0 || idx > 90 {
             return ("Module inconnu", "ID hors plage 1..90");
@@ -497,5 +515,63 @@ mod tests {
         crate::room_acoustics::set_eq_profile(crate::room_acoustics::EqProfile::Standard);
         crate::convars::CVAR_EXPOSURE_MILLI.store(1000, std::sync::atomic::Ordering::Relaxed);
         crate::convars::CVAR_TARGET_FPS.store(60, std::sync::atomic::Ordering::Relaxed);
+        let json = modules_90_json();
+        assert!(json.contains("\"id\":1"));
+        assert!(json.contains("\"id\":90"));
     }
+}
+
+pub static MODULES90_BITS: [std::sync::atomic::AtomicU64; 2] = [
+    std::sync::atomic::AtomicU64::new((1u64 << 19) | (1u64 << 37)),
+    std::sync::atomic::AtomicU64::new((1u64 << (77 - 64)) | (1u64 << (82 - 64))),
+];
+pub static REMOTE_MOD90_TOGGLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn is_global_module_active(id: u8) -> bool {
+    let idx = id as usize;
+    if idx == 0 || idx > 90 { return false; }
+    if idx < 64 {
+        (MODULES90_BITS[0].load(std::sync::atomic::Ordering::Relaxed) & (1u64 << idx)) != 0
+    } else {
+        (MODULES90_BITS[1].load(std::sync::atomic::Ordering::Relaxed) & (1u64 << (idx - 64))) != 0
+    }
+}
+
+pub fn toggle_global_bit(id: u8) -> bool {
+    let idx = id as usize;
+    if idx == 0 || idx > 90 { return false; }
+    let (slot, bit) = if idx < 64 { (0, 1u64 << idx) } else { (1, 1u64 << (idx - 64)) };
+    let prev = MODULES90_BITS[slot].fetch_xor(bit, std::sync::atomic::Ordering::Relaxed);
+    (prev & bit) == 0
+}
+
+pub fn modules_90_json() -> String {
+    let mut out = String::with_capacity(4096);
+    out.push('[');
+    let mut first = true;
+    for (fam_idx, fam) in ModuleFamily::ALL.iter().enumerate() {
+        for m in family_modules(fam_idx) {
+            if !first { out.push(','); }
+            first = false;
+            out.push_str(&format!(
+                "{{\"id\":{},\"fam\":{},\"fam_lbl\":\"{}\",\"name\":\"{}\",\"tag\":\"{}\",\"active\":{}}}",
+                m.id, fam_idx, fam.label(), m.name, m.tag, is_global_module_active(m.id)
+            ));
+        }
+    }
+    out.push(']');
+    out
+}
+
+pub fn send_wol_magic_packet(mac: [u8; 6]) -> bool {
+    let mut pkt = [0xFFu8; 102];
+    for i in 0..16 {
+        let off = 6 + i * 6;
+        pkt[off..off + 6].copy_from_slice(&mac);
+    }
+    let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") else { return false; };
+    let _ = sock.set_broadcast(true);
+    let a = sock.send_to(&pkt, "255.255.255.255:9").is_ok();
+    let b = sock.send_to(&pkt, "10.0.0.255:9").is_ok();
+    a || b
 }
