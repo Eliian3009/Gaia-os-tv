@@ -7,7 +7,7 @@
 //! 6. Dossier GAIA (Modules Système : Ambilight, Télémétrie, Second Écran, Audio Zen, Coffre)
 //! 0 allocation dynamique par frame, navigation fluide au D-Pad / Clavier.
 
-use crate::app_grid::{GameHubItem, GAME_HUB_ITEMS};
+use crate::app_grid::{detected_compatible_games, GameHubItem, GAME_HUB_ITEMS};
 use crate::spatial_os::LaunchTarget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,7 +261,7 @@ impl FolderNavigationState {
         let (len, cols): (i32, i32) = match self.active_folder {
             ActiveFolderKind::None => return,
             ActiveFolderKind::Video => (VIDEO_APPS.len() as i32, 3),
-            ActiveFolderKind::Games => (GAME_HUB_ITEMS.len() as i32, 4),
+            ActiveFolderKind::Games => (detected_compatible_games().len() as i32, 4),
             ActiveFolderKind::Gaia => (GAIA_MODULES.len() as i32, 3),
             ActiveFolderKind::TvInputs => (TV_INPUT_ITEMS.len() as i32, 3),
             ActiveFolderKind::WeatherDetail => (3, 3),
@@ -283,8 +283,10 @@ impl FolderNavigationState {
                 self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
             }
             ActiveFolderKind::Games => {
-                let len = GAME_HUB_ITEMS.len() as i32;
-                self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+                let len = detected_compatible_games().len() as i32;
+                if len > 0 {
+                    self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+                }
             }
             ActiveFolderKind::Gaia => {
                 let len = GAIA_MODULES.len() as i32;
@@ -308,7 +310,11 @@ impl FolderNavigationState {
     }
 
     pub fn current_game(&self) -> GameHubItem {
-        GAME_HUB_ITEMS[self.selected_idx.min(GAME_HUB_ITEMS.len() - 1)]
+        let list = detected_compatible_games();
+        if list.is_empty() {
+            return GAME_HUB_ITEMS[0];
+        }
+        GAME_HUB_ITEMS[list[self.selected_idx.min(list.len() - 1)]]
     }
 
     pub fn current_gaia_module(&self) -> GaiaModuleItem {

@@ -87,6 +87,83 @@ pub const GAME_HUB_ITEMS: [GameHubItem; 36] = [
     GameHubItem { id: "chip8",       title: "Classiques CHIP-8",              category: "HOMEBREW",     target: "gaia_chip8",                                                 is_wad: false, system: "CHIP8", core: "internal", rom_tag: "chip8" },
 ];
 
+/// Retourne les indices dans `GAME_HUB_ITEMS` des jeux réellement détectés sur disque et compatibles.
+pub fn detected_compatible_games() -> &'static [usize] {
+    static DETECTED: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
+    DETECTED.get_or_init(|| {
+        #[cfg(not(target_os = "android"))]
+        {
+            return (0..GAME_HUB_ITEMS.len()).collect();
+        }
+        #[cfg(target_os = "android")]
+        {
+            let mut out = Vec::with_capacity(GAME_HUB_ITEMS.len());
+            for (idx, item) in GAME_HUB_ITEMS.iter().enumerate() {
+                if is_game_detected_and_compatible(item) {
+                    out.push(idx);
+                }
+            }
+            if out.is_empty() {
+                if let Some(c8) = GAME_HUB_ITEMS.iter().position(|g| g.core == "internal") {
+                    out.push(c8);
+                }
+            }
+            out
+        }
+    })
+}
+
+#[cfg(target_os = "android")]
+fn is_game_detected_and_compatible(item: &GameHubItem) -> bool {
+    if item.core == "internal" {
+        return true;
+    }
+    if item.is_wad {
+        let fname = std::path::Path::new(item.target)
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or(item.rom_tag);
+        let candidates = [
+            format!("/data/data/org.gaiatv.gaia/files/wads/{}", fname),
+            format!("/sdcard/Android/data/org.gaiatv.gaia/files/wads/{}", fname),
+            format!("/sdcard/ROMs/WAD/{}", fname),
+        ];
+        return candidates
+            .iter()
+            .any(|p| std::fs::metadata(p).map(|m| m.is_file() && m.len() >= 65_536).unwrap_or(false));
+    }
+    let min_bytes: u64 = if item.system == "PS1" { 1_048_576 } else { 4_096 };
+    let dir = format!("/sdcard/ROMs/{}", item.system);
+    let tag_norm: String = item
+        .rom_tag
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() || meta.len() < min_bytes {
+            continue;
+        }
+        let name_norm: String = entry
+            .file_name()
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect();
+        if name_norm.contains(&tag_norm)
+            || (item.id == "sor2" && name_norm.contains("streetsofrage2"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub const APPS: [AppEntry; GRID_COUNT] = [
     AppEntry { title: "Netflix",        category: "STREAMING",    action: GridAction::AndroidApp("com.netflix.ninja,netflix") },
     AppEntry { title: "SmartTube",      category: "STREAMING",    action: GridAction::AndroidApp("org.smarttube.stable,com.teamsmart.videomanager.tv,com.liskovsoft.smarttubetv.beta,com.liskovsoft.smarttubetv,com.google.android.youtube.tv,smarttube") },

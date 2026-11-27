@@ -26,6 +26,14 @@ use crate::folders::{ActiveFolderKind, FolderNavigationState, VIDEO_APPS, GAIA_M
 
 use crate::app_grid::GAME_HUB_ITEMS;
 
+#[inline]
+fn fmt_stack_str<'a>(buf: &'a mut [u8], args: core::fmt::Arguments<'_>) -> &'a str {
+    let mut cur = std::io::Cursor::new(&mut buf[..]);
+    let _ = std::io::Write::write_fmt(&mut cur, args);
+    let len = cur.position() as usize;
+    core::str::from_utf8(&buf[..len]).unwrap_or("")
+}
+
 #[derive(Copy, Clone)]
 #[allow(dead_code)]
 pub struct StackBuf<const N: usize> {
@@ -1121,24 +1129,19 @@ pub unsafe fn render_folder_modal<FText>(
         }
 
         ActiveFolderKind::Games => {
-
-            draw_text_fn("DOSSIER JEUX · 36 TITRES RÉTRO & WADS", modal_x + 24.0, modal_y + 14.0, 1.10, [0.98, 0.98, 1.0, 1.0]);
-
-            
+            let detected = crate::app_grid::detected_compatible_games();
+            let mut hdr_buf = [0u8; 64];
+            let hdr_txt = fmt_stack_str(&mut hdr_buf, format_args!("DOSSIER JEUX · {} COMPATIBLES", detected.len()));
+            draw_text_fn(hdr_txt, modal_x + 24.0, modal_y + 14.0, 1.10, [0.98, 0.98, 1.0, 1.0]);
 
             let page_start = (folders.selected_idx / 6) * 6;
-
-            let page_items = &GAME_HUB_ITEMS[page_start..(page_start + 6).min(GAME_HUB_ITEMS.len())];
-
-            
+            let page_indices = &detected[page_start.min(detected.len())..(page_start + 6).min(detected.len())];
 
             let item_w = modal_w - 48.0;
-
             let item_h = 44.0;
 
-            
-
-            for (idx_rel, game) in page_items.iter().enumerate() {
+            for (idx_rel, &game_idx) in page_indices.iter().enumerate() {
+                let game = &GAME_HUB_ITEMS[game_idx];
 
                 let actual_idx = page_start + idx_rel;
 
@@ -2936,8 +2939,11 @@ pub unsafe fn render_live_home_ui(
     // 1: Jeux (carré 124×124)
     {
         let r = &BENTO_TILES[1].rect;
+        let cnt = crate::app_grid::detected_compatible_games().len();
+        let mut cnt_buf = [0u8; 16];
+        let cnt_txt = fmt_stack_str(&mut cnt_buf, format_args!("{}", cnt));
         fonts.queue_text("Jeux", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text("36", (r.x + r.w - 30.0) * sx, (r.y + 9.0) * sy, 14.0 * sy, vp_w, vp_h, [0.95, 0.65, 0.35, 0.95]);
+        fonts.queue_text(cnt_txt, (r.x + r.w - 30.0) * sx, (r.y + 9.0) * sy, 14.0 * sy, vp_w, vp_h, [0.95, 0.65, 0.35, 0.95]);
     }
 
     // 2: Sources TV (carré 124×124)
@@ -3778,12 +3784,11 @@ pub unsafe fn render_large_glass_folder_modal(
 
         ActiveFolderKind::Games => {
             const PAGE_SIZE: usize = 12;
-            const PAGE_HEADERS: [&str; 3] = [
-                "JEUX  ·  PAGE 1/3  (DOOM, GTA & FPS)",
-                "JEUX  ·  PAGE 2/3  (AVENTURE, PLATEFORME & COURSE)",
-                "JEUX  ·  PAGE 3/3  (RPG, COMBAT & ARCADE)",
-            ];
-            let page = (sel / PAGE_SIZE).min(2);
+            let detected = crate::app_grid::detected_compatible_games();
+            let total_games = detected.len();
+            let total_pages = total_games.max(1).div_ceil(PAGE_SIZE);
+            let sel_clamped = sel.min(total_games.saturating_sub(1));
+            let page = (sel_clamped / PAGE_SIZE).min(total_pages.saturating_sub(1));
             let start = page * PAGE_SIZE;
             let cols = 4usize;
             let cw = 228.0 * sx;
@@ -3810,30 +3815,30 @@ pub unsafe fn render_large_glass_folder_modal(
             // 1. Tuiles de jeux en Liquid Glass SDF arrondi
             for slot in 0..PAGE_SIZE {
                 let idx = start + slot;
-                if idx >= GAME_HUB_ITEMS.len() { break; }
-                let game = &GAME_HUB_ITEMS[idx];
+                if idx >= total_games { break; }
+                let game = &GAME_HUB_ITEMS[detected[idx]];
                 let c = slot % cols;
                 let r = slot / cols;
-                let lift = if idx == sel { 7.0 * sy } else { 0.0 };
+                let lift = if idx == sel_clamped { 7.0 * sy } else { 0.0 };
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
                 let accent = get_game_accent(game);
-                draw_glass_card(batcher, x, y, cw, ch, 14.0 * sy, idx == sel, accent);
+                draw_glass_card(batcher, x, y, cw, ch, 14.0 * sy, idx == sel_clamped, accent);
 
                 let bx = x + cw - 78.0 * sx;
                 let by = y + 16.0 * sy;
-                draw_glass_card(batcher, bx, by, 64.0 * sx, 26.0 * sy, 8.0 * sy, idx == sel, accent);
+                draw_glass_card(batcher, bx, by, 64.0 * sx, 26.0 * sy, 8.0 * sy, idx == sel_clamped, accent);
             }
 
             // 2. Icônes des jeux
             pipe.hud_overlay.begin();
             for slot in 0..PAGE_SIZE {
                 let idx = start + slot;
-                if idx >= GAME_HUB_ITEMS.len() { break; }
-                let game = &GAME_HUB_ITEMS[idx];
+                if idx >= total_games { break; }
+                let game = &GAME_HUB_ITEMS[detected[idx]];
                 let c = slot % cols;
                 let r = slot / cols;
-                let lift = if idx == sel { 7.0 * sy } else { 0.0 };
+                let lift = if idx == sel_clamped { 7.0 * sy } else { 0.0 };
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
                 let icon = if game.is_wad {
@@ -3855,16 +3860,20 @@ pub unsafe fn render_large_glass_folder_modal(
 
             // 3. Textes des jeux
             fonts.begin();
-            fonts.queue_text(PAGE_HEADERS[page], px0 + 36.0 * sx, py0 + 26.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-            fonts.queue_text("[D-PAD] 36 JEUX  [OK] JOUER  [B] FERMER", px0 + panel_w - 390.0 * sx, py0 + 30.0 * sy, 15.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+            let mut hdr_buf = [0u8; 96];
+            let hdr_txt = fmt_stack_str(&mut hdr_buf, format_args!("JEUX DÉTECTÉS  ·  PAGE {}/{}  ({} COMPATIBLES)", page + 1, total_pages, total_games));
+            fonts.queue_text(hdr_txt, px0 + 36.0 * sx, py0 + 26.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            let mut leg_buf = [0u8; 64];
+            let leg_txt = fmt_stack_str(&mut leg_buf, format_args!("[D-PAD] {} JEUX  [OK] JOUER  [B] FERMER", total_games));
+            fonts.queue_text(leg_txt, px0 + panel_w - 390.0 * sx, py0 + 30.0 * sy, 15.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
 
             for slot in 0..PAGE_SIZE {
                 let idx = start + slot;
-                if idx >= GAME_HUB_ITEMS.len() { break; }
-                let game = &GAME_HUB_ITEMS[idx];
+                if idx >= total_games { break; }
+                let game = &GAME_HUB_ITEMS[detected[idx]];
                 let c = slot % cols;
                 let r = slot / cols;
-                let lift = if idx == sel { 6.0 * sy } else { 0.0 };
+                let lift = if idx == sel_clamped { 6.0 * sy } else { 0.0 };
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
                 let accent = get_game_accent(game);
