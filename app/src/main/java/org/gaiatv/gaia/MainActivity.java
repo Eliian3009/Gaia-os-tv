@@ -91,24 +91,38 @@ public class MainActivity extends NativeActivity {
         bgHandler = new android.os.Handler(bgPollerThread.getLooper());
 
         // 18. Watchdog Fail-Safe de bootloop (3 crashs en < 10 s) piloté par Rust fail_safe.rs
+        // IMPORTANT : on ne compte comme "crash" que si l'Activity est créée de zéro par le système
+        // (savedInstanceState == null ET pas de retour depuis une app lancée).
+        // Un simple retour au premier plan depuis Netflix/Paramètres NE doit PAS incrémenter le compteur.
         final android.content.SharedPreferences failsafePrefs = getSharedPreferences("gaia_failsafe", Context.MODE_PRIVATE);
         int crashCount = failsafePrefs.getInt("boot_crash_count", 0);
         long lastBootEpochS = failsafePrefs.getLong("last_boot_epoch_s", 0);
-        int recoveryMode = NativeBridge.nativeEvaluateBoot(crashCount, lastBootEpochS);
-        failsafePrefs.edit()
-            .putLong("last_boot_epoch_s", System.currentTimeMillis() / 1000L)
-            .putInt("boot_crash_count", crashCount + 1)
-            .apply();
+        long nowS = System.currentTimeMillis() / 1000L;
+        boolean isFirstLaunch = (savedInstanceState == null);
+        // Ne compter que si c'est un vrai démarrage (pas un retour depuis une app) :
+        // - savedInstanceState == null : Android a créé une nouvelle instance (pas onRestart)
+        // - Intervalle depuis dernier boot > 2s (évite les doubles onCreate Android)
+        boolean isTrueCrashBoot = isFirstLaunch && (nowS - lastBootEpochS > 2L);
+        if (isTrueCrashBoot) {
+            int recoveryMode = NativeBridge.nativeEvaluateBoot(crashCount, lastBootEpochS);
+            failsafePrefs.edit()
+                .putLong("last_boot_epoch_s", nowS)
+                .putInt("boot_crash_count", crashCount + 1)
+                .apply();
 
-        if (recoveryMode == 2) {
-            Log.e(TAG, "GAIA-FAILSAFE-TRIGGERED : " + crashCount + " crashs consecutifs -> Repli Launcher constructeur");
-            failsafePrefs.edit().putInt("boot_crash_count", 0).apply();
-            launchStockTvLauncher();
-            finish();
-            return;
-        } else if (recoveryMode == 1) {
-            Log.w(TAG, "GAIA-SAFE-MODE : Demarrage en Mode Sans Echec Minimal (Rust Watchdog)");
-            android.widget.Toast.makeText(this, "Mode Sans Échec Minimal Activé", android.widget.Toast.LENGTH_LONG).show();
+            if (recoveryMode == 2) {
+                Log.e(TAG, "GAIA-FAILSAFE-TRIGGERED : " + crashCount + " crashs consecutifs -> Repli Launcher constructeur");
+                failsafePrefs.edit().putInt("boot_crash_count", 0).apply();
+                launchStockTvLauncher();
+                finish();
+                return;
+            } else if (recoveryMode == 1) {
+                Log.w(TAG, "GAIA-SAFE-MODE : Demarrage en Mode Sans Echec Minimal (Rust Watchdog)");
+                android.widget.Toast.makeText(this, "Mode Sans Échec Minimal Activé", android.widget.Toast.LENGTH_LONG).show();
+            }
+        } else {
+            // Retour depuis une app externe ou recréation légère : ne pas incrémenter
+            Log.i(TAG, "GAIA-BOOT-RESUME : retour Activity (pas un crash), compteur inchangé=" + crashCount);
         }
 
         mainHandler.postDelayed(() -> {
