@@ -2452,6 +2452,26 @@ impl GaiaApp {
             return;
         }
 
+        // 1b. Boutons dédiés télécommande TCL / Google TV : Netflix, YouTube, Prime Video
+        if key_code >= 130 {
+            log::info!("GAIA-RUST-KEY: key_code={}", key_code);
+        }
+        match key_code {
+            191 | 289 => {
+                self.handle_launch_target(crate::spatial_os::LaunchTarget::AndroidApp("com.netflix.ninja,netflix"));
+                return;
+            }
+            190 | 290 => {
+                self.handle_launch_target(crate::spatial_os::LaunchTarget::AndroidApp("com.google.android.youtube.tv,org.smarttube.stable,com.teamsmart.videomanager.tv,youtube"));
+                return;
+            }
+            192 | 291 | 292 => {
+                self.handle_launch_target(crate::spatial_os::LaunchTarget::AndroidApp("com.amazon.amazonvideo.livingroom,com.amazon.avod,prime"));
+                return;
+            }
+            _ => {}
+        }
+
         if self.shell.qr_modal_open {
             if matches!(key_code, 4 | 111 | 97 | 189 | 23 | 66 | 96) {
                 self.shell.qr_modal_open = false;

@@ -656,6 +656,28 @@ public class MainActivity extends NativeActivity {
                     case KeyEvent.KEYCODE_BUTTON_MODE:
                     case KeyEvent.KEYCODE_HOME:
                         break;
+                    default:
+                        if (event.getRepeatCount() == 0) {
+                            int scan = event.getScanCode();
+                            Log.i("GAIA-KEY", "keyCode=" + code + " scanCode=" + scan + " name=" + KeyEvent.keyCodeToString(code));
+                            // Boutons dédiés télécommande TCL / Google TV : Netflix, YouTube, Prime Video
+                            if (code == KeyEvent.KEYCODE_BUTTON_4 || code == 289 || (code == 0 && (scan == 0x000c0078 || scan == 259 || scan == 291))) {
+                                triggerControllerHaptic(event.getDevice(), 25, 120);
+                                launchAndroidTvApp("com.netflix.ninja,netflix");
+                                return true;
+                            }
+                            if (code == KeyEvent.KEYCODE_BUTTON_3 || code == 290 || (code == 0 && (scan == 0x000c0077 || scan == 258 || scan == 290))) {
+                                triggerControllerHaptic(event.getDevice(), 25, 120);
+                                launchAndroidTvApp("com.google.android.youtube.tv,org.smarttube.stable,com.teamsmart.videomanager.tv,youtube");
+                                return true;
+                            }
+                            if (code == KeyEvent.KEYCODE_BUTTON_5 || code == 291 || code == 292 || (code == 0 && (scan == 260 || scan == 292))) {
+                                triggerControllerHaptic(event.getDevice(), 25, 120);
+                                launchAndroidTvApp("com.amazon.amazonvideo.livingroom,com.amazon.avod,prime");
+                                return true;
+                            }
+                        }
+                        break;
                 }
             }
         }
