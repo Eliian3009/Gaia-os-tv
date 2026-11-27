@@ -19,6 +19,77 @@ pub enum ActiveFolderKind {
     TvInputs,
     WeatherDetail,
     CalendarDetail,
+    Apps,
+}
+
+#[derive(Clone, Debug)]
+pub struct AppOrStoreItem {
+    pub title: String,
+    pub subtitle: String,
+    pub target: &'static str,
+    pub is_store_dl: bool,
+    pub installed: bool,
+}
+
+fn intern_pkg(s: &str) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static POOL: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let map = POOL.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut guard) = map.lock() {
+        if let Some(&existing) = guard.get(s) {
+            return existing;
+        }
+        let leaked: &'static str = Box::leak(s.to_string().into_boxed_str());
+        guard.insert(s.to_string(), leaked);
+        return leaked;
+    }
+    ""
+}
+
+pub fn get_apps_and_store_items() -> Vec<AppOrStoreItem> {
+    let installed = crate::jni_bridge::get_installed_apps_snapshot();
+    let mut items = Vec::with_capacity(installed.len() + 8);
+    for (title, pkg) in &installed {
+        if pkg == "org.gaiatv.gaia" {
+            continue;
+        }
+        items.push(AppOrStoreItem {
+            title: title.clone(),
+            subtitle: pkg.clone(),
+            target: intern_pkg(pkg),
+            is_store_dl: false,
+            installed: true,
+        });
+    }
+
+    let store_catalog = [
+        ("store_dl:smarttube", "SmartTube (Store)",    "YouTube sans pub · Open Source", "smarttube"),
+        ("store_dl:kodi",      "Kodi 21 (Store)",      "Media Center SMB/DLNA",          "xbmc.kodi"),
+        ("store_dl:vlc",       "VLC Android (Store)",  "Lecteur vidéo 4K universel",     "videolan.vlc"),
+        ("store_dl:moonlight", "Moonlight TV (Store)", "Stream PC 4K 120Hz",             "limelight"),
+        ("store_dl:retroarch", "RetroArch (Store)",    "Émulateur multi-consoles",       "retroarch"),
+        ("store_dl:fdroid",    "F-Droid Store",        "Catalogue d'apps libres",        "fdroid"),
+        ("store_dl:freedoom",  "Freedoom 1+2 (.WAD)",  "FPS libre pour GAIA DOOM",       "freedoom"),
+    ];
+
+    for (act, title, desc, match_key) in store_catalog {
+        let already = if match_key == "freedoom" {
+            std::path::Path::new("/data/data/org.gaiatv.gaia/files/wads/FREEDOOM1.WAD").exists()
+        } else {
+            installed.iter().any(|(_, p)| p.to_ascii_lowercase().contains(match_key))
+        };
+        if !already {
+            items.push(AppOrStoreItem {
+                title: title.to_string(),
+                subtitle: desc.to_string(),
+                target: act,
+                is_store_dl: true,
+                installed: false,
+            });
+        }
+    }
+    items
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -266,6 +337,7 @@ impl FolderNavigationState {
             ActiveFolderKind::TvInputs => (TV_INPUT_ITEMS.len() as i32, 3),
             ActiveFolderKind::WeatherDetail => (3, 3),
             ActiveFolderKind::CalendarDetail => (6, 2),
+            ActiveFolderKind::Apps => (get_apps_and_store_items().len() as i32, 4),
         };
         if len <= 0 { return; }
         if cols == len && drow != 0 && dcol == 0 {
@@ -301,6 +373,12 @@ impl FolderNavigationState {
             }
             ActiveFolderKind::CalendarDetail => {
                 self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(6) as usize;
+            }
+            ActiveFolderKind::Apps => {
+                let len = get_apps_and_store_items().len() as i32;
+                if len > 0 {
+                    self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+                }
             }
         }
     }
@@ -355,6 +433,19 @@ impl FolderNavigationState {
             }
             ActiveFolderKind::WeatherDetail => LaunchTarget::None,
             ActiveFolderKind::CalendarDetail => LaunchTarget::None,
+            ActiveFolderKind::Apps => {
+                let list = get_apps_and_store_items();
+                if list.is_empty() {
+                    LaunchTarget::None
+                } else {
+                    let item = &list[self.selected_idx.min(list.len() - 1)];
+                    if item.is_store_dl {
+                        LaunchTarget::SystemAction(item.target)
+                    } else {
+                        LaunchTarget::AndroidApp(item.target)
+                    }
+                }
+            }
         }
     }
 }

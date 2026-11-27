@@ -655,7 +655,7 @@ impl AppShellState {
                 if next == self.selected_tile {
                     self.header_focus = Some(match self.selected_tile {
                         0 => 0,
-                        3 => 1,
+                        1 => 1,
                         _ => 2,
                     });
                 } else {
@@ -683,8 +683,8 @@ impl AppShellState {
             if let Some(hf) = self.header_focus.take() {
                 self.selected_tile = match hf {
                     0 => 0,
-                    1 => 3,
-                    _ => 4,
+                    1 => 1,
+                    _ => 2,
                 };
             } else {
                 self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Down);
@@ -793,6 +793,12 @@ impl AppShellState {
                 // Paramètres Android TV (Bento 6)
                 self.pending_launch = LaunchTarget::AndroidApp("com.android.tv.settings");
                 self.pending_launch
+            }
+            7 => {
+                // Apps & Store : Applications Android installées + Catalogue Store (Bento 7)
+                self.folders.open(ActiveFolderKind::Apps);
+                self.focus_energy = 1.0;
+                LaunchTarget::None
             }
             _ => LaunchTarget::None,
         }

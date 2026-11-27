@@ -1,0 +1,50 @@
+#version 310 es
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(binding = 0, rgba16f) readonly  uniform highp image2D u_src_grid;
+layout(binding = 1, rgba16f) writeonly uniform highp image2D u_dst_grid;
+layout(binding = 2, r8)      readonly  uniform highp image2D u_walls_grid;
+
+uniform float u_dt;
+uniform vec2  u_inv_res; // vec2(1.0/128.0, 1.0/72.0)
+uniform vec2  u_smoke_source_pos;
+uniform vec4  u_smoke_emit; // xy = impulse vel, z = density, w = active
+
+void main() {
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    if (coord.x >= 128 || coord.y >= 72) return;
+
+    // Détection obstacle (murs .WAD)
+    float is_wall = imageLoad(u_walls_grid, coord).r;
+    if (is_wall > 0.5) {
+        imageStore(u_dst_grid, coord, vec4(0.0));
+        return;
+    }
+
+    // Échantillonnage voisin pour advection + divergence
+    vec4 current = imageLoad(u_src_grid, coord);
+    vec2 vel = current.xy;
+    float smoke = current.z;
+
+    // Semi-Lagrangian Advection
+    vec2 back_pos = (vec2(coord) + 0.5) - vel * u_dt * 60.0;
+    ivec2 sample_coord = clamp(ivec2(floor(back_pos)), ivec2(0), ivec2(127, 71));
+    vec4 advected = imageLoad(u_src_grid, sample_coord);
+
+    // Diffusion & Dissipation
+    smoke = advected.z * (1.0 - 0.25 * u_dt);
+    vel = advected.xy * (1.0 - 0.15 * u_dt);
+
+    // Injection source dynamique (ex: tir, explosion)
+    if (u_smoke_emit.w > 0.0) {
+        vec2 d = (vec2(coord) - u_smoke_source_pos * vec2(128.0, 72.0));
+        float dist_sq = dot(d, d);
+        if (dist_sq < 25.0) {
+            float inject = exp(-dist_sq * 0.15) * u_smoke_emit.z;
+            smoke += inject;
+            vel += u_smoke_emit.xy * inject * 0.5;
+        }
+    }
+
+    imageStore(u_dst_grid, coord, vec4(vel, smoke, 1.0));
+}

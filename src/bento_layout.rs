@@ -10,6 +10,7 @@ pub enum TileId {
     WeatherQuebec,
     GaiaModules,
     Settings,
+    Apps,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -35,11 +36,11 @@ pub struct BentoTile {
     pub radius: f32,
 }
 
-pub const BENTO_TILES: [BentoTile; 7] = [
-    // Dock haut-droit sous Météo Québec en tuiles carrées (124×124)
-    BentoTile { id: TileId::Videos,        title: "Vidéos",       subtitle: "Cinéma & Séries",        rect: Rect::new(1484.0, 274.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · 36 Titres",      rect: Rect::new(1622.0, 274.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(1760.0, 274.0, 124.0, 124.0), radius: 16.0 },
+pub const BENTO_TILES: [BentoTile; 8] = [
+    // Dock haut-gauche sous le logo GAIA-TV OS (rangée 1 : y=104, 124×124)
+    BentoTile { id: TileId::Videos,        title: "Vidéos",       subtitle: "Cinéma & Séries",        rect: Rect::new(36.0,   104.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · Détectés",       rect: Rect::new(174.0,  104.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(312.0,  104.0, 124.0, 124.0), radius: 16.0 },
 
     // Bas-gauche : Calendrier doublé en hauteur (1428×368)
     BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "julien.dlh@gmail.com",   rect: Rect::new(36.0,   676.0, 1428.0, 368.0), radius: 18.0 },
@@ -47,25 +48,26 @@ pub const BENTO_TILES: [BentoTile; 7] = [
     // Haut-droit spacieux (x: 1560..1884, y: 104..258) — Météo Québec Open-Meteo
     BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(1560.0, 104.0, 324.0, 154.0), radius: 16.0 },
 
-    // 2e rangée sous Météo Québec en carré (124×124) : GAIA Modules & Paramètres
-    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(1622.0, 412.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(1760.0, 412.0, 124.0, 124.0), radius: 16.0 },
+    // 2e rangée haut-gauche (y=242, 124×124) : Apps & Store, GAIA Modules, Paramètres
+    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(174.0,  242.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(312.0,  242.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::Apps,          title: "Apps",         subtitle: "Android & Store",        rect: Rect::new(36.0,   242.0, 124.0, 124.0), radius: 16.0 },
 ];
 
 pub const TOP_BANNER_RECT: Rect = Rect::new(0.0, 0.0, 1920.0, 84.0);
 
-/// 2 sous-cartes empilées dans GAIA Modules carré (x: 1630..1738, y: 440..530)
+/// 2 sous-cartes empilées dans GAIA Modules carré (x: 182..290, y: 270..360)
 pub const MODULE_SUBTILES: [Rect; 2] = [
-    Rect::new(1630.0, 440.0, 108.0, 40.0), // Smart Home (haut)
-    Rect::new(1630.0, 486.0, 108.0, 40.0), // Wi-Fi 6 (bas)
+    Rect::new(182.0, 270.0, 108.0, 40.0), // Smart Home (haut)
+    Rect::new(182.0, 316.0, 108.0, 40.0), // Wi-Fi 6 (bas)
 ];
 
-/// 4 vignettes vidéo en grille 2×2 dans le carré Vidéos (124×124)
+/// 4 vignettes vidéo en grille 2×2 dans le carré Vidéos (36, 104, 124×124)
 pub const VIDEO_THUMBS: [Rect; 4] = [
-    Rect::new(1500.0, 304.0, 42.0, 42.0),
-    Rect::new(1550.0, 304.0, 42.0, 42.0),
-    Rect::new(1500.0, 350.0, 42.0, 42.0),
-    Rect::new(1550.0, 350.0, 42.0, 42.0),
+    Rect::new(52.0,  134.0, 42.0, 42.0),
+    Rect::new(102.0, 134.0, 42.0, 42.0),
+    Rect::new(52.0,  180.0, 42.0, 42.0),
+    Rect::new(102.0, 180.0, 42.0, 42.0),
 ];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -117,12 +119,14 @@ mod tests {
                 assert!(!(overlap_x && overlap_y), "Tiles {} and {} overlap!", i, j);
             }
         }
-        // Navigation D-Pad cohérente sous Météo Québec
+        // Navigation D-Pad cohérente en haut-gauche
         assert_eq!(navigate_bento(0, Dir::Right), 1); // Vidéos -> Jeux
         assert_eq!(navigate_bento(1, Dir::Right), 2); // Jeux -> Sources TV
-        assert_eq!(navigate_bento(1, Dir::Up), 4);    // Jeux -> Météo Québec
+        assert_eq!(navigate_bento(0, Dir::Down), 7);  // Vidéos -> Apps
         assert_eq!(navigate_bento(1, Dir::Down), 5);  // Jeux -> GAIA Modules
         assert_eq!(navigate_bento(2, Dir::Down), 6);  // Sources TV -> Paramètres
-        assert_eq!(navigate_bento(0, Dir::Left), 3);  // Vidéos -> Calendrier
+        assert_eq!(navigate_bento(7, Dir::Right), 5); // Apps -> GAIA Modules
+        assert_eq!(navigate_bento(2, Dir::Right), 4); // Sources TV -> Météo Québec
+        assert_eq!(navigate_bento(7, Dir::Down), 3);  // Apps -> Calendrier
     }
 }

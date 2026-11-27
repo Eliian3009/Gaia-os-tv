@@ -51,7 +51,6 @@ pub mod fail_safe;
 pub mod powervr_cache;
 pub mod usb_scanner;
 pub mod jni_bridge;
-pub mod web_remote;
 pub mod qr_remote;
 pub mod modules_90;
 pub mod generative_music;
@@ -2191,78 +2190,6 @@ impl GaiaApp {
         self.refresh_hud_buffers();
     }
 
-    fn move_cursor(&mut self, dcol: i32, drow: i32) {
-        self.idle_watcher.notify_remote_input();
-        if dcol < 0 { self.shell.nav_left(); }
-        else if dcol > 0 { self.shell.nav_right(); }
-        if drow < 0 { self.shell.nav_up(); }
-        else if drow > 0 { self.shell.nav_down(); }
-        if self.chalkboard_state.active {
-            if drow != 0 {
-                self.chalkboard_state.move_item(drow as isize);
-            } else if dcol != 0 {
-                self.chalkboard_state.jump_continent(dcol as isize);
-            }
-            let c_idx = self.chalkboard_state.current_item().continent as usize;
-            send_ambilight_chalkboard(&self.ambilight_sock, c_idx, self.night_mode);
-            self.audio.trigger_footstep();
-            self.refresh_hud_buffers();
-            return;
-        }
-        if self.lib_menu.open {
-            let delta = if dcol != 0 { dcol } else { drow };
-            self.lib_menu.step(delta as isize);
-            self.audio.trigger_footstep();
-            self.refresh_hud_buffers();
-            return;
-        }
-        if self.radial_state.active {
-            let delta = if dcol != 0 { dcol } else { drow };
-            self.radial_state.step_selection(delta as isize);
-            self.audio.trigger_footstep();
-            self.refresh_hud_buffers();
-            return;
-        }
-        if self.game_hub.open {
-            if dcol != 0 {
-                self.game_hub.move_category(dcol);
-            }
-            if drow != 0 {
-                self.game_hub.move_item(drow);
-            }
-            self.phases_ctrl.hub_index = self.game_hub.selected;
-            self.audio.trigger_footstep();
-            self.refresh_hud_buffers();
-            return;
-        }
-        if self.net_seal[2] > 0.5 {
-            if drow < 0 { self.net_seal[3] = 1.0; }
-            else if dcol > 0 { self.net_seal[3] = 2.0; }
-            else if drow > 0 { self.net_seal[3] = 3.0; }
-            else if dcol < 0 { self.net_seal[3] = 4.0; }
-            self.audio.trigger_chime();
-            return;
-        }
-        if self.in_wad_mode {
-            self.wad_orbit += (dcol as f32) * 0.25;
-            return;
-        }
-        let (prev_x, prev_z) = self.grid_state.current_world_coords();
-        if self.grid_state.move_selection(dcol, drow) {
-            if self.lt_held || dcol.abs() >= 3 || drow.abs() >= 2 {
-                self.meathook[0] = prev_x;
-                self.meathook[1] = prev_z;
-                self.meathook[2] = 1.0;
-            }
-            self.meathook[3] = 0.0;
-            self.trigger_oil_ripple(720);
-            send_ambilight_udp(&self.ambilight_sock, self.grid_state.row, self.night_mode);
-            self.audio.trigger_footstep();
-            self.audio.trigger_chime();
-            self.refresh_hud_buffers();
-        }
-    }
-
     fn jump_to_cell(&mut self, col: usize, row: usize) {
         let (prev_x, prev_z) = self.grid_state.current_world_coords();
         self.grid_state.col = col.min(GRID_COLS - 1);
@@ -2416,6 +2343,20 @@ impl GaiaApp {
                     self.shell.selected_note = 0;
                     self.shell.detail_view.open = false;
                     self.shell.solar.active = false;
+                } else if let Some(sid) = act.strip_prefix("store_dl:") {
+                    let spec = match sid {
+                        "smarttube" => Some(("smarttube", "https://github.com/yuliskov/SmartTube/releases/latest/download/SmartTube_stable.apk", "SmartTube.apk", "0")),
+                        "kodi"      => Some(("kodi",      "https://mirrors.kodi.tv/releases/android/arm/kodi-21.1-Omega-armeabi-v7a.apk", "Kodi-ARMv7.apk", "0")),
+                        "vlc"       => Some(("vlc",       "https://get.videolan.org/vlc-android/3.5.4/VLC-Android-3.5.4-armeabi-v7a.apk", "VLC-ARMv7.apk", "0")),
+                        "moonlight" => Some(("moonlight", "https://github.com/moonlight-stream/moonlight-android/releases/latest/download/app-nonRoot-release.apk", "Moonlight.apk", "0")),
+                        "retroarch" => Some(("retroarch", "https://buildbot.libretro.com/stable/1.19.1/android/RetroArch_ra32.apk", "RetroArch_ra32.apk", "0")),
+                        "fdroid"    => Some(("fdroid",    "https://f-droid.org/F-Droid.apk", "F-Droid.apk", "0")),
+                        "freedoom"  => Some(("freedoom",  "https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip", "freedoom.zip", "1")),
+                        _ => None,
+                    };
+                    if let Some((id, url, fname, is_wad)) = spec {
+                        crate::ipc_ram::send_abstract_ipc(&format!("STORE_DL:{}|{}|{}|{}", id, url, fname, is_wad));
+                    }
                 }
                 self.audio.trigger_door_open();
             }

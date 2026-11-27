@@ -1251,7 +1251,7 @@ pub unsafe fn render_folder_modal<FText>(
 
         }
 
-        ActiveFolderKind::TvInputs | ActiveFolderKind::WeatherDetail | ActiveFolderKind::CalendarDetail => {}
+        ActiveFolderKind::TvInputs | ActiveFolderKind::WeatherDetail | ActiveFolderKind::CalendarDetail | ActiveFolderKind::Apps => {}
         ActiveFolderKind::None => {}
     }
 
@@ -2641,7 +2641,7 @@ pub unsafe fn render_live_home_ui(
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
         batcher.push_px_quad(x0 + 16.0 * sx, y0 + 14.0 * sy, 704.0 * sx, (cal_rect.h - 28.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.09, 0.62]);
-        for dock_idx in [0usize, 1, 2, 5, 6] {
+        for dock_idx in [0usize, 1, 2, 5, 6, 7] {
             let dr = &BENTO_TILES[dock_idx].rect;
             batcher.push_px_quad((dr.x + 3.0) * sx, (dr.y + 3.0) * sy, (dr.w - 6.0) * sx, (dr.h - 6.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.42]);
         }
@@ -2714,7 +2714,7 @@ pub unsafe fn render_live_home_ui(
         gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
 
         // Pilule QR (1588, 17, 72, 50, r=24) — raccourcie de moitié et agrandie +30%
-        let qx = 1588.0 * sx;
+        let qx = 160.0 * sx;
         let qy = 17.0 * sy;
         let qw = 72.0 * sx;
         let qh = 50.0 * sy;
@@ -2727,8 +2727,8 @@ pub unsafe fn render_live_home_ui(
         batcher.push_px_quad(qx, qy, qw, qh, vp_w, vp_h, [0.04, 0.07, 0.14, q_a]);
         batcher.flush_with_current_program(gl);
 
-        // Pilule Cycle Solaire 24h (1672, 17, 72, 50, r=24)
-        let bx = 1672.0 * sx;
+        // Pilule Cycle Solaire 24h (244, 17, 72, 50, r=24)
+        let bx = 244.0 * sx;
         let by = 17.0 * sy;
         let bw = 72.0 * sx;
         let bh = 50.0 * sy;
@@ -2741,8 +2741,8 @@ pub unsafe fn render_live_home_ui(
         batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.04, 0.07, 0.14, bg_a]);
         batcher.flush_with_current_program(gl);
 
-        // Pilule Terre 3D (1756, 17, 72, 50, r=24)
-        let gx = 1756.0 * sx;
+        // Pilule Terre 3D (328, 17, 72, 50, r=24)
+        let gx = 328.0 * sx;
         let gy = 17.0 * sy;
         let gw = 72.0 * sx;
         let gh = 50.0 * sy;
@@ -2760,9 +2760,9 @@ pub unsafe fn render_live_home_ui(
 
     // Bandeau supérieur
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::LogoGaia, 48.0 * sx, 8.0 * sy, 48.0 * sx, 48.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1594.0 * sx, 28.0 * sy, 28.0 * sx, 28.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 1678.0 * sx, 28.0 * sy, 28.0 * sx, 28.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::GlassEarth, 1761.0 * sx, 25.0 * sy, 34.0 * sx, 34.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 166.0 * sx, 28.0 * sy, 28.0 * sx, 28.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 250.0 * sx, 28.0 * sy, 28.0 * sx, 28.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::GlassEarth, 333.0 * sx, 25.0 * sy, 34.0 * sx, 34.0 * sy, [0, 0, 0, 0]);
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1842.0 * sx, 20.0 * sy, 42.0 * sx, 42.0 * sy, [0, 0, 0, 0]);
 
     // Météo Québec (Grand médaillon météo 110px à droite + 3 médaillons 54px en bas)
@@ -2877,6 +2877,17 @@ pub unsafe fn render_live_home_ui(
             util_sz,
             [0, 0, 0, 0],
         );
+
+        // 7. Apps & Store (carré 124×124) : icône centrée
+        let a_r = &BENTO_TILES[7].rect;
+        pipe.hud_overlay.push_icon(
+            crate::hud_data::UiIcon::SmartHome,
+            (a_r.x + (a_r.w - 52.0) * 0.5) * sx,
+            (a_r.y + 36.0) * sy,
+            52.0 * sy,
+            52.0 * sy,
+            [0, 0, 0, 0],
+        );
     }
     pipe.hud_overlay.flush(gl, vp_w, vp_h);
 
@@ -2884,14 +2895,14 @@ pub unsafe fn render_live_home_ui(
 
     fonts.begin();
 
-    // Libellés compacts (+30% taille) des pilules QR, 24h & 3D en haut à droite
+    // Libellés compacts (+30% taille) des pilules QR, 24h & 3D en haut à gauche
     {
-        let qx = 1588.0 * sx;
+        let qx = 160.0 * sx;
         let qy = 17.0 * sy;
         let q_col = if shell.qr_modal_open || shell.header_focus == Some(0) { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.96] };
         fonts.queue_text("QR", qx + 36.0 * sx, qy + 14.0 * sy, 19.0 * sy, vp_w, vp_h, q_col);
 
-        let bx = 1672.0 * sx;
+        let bx = 244.0 * sx;
         let by = 17.0 * sy;
         if shell.solar_tour_active {
             let hh = atmo.hour_f.rem_euclid(24.0);
@@ -2906,7 +2917,7 @@ pub unsafe fn render_live_home_ui(
             fonts.queue_text("24h", bx + 34.0 * sx, by + 14.0 * sy, 19.0 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
         }
 
-        let gx = 1756.0 * sx;
+        let gx = 328.0 * sx;
         let gy = 17.0 * sy;
         fonts.queue_text("3D", gx + 40.0 * sx, gy + 14.0 * sy, 19.0 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.99]);
     }
@@ -2919,14 +2930,14 @@ pub unsafe fn render_live_home_ui(
     let brand_x = (48.0 + 24.0) * sx - brand_w * 0.5;
     fonts.queue_text("GAIA-TV OS", brand_x, 53.0 * sy, 14.5 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.95]);
 
-    // Heure plus grosse et Date plus grosse, centrées ensemble dans le bandeau
+    // Heure plus grosse et Date plus grosse, centrées entre les boutons gauche et la droite
     let clock_str = shell.left_header.clock.as_str();
     let date_str = shell.left_header.date.as_str();
     let clk_w = fonts.measure_text(clock_str, 70.0 * sy);
     let dot_w = fonts.measure_text(" · ", 48.0 * sy);
     let date_w = fonts.measure_text(date_str, 38.0 * sy);
     let total_hdr_w = clk_w + dot_w + date_w + 8.0 * sx;
-    let start_x = ((vp_w - total_hdr_w) * 0.5).min(1380.0 * sx - total_hdr_w).max(200.0 * sx);
+    let start_x = ((vp_w - total_hdr_w) * 0.5).min(1760.0 * sx - total_hdr_w).max(430.0 * sx);
     let clk_end = fonts.queue_text(clock_str, start_x, 8.0 * sy, 70.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
     let dot_end = fonts.queue_text(" · ", clk_end + 4.0 * sx, 16.0 * sy, 48.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.78]);
     fonts.queue_text(date_str, dot_end + 4.0 * sx, 22.0 * sy, 38.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.98]);
@@ -3142,6 +3153,19 @@ pub unsafe fn render_live_home_ui(
         let badge = if cfg!(target_os = "android") { "4K · 60 FPS" } else { "GL 3.3 · 60Hz" };
         let bw = fonts.measure_text(badge, 13.0 * sy);
         fonts.queue_text(badge, (r.x + r.w * 0.5) * sx - bw * 0.5, (r.y + 94.0) * sy, 13.0 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
+    }
+
+    // 7: Apps & Store (carré 124×124)
+    {
+        let r = &BENTO_TILES[7].rect;
+        let app_cnt = crate::folders::get_apps_and_store_items().len();
+        let mut abuf = [0u8; 16];
+        let atxt = fmt_stack_str(&mut abuf, format_args!("{}", app_cnt));
+        fonts.queue_text("Apps", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(atxt, (r.x + r.w - 30.0) * sx, (r.y + 9.0) * sy, 14.0 * sy, vp_w, vp_h, [0.35, 0.88, 1.0, 0.95]);
+        let sub_lbl = "Store";
+        let sw = fonts.measure_text(sub_lbl, 13.0 * sy);
+        fonts.queue_text(sub_lbl, (r.x + r.w * 0.5) * sx - sw * 0.5, (r.y + 94.0) * sy, 13.0 * sy, vp_w, vp_h, [0.98, 0.78, 0.35, 0.98]);
     }
 
     fonts.flush(gl);
@@ -4248,6 +4272,84 @@ pub unsafe fn render_large_glass_folder_modal(
                 let _ = write!(b_line2, "Indice UV max : {:.0}", uv);
                 fonts.queue_text(b_line1.as_str(), x + 22.0 * sx, y + 190.0 * sy, 12.0 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.78]);
                 fonts.queue_text(b_line2.as_str(), x + 22.0 * sx, y + 209.0 * sy, 12.0 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.78]);
+            }
+            fonts.flush(gl);
+        }
+
+        ActiveFolderKind::Apps => {
+            const PAGE_SIZE: usize = 12;
+            let items = crate::folders::get_apps_and_store_items();
+            let total = items.len();
+            let total_pages = total.max(1).div_ceil(PAGE_SIZE);
+            let sel_clamped = sel.min(total.saturating_sub(1));
+            let page = (sel_clamped / PAGE_SIZE).min(total_pages.saturating_sub(1));
+            let start = page * PAGE_SIZE;
+            let cols = 4usize;
+            let cw = 228.0 * sx;
+            let ch = 124.0 * sy;
+            let gx = 16.0 * sx;
+            let gy = 14.0 * sy;
+            let grid_x0 = px0 + (panel_w - (cw * 4.0 + gx * 3.0)) * 0.5;
+            let grid_y0 = py0 + 82.0 * sy;
+
+            for slot in 0..PAGE_SIZE {
+                let idx = start + slot;
+                if idx >= total { break; }
+                let item = &items[idx];
+                let c = slot % cols;
+                let r = slot / cols;
+                let lift = if idx == sel_clamped { 7.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let accent = if item.is_store_dl { [0.96, 0.72, 0.22] } else { [0.22, 0.78, 0.96] };
+                draw_glass_card(batcher, x, y, cw, ch, 14.0 * sy, idx == sel_clamped, accent);
+                let bx = x + cw - 78.0 * sx;
+                let by = y + 16.0 * sy;
+                draw_glass_card(batcher, bx, by, 64.0 * sx, 26.0 * sy, 8.0 * sy, idx == sel_clamped, accent);
+            }
+
+            pipe.hud_overlay.begin();
+            for slot in 0..PAGE_SIZE {
+                let idx = start + slot;
+                if idx >= total { break; }
+                let item = &items[idx];
+                let c = slot % cols;
+                let r = slot / cols;
+                let lift = if idx == sel_clamped { 7.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let icon = if item.is_store_dl {
+                    crate::hud_data::UiIcon::SmartHome
+                } else {
+                    crate::hud_data::UiIcon::LogoGaia
+                };
+                pipe.hud_overlay.push_icon(icon, x + 14.0 * sx, y + 30.0 * sy, 46.0 * sx, 46.0 * sy, [0, 0, 0, 0]);
+            }
+            pipe.hud_overlay.flush(gl, vp_w, vp_h);
+
+            fonts.begin();
+            let mut hbuf = [0u8; 96];
+            let htxt = fmt_stack_str(&mut hbuf, format_args!("APPS & STORE  ·  PAGE {}/{}  ({} ÉLÉMENTS)", page + 1, total_pages, total));
+            fonts.queue_text(htxt, px0 + 36.0 * sx, py0 + 26.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("[D-PAD] CHOISIR  [OK] LANCER / INSTALLER  [B] FERMER", px0 + panel_w - 470.0 * sx, py0 + 30.0 * sy, 15.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+
+            for slot in 0..PAGE_SIZE {
+                let idx = start + slot;
+                if idx >= total { break; }
+                let item = &items[idx];
+                let c = slot % cols;
+                let r = slot / cols;
+                let lift = if idx == sel_clamped { 6.0 * sy } else { 0.0 };
+                let x = grid_x0 + (c as f32) * (cw + gx);
+                let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+                let badge = if item.is_store_dl { "STORE" } else { "APP" };
+                let bcol = if item.is_store_dl { [1.0, 0.85, 0.40, 0.98] } else { [0.55, 0.92, 1.0, 0.98] };
+                fonts.queue_text(badge, x + cw - 66.0 * sx, y + 21.0 * sy, 12.5 * sy, vp_w, vp_h, bcol);
+
+                let t_short: String = item.title.chars().take(18).collect();
+                fonts.queue_text(&t_short, x + 70.0 * sx, y + 48.0 * sy, 15.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+                let s_short: String = item.subtitle.chars().take(24).collect();
+                fonts.queue_text(&s_short, x + 16.0 * sx, y + 88.0 * sy, 11.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.94, 0.82]);
             }
             fonts.flush(gl);
         }

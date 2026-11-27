@@ -271,6 +271,35 @@ pub extern "system" fn Java_org_gaiatv_gaia_MainActivity_nativeRegisterInstalled
     log::info!("GAIA-APPS : {} -> {}", title, package);
 }
 
+/// Retourne la liste `(Titre, Package)` des applications Android TV installées.
+pub fn get_installed_apps_snapshot() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let cnt = INSTALLED_APPS_COUNT.load(Ordering::Relaxed).min(64);
+    if cnt > 0 {
+        if let Ok(table) = INSTALLED_APPS.lock() {
+            for slot in table.iter().take(cnt) {
+                let t = slot.label_str();
+                let p = slot.target_str();
+                if !t.is_empty() && !p.is_empty() {
+                    out.push((t.to_string(), p.to_string()));
+                }
+            }
+        }
+    }
+    if out.is_empty() {
+        if let Ok(raw) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/installed_apps.txt") {
+            for line in raw.lines() {
+                if let Some((pkg, lbl)) = line.split_once('|') {
+                    if !pkg.is_empty() && !lbl.is_empty() {
+                        out.push((lbl.to_string(), pkg.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_org_gaiatv_gaia_MainActivity_nativeRegisterWatchNext(

@@ -228,26 +228,28 @@ pub const TOP_BAR_SPEC: BentoCardSpec = BentoCardSpec {
     is_subtile: false,
 };
 
-pub const MAIN_CARDS: [BentoCardSpec; 7] = [
-    // 0: Vidéos carré (1484, 274, 124, 124)
-    BentoCardSpec { center: [1546.0, 336.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
-    // 1: Jeux carré (1622, 274, 124, 124)
-    BentoCardSpec { center: [1684.0, 336.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
-    // 2: Sources TV carré (1760, 274, 124, 124)
-    BentoCardSpec { center: [1822.0, 336.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+pub const MAIN_CARDS: [BentoCardSpec; 8] = [
+    // 0: Vidéos carré (36, 104, 124, 124)
+    BentoCardSpec { center: [98.0, 166.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 1: Jeux carré (174, 104, 124, 124)
+    BentoCardSpec { center: [236.0, 166.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 2: Sources TV carré (312, 104, 124, 124)
+    BentoCardSpec { center: [374.0, 166.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
     // 3: Calendrier standard élargi (36, 676, 1428, 368)
     BentoCardSpec { center: [750.0, 860.0], half: [714.0, 184.0], radius: 18.0, is_subtile: false },
     // 4: Météo Québec (1560, 104, 324, 154)
     BentoCardSpec { center: [1722.0, 181.0], half: [162.0, 77.0], radius: 16.0, is_subtile: false },
-    // 5: GAIA Modules carré (1622, 412, 124, 124)
-    BentoCardSpec { center: [1684.0, 474.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
-    // 6: Paramètres carré (1760, 412, 124, 124)
-    BentoCardSpec { center: [1822.0, 474.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 5: GAIA Modules carré (174, 242, 124, 124)
+    BentoCardSpec { center: [236.0, 304.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 6: Paramètres carré (312, 242, 124, 124)
+    BentoCardSpec { center: [374.0, 304.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 7: Apps & Store carré (36, 242, 124, 124)
+    BentoCardSpec { center: [98.0, 304.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
 ];
 
 pub const SUB_CARDS: [BentoCardSpec; 2] = [
-    BentoCardSpec { center: [1684.0, 460.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
-    BentoCardSpec { center: [1684.0, 506.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
+    BentoCardSpec { center: [236.0, 290.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
+    BentoCardSpec { center: [236.0, 336.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
 ];
 
 // ─── Shaders GLSL 300 es ──────────────────────────────────────────────────────
@@ -821,7 +823,7 @@ pub struct BentoRenderer {
     quad_vao: glow::VertexArray,
     pub shared_ubo: glow::Buffer,
     _quad_vbo: glow::Buffer,
-    focus_springs: [Spring1D; 7],
+    focus_springs: [Spring1D; 8],
     pub cam_spring: Spring2D,
     preload_slot: std::sync::Arc<std::sync::Mutex<Option<(String, Vec<u8>)>>>,
     preload_target: std::sync::Arc<std::sync::Mutex<String>>,
@@ -1062,7 +1064,7 @@ impl BentoRenderer {
             quad_vao,
             shared_ubo,
             _quad_vbo: quad_vbo,
-            focus_springs: [Spring1D::default(); 7],
+            focus_springs: [Spring1D::default(); 8],
             cam_spring: Spring2D::default(),
             preload_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             preload_target: std::sync::Arc::new(std::sync::Mutex::new(String::new())),
