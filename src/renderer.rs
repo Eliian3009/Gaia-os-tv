@@ -2747,8 +2747,6 @@ pub unsafe fn render_live_home_ui(
     // Météo Québec (Grand médaillon météo 110px à droite + 3 médaillons 54px en bas)
     {
         let w_r = &BENTO_TILES[4].rect;
-        let wx0 = w_r.x * sx;
-        let wy0 = w_r.y * sy;
 
         let wmo_tint = |code: u16| -> [u8; 4] {
             match code {

@@ -100,3 +100,29 @@ pub fn navigate_bento(current: usize, dir: Dir) -> usize {
     }
     best_idx
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bento_tiles_non_overlapping_and_navigable() {
+        for (i, a) in BENTO_TILES.iter().enumerate() {
+            assert!(a.rect.x >= 0.0 && a.rect.y >= 84.0);
+            assert!(a.rect.x + a.rect.w <= 1920.0 && a.rect.y + a.rect.h <= 1080.0);
+            for (j, b) in BENTO_TILES.iter().enumerate() {
+                if i >= j { continue; }
+                let overlap_x = a.rect.x < b.rect.x + b.rect.w && a.rect.x + a.rect.w > b.rect.x;
+                let overlap_y = a.rect.y < b.rect.y + b.rect.h && a.rect.y + a.rect.h > b.rect.y;
+                assert!(!(overlap_x && overlap_y), "Tiles {} and {} overlap!", i, j);
+            }
+        }
+        // Navigation D-Pad cohérente sous Météo Québec
+        assert_eq!(navigate_bento(0, Dir::Right), 1); // Vidéos -> Jeux
+        assert_eq!(navigate_bento(1, Dir::Right), 2); // Jeux -> Sources TV
+        assert_eq!(navigate_bento(1, Dir::Up), 4);    // Jeux -> Météo Québec
+        assert_eq!(navigate_bento(1, Dir::Down), 5);  // Jeux -> GAIA Modules
+        assert_eq!(navigate_bento(2, Dir::Down), 6);  // Sources TV -> Paramètres
+        assert_eq!(navigate_bento(0, Dir::Left), 3);  // Vidéos -> Calendrier
+    }
+}
