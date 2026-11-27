@@ -2861,10 +2861,14 @@ impl GaiaApp {
                     if self.in_doom_fps {
                         doom_fps::release_all_keys();
                         self.in_doom_fps = false;
-                    } else if self.radial_state.active {
-                        self.radial_state.close_and_reset_inputs();
                     } else {
-                        self.radial_state.open();
+                        self.radial_state.close_and_reset_inputs();
+                        self.shell.folders.close();
+                        self.shell.qr_modal_open = false;
+                        self.shell.detail_view.open = false;
+                        self.shell.solar.active = false;
+                        self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
+                        self.chalkboard_state.close_and_reset();
                     }
                     self.audio.trigger_chime();
                     self.refresh_hud_buffers();
@@ -3368,12 +3372,32 @@ pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativeOnKeyDown(
     if let Ok(mut st) = crate::spatial_os::global_state().lock() {
         let now = Instant::now();
         match key_code {
-            19 => st.on_dpad(0, -1, now),
-            20 => st.on_dpad(0, 1, now),
-            21 => st.on_dpad(-1, 0, now),
-            22 => st.on_dpad(1, 0, now),
+            19 => {
+                st.on_dpad(0, -1, now);
+                REMOTE_PENDING_CMD.store(3, Ordering::Relaxed);
+            }
+            20 => {
+                st.on_dpad(0, 1, now);
+                REMOTE_PENDING_CMD.store(4, Ordering::Relaxed);
+            }
+            21 => {
+                st.on_dpad(-1, 0, now);
+                REMOTE_PENDING_CMD.store(1, Ordering::Relaxed);
+            }
+            22 => {
+                st.on_dpad(1, 0, now);
+                REMOTE_PENDING_CMD.store(2, Ordering::Relaxed);
+            }
             23 | 66 | 96 => st.on_select(now),
             4 | 97 | 111 => st.on_back(now),
+            102 => {
+                st.touch(now);
+                REMOTE_PENDING_CMD.store(7, Ordering::Relaxed);
+            }
+            103 => {
+                st.touch(now);
+                REMOTE_PENDING_CMD.store(8, Ordering::Relaxed);
+            }
             110 => {
                 st.touch(now);
                 REMOTE_PENDING_CMD.store(16, Ordering::Relaxed);

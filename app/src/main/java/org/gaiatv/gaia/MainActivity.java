@@ -717,6 +717,8 @@ public class MainActivity extends NativeActivity {
                 && event.getAction() == MotionEvent.ACTION_MOVE) {
             float lx = event.getAxisValue(MotionEvent.AXIS_X);
             float ly = event.getAxisValue(MotionEvent.AXIS_Y);
+            float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+            float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
             float rx = event.getAxisValue(MotionEvent.AXIS_Z);
             float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
             float lt = event.getAxisValue(MotionEvent.AXIS_LTRIGGER);
@@ -724,24 +726,30 @@ public class MainActivity extends NativeActivity {
             nativeOnGamepadAxes(lx, ly, rx, ry, lt, rt);
             long now = System.currentTimeMillis();
 
-            boolean stickActive = (Math.abs(lx) > 0.42f || Math.abs(ly) > 0.42f || lt > 0.65f || rt > 0.65f);
-            long debounce = stickWasActive ? 95L : 0L;
+            float navX = Math.abs(hx) > 0.50f ? hx : lx;
+            float navY = Math.abs(hy) > 0.50f ? hy : ly;
+            boolean stickActive = (Math.abs(navX) > 0.42f || Math.abs(navY) > 0.42f || lt > 0.65f || rt > 0.65f);
+            long debounce = stickWasActive ? 130L : 0L;
 
             if (stickActive && (now - lastStickNavMs >= debounce)) {
-                int cmd = 0;
-                if (lx < -0.42f) cmd = 1;
-                else if (lx > 0.42f) cmd = 2;
-                else if (ly < -0.42f) cmd = 3;
-                else if (ly > 0.42f) cmd = 4;
-                else if (lt > 0.65f) cmd = 7;
-                else if (rt > 0.65f) cmd = 8;
+                int keyCode = 0;
+                if (Math.abs(navX) >= Math.abs(navY)) {
+                    if (navX < -0.42f) keyCode = KeyEvent.KEYCODE_DPAD_LEFT;
+                    else if (navX > 0.42f) keyCode = KeyEvent.KEYCODE_DPAD_RIGHT;
+                } else {
+                    if (navY < -0.42f) keyCode = KeyEvent.KEYCODE_DPAD_UP;
+                    else if (navY > 0.42f) keyCode = KeyEvent.KEYCODE_DPAD_DOWN;
+                }
+                if (keyCode == 0) {
+                    if (lt > 0.65f) keyCode = KeyEvent.KEYCODE_BUTTON_L1;
+                    else if (rt > 0.65f) keyCode = KeyEvent.KEYCODE_BUTTON_R1;
+                }
 
-                if (cmd != 0) {
+                if (keyCode != 0) {
                     lastStickNavMs = now;
                     stickWasActive = true;
                     triggerControllerHaptic(event.getDevice(), 15, 60);
-                    final String axisCmd = String.valueOf(cmd);
-                    gaiaIoExecutor.execute(() -> writeInternalFile("axis_cmd.txt", axisCmd));
+                    NativeBridge.nativeOnKeyDown(keyCode);
                     return true;
                 }
             } else if (!stickActive) {
