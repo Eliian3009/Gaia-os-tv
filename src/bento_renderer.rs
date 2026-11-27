@@ -1389,19 +1389,19 @@ impl BentoRenderer {
             return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "Desktop diurnal raw_rgb non trouvé"));
         }
         let fallback_name = match filename {
-            "00b_02h45.ktx" => "00_01h30.ktx",
-            "01b_05h00.ktx" => "01_04h00.ktx",
-            "02b_06h45.ktx" => "02_06h00.ktx",
-            "03b_08h15.ktx" => "03_07h30.ktx",
-            "04b_10h30.ktx" => "04_09h00.ktx",
-            "05b_13h08.ktx" => "05_12h00.ktx",
-            "06b_15h22.ktx" => "06_14h15.ktx",
-            "07b_17h08.ktx" => "07_16h30.ktx",
-            "08b_18h15.ktx" => "08_17h45.ktx",
-            "09b_19h08.ktx" => "09_18h45.ktx",
-            "10b_20h00.ktx" => "10_19h30.ktx",
-            "11b_22h00.ktx" => "11_20h30.ktx",
-            "12b_00h30.ktx" => "12_23h30.ktx",
+            "00a.ktx" | "00b_02h45.ktx" | "00c.ktx" => "00_01h30.ktx",
+            "01a.ktx" | "01b_05h00.ktx" | "01c.ktx" => "01_04h00.ktx",
+            "02a.ktx" | "02b_06h45.ktx" | "02c.ktx" => "02_06h00.ktx",
+            "03a.ktx" | "03b_08h15.ktx" | "03c.ktx" => "03_07h30.ktx",
+            "04a.ktx" | "04b_10h30.ktx" | "04c.ktx" => "04_09h00.ktx",
+            "05a.ktx" | "05b_13h08.ktx" | "05c.ktx" => "05_12h00.ktx",
+            "06a.ktx" | "06b_15h22.ktx" | "06c.ktx" => "06_14h15.ktx",
+            "07a.ktx" | "07b_17h08.ktx" | "07c.ktx" => "07_16h30.ktx",
+            "08a.ktx" | "08b_18h15.ktx" | "08c.ktx" => "08_17h45.ktx",
+            "09a.ktx" | "09b_19h08.ktx" | "09c.ktx" => "09_18h45.ktx",
+            "10a.ktx" | "10b_20h00.ktx" | "10c.ktx" => "10_19h30.ktx",
+            "11a.ktx" | "11b_22h00.ktx" | "11c.ktx" => "11_20h30.ktx",
+            "12a.ktx" | "12b_00h30.ktx" | "12c.ktx" => "12_23h30.ktx",
             other => other,
         };
         let theme = get_diurnal_theme();
