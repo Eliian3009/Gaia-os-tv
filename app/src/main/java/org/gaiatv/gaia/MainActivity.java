@@ -280,19 +280,28 @@ public class MainActivity extends NativeActivity {
 
     private void startLiveDailyNewsWorker() {
         new Thread(() -> {
-            final java.io.File outFile = new java.io.File(getFilesDir(), "news_live.txt");
+            final java.io.File outFile = new java.io.File(getFilesDir(), "news_live_v2.txt");
             while (bridgeRunning && !isFinishing()) {
                 boolean needSync = !outFile.exists() || (System.currentTimeMillis() - outFile.lastModified()) > (12L * 3600L * 1000L);
                 if (needSync) {
-                    String[] feeds = {
-                        "https://ici.radio-canada.ca/rss/4159",
-                        "https://fr.wikinews.org/w/index.php?title=Sp%C3%A9cial:Fil_RSS&feed=rss"
+                    String[][] feeds = {
+                        {"CANADA · QUÉBEC", "https://ici.radio-canada.ca/rss/4159"},
+                        {"MONDE", "https://www.france24.com/fr/monde/rss"},
+                        {"MONDE", "https://ici.radio-canada.ca/rss/4167"},
+                        {"EUROPE", "https://www.france24.com/fr/europe/rss"},
+                        {"ASIE-PACIFIQUE", "https://www.france24.com/fr/asie-pacifique/rss"},
+                        {"AMÉRIQUES", "https://www.france24.com/fr/ameriques/rss"},
+                        {"AFRIQUE", "https://www.france24.com/fr/afrique/rss"}
                     };
-                    for (String feedUrl : feeds) {
+                    java.util.List<java.util.List<String>> buckets = new java.util.ArrayList<>();
+                    for (String[] feedSpec : feeds) {
+                        String defaultRegion = feedSpec[0];
+                        String feedUrl = feedSpec[1];
+                        java.util.List<String> bucket = new java.util.ArrayList<>();
                         try {
                             java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(feedUrl).openConnection();
-                            conn.setConnectTimeout(7000);
-                            conn.setReadTimeout(9000);
+                            conn.setConnectTimeout(6000);
+                            conn.setReadTimeout(8000);
                             conn.setRequestProperty("User-Agent", "GAIA-TV-OS/1.0");
                             if (conn.getResponseCode() == 200) {
                                 java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
@@ -302,9 +311,8 @@ public class MainActivity extends NativeActivity {
                                     while ((n = is.read(buf)) > 0 && baos.size() < 262144) baos.write(buf, 0, n);
                                 }
                                 String xml = baos.toString("UTF-8");
-                                java.util.List<String> lines = new java.util.ArrayList<>();
                                 int pos = 0;
-                                while (lines.size() < 10) {
+                                while (bucket.size() < 4) {
                                     int s = xml.indexOf("<item", pos);
                                     if (s < 0) break;
                                     int e = xml.indexOf("</item>", s);
@@ -314,27 +322,68 @@ public class MainActivity extends NativeActivity {
                                     String title = extractXmlTag(itemXml, "title");
                                     String desc = extractXmlTag(itemXml, "description");
                                     if (!title.isEmpty()) {
-                                        if (desc.isEmpty()) desc = "Actualité du jour · Édition Québec / Monde.";
-                                        lines.add(title + "|" + desc);
+                                        if (desc.isEmpty()) desc = "Actualité internationale · Édition du jour.";
+                                        String country = detectCountryTag(title + " " + desc, defaultRegion);
+                                        bucket.add(country + "|" + title + "|" + desc);
                                     }
-                                }
-                                if (!lines.isEmpty()) {
-                                    StringBuilder sb = new StringBuilder();
-                                    for (String l : lines) sb.append(l).append('\n');
-                                    java.nio.file.Files.write(outFile.toPath(), sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                                    android.util.Log.i("GAIA-NEWS", "Mise à jour journalière OK (" + lines.size() + " dépêches)");
-                                    break;
                                 }
                             }
                             conn.disconnect();
                         } catch (Exception e) {
-                            android.util.Log.w("GAIA-NEWS", "Sync RSS reportée: " + e.getMessage());
+                            android.util.Log.w("GAIA-NEWS", "Sync RSS reportée (" + feedUrl + "): " + e.getMessage());
                         }
+                        if (!bucket.isEmpty()) buckets.add(bucket);
+                    }
+                    java.util.List<String> merged = new java.util.ArrayList<>();
+                    for (int round = 0; round < 4 && merged.size() < 16; round++) {
+                        for (java.util.List<String> b : buckets) {
+                            if (round < b.size() && merged.size() < 16) {
+                                merged.add(b.get(round));
+                            }
+                        }
+                    }
+                    if (!merged.isEmpty()) {
+                        try {
+                            StringBuilder sb = new StringBuilder();
+                            for (String l : merged) sb.append(l).append('\n');
+                            java.nio.file.Files.write(outFile.toPath(), sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            android.util.Log.i("GAIA-NEWS", "Mise à jour monde OK (" + merged.size() + " dépêches)");
+                        } catch (Exception ignored) {}
                     }
                 }
                 try { Thread.sleep(6L * 3600L * 1000L); } catch (InterruptedException ignored) { break; }
             }
         }, "gaia-news-sync").start();
+    }
+
+    private static String detectCountryTag(String text, String fallback) {
+        String t = text.toLowerCase(java.util.Locale.ROOT);
+        String[][] rules = {
+            {"québec", "CANADA · QUÉBEC"}, {"quebec", "CANADA · QUÉBEC"}, {"montréal", "CANADA · QUÉBEC"},
+            {"canada", "CANADA"}, {"ottawa", "CANADA"}, {"toronto", "CANADA"},
+            {"états-unis", "ÉTATS-UNIS"}, {"etats-unis", "ÉTATS-UNIS"}, {"washington", "ÉTATS-UNIS"},
+            {"new york", "ÉTATS-UNIS"}, {"trump", "ÉTATS-UNIS"}, {"californie", "ÉTATS-UNIS"},
+            {"france", "FRANCE"}, {"paris", "FRANCE"}, {"macron", "FRANCE"},
+            {"ukraine", "UKRAINE"}, {"kyiv", "UKRAINE"}, {"kiev", "UKRAINE"}, {"zelensky", "UKRAINE"},
+            {"russie", "RUSSIE"}, {"moscou", "RUSSIE"}, {"poutine", "RUSSIE"},
+            {"chine", "CHINE"}, {"pékin", "CHINE"}, {"beijing", "CHINE"},
+            {"japon", "JAPON"}, {"tokyo", "JAPON"},
+            {"corée", "CORÉE DU SUD"}, {"séoul", "CORÉE DU SUD"},
+            {"allemagne", "ALLEMAGNE"}, {"berlin", "ALLEMAGNE"},
+            {"royaume-uni", "ROYAUME-UNI"}, {"londres", "ROYAUME-UNI"}, {"angleterre", "ROYAUME-UNI"},
+            {"italie", "ITALIE"}, {"rome", "ITALIE"},
+            {"espagne", "ESPAGNE"}, {"madrid", "ESPAGNE"},
+            {"brésil", "BRÉSIL"}, {"bresil", "BRÉSIL"}, {"mexique", "MEXIQUE"},
+            {"haïti", "HAÏTI"}, {"haiti", "HAÏTI"},
+            {"inde", "INDE"}, {"israël", "ISRAËL"}, {"israel", "ISRAËL"},
+            {"gaza", "PROCHE-ORIENT"}, {"liban", "LIBAN"}, {"iran", "IRAN"}, {"syrie", "SYRIE"},
+            {"turquie", "TURQUIE"}, {"australie", "AUSTRALIE"},
+            {"maroc", "MAROC"}, {"algérie", "ALGÉRIE"}, {"tunisie", "TUNISIE"}, {"sénégal", "SÉNÉGAL"}
+        };
+        for (String[] r : rules) {
+            if (t.contains(r[0])) return r[1];
+        }
+        return fallback;
     }
 
     private static String extractXmlTag(String xml, String tag) {

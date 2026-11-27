@@ -4474,7 +4474,7 @@ void main() {
 
         let card_vs = "#version 300 es\nprecision highp float;\nlayout(location=0) in vec2 a_pos;\nlayout(location=1) in vec2 a_uv;\nlayout(location=2) in vec4 a_col;\nuniform vec2 u_card_px;\nout vec2 v_local;\nvoid main(){ v_local = (a_uv - 0.5) * u_card_px; gl_Position = vec4(a_pos, 0.0, 1.0); }";
         let card_fs = r#"#version 300 es
-precision mediump float;
+precision highp float;
 uniform vec2 u_card_px;
 uniform float u_radius;
 in vec2 v_local;
@@ -4486,17 +4486,17 @@ float sdRoundBox(vec2 p, vec2 b, float r) {
 void main() {
     float d = sdRoundBox(v_local, u_card_px * 0.5 - vec2(1.5), u_radius);
     float fill_a = 1.0 - smoothstep(-1.0, 1.0, d);
-    float border_a = smoothstep(1.35, 0.25, abs(d));
-    vec3 fill_rgb = vec3(0.030, 0.034, 0.042);
+    float border_a = smoothstep(1.4, 0.25, abs(d));
+    vec3 fill_rgb = vec3(0.025, 0.030, 0.038);
     vec3 border_rgb = vec3(0.76, 0.63, 0.41);
-    vec3 rgb = mix(fill_rgb, border_rgb, border_a * 0.72);
-    float alpha = max(fill_a * 0.76, border_a * 0.66);
+    vec3 rgb = mix(fill_rgb, border_rgb, border_a * 0.78);
+    float alpha = max(fill_a * 0.78, border_a * 0.70);
     o_col = vec4(rgb, alpha);
 }"#;
         let card_prog = compile_washi_prog(gl, card_vs, card_fs);
 
         let icon_fs = r#"#version 300 es
-precision mediump float;
+precision highp float;
 uniform vec2 u_card_px;
 uniform float u_radius;
 in vec2 v_local;
@@ -4738,32 +4738,57 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
         }
     }
 
-    // 6. Moitié Basse Élargie : TABLEAU DES NOUVELLES · ÉDITION DU JOUR (police agrandie)
+    // 6. Moitié Basse Élargie : TABLEAU DES NOUVELLES · MONDE & QUÉBEC
     let (news_list, is_live) = crate::chalkboard_news::load_daily_news_entries();
     let n_len = news_list.len();
     if n_len > 0 {
         let base_idx = ((_time_sec / 12.0).max(0.0) as usize) % n_len;
         let cur = &news_list[base_idx];
-        let src_tag = if is_live { "ÉDITION DU JOUR · LIVE" } else { "ÉDITION HORS-LIGNE" };
+        let src_tag = if is_live { "MONDE & QUÉBEC · LIVE" } else { "ÉDITION HORS-LIGNE" };
         let mut hdr_buf = StackBuf::<96>::new();
         {
             use core::fmt::Write;
-            let _ = write!(hdr_buf, "TABLEAU DES NOUVELLES · {} · {} ({}/{})", src_tag, cur.code, base_idx + 1, n_len);
+            let _ = write!(hdr_buf, "TABLEAU DES NOUVELLES · {} · {} ({}/{})", src_tag, cur.country, base_idx + 1, n_len);
         }
         draw_text_fn(hdr_buf.as_str(), nw_x + 32.0, nw_y + 24.0, 1.05, gold_txt);
 
-        // Dépêche à la Une (titre + résumé + détail complet)
-        draw_text_fn(&cur.headline, nw_x + 32.0, nw_y + 66.0, 1.56, ivory);
-        draw_text_fn(&cur.summary, nw_x + 32.0, nw_y + 116.0, 1.18, [0.95, 0.86, 0.66, 0.96]);
-        draw_text_fn(&cur.detail, nw_x + 32.0, nw_y + 158.0, 1.12, ivory_soft);
+        // Dépêche à la Une (Badge Pays + Titre wrappé sans débordement + Corps sur 1-2 lignes)
+        let mut top_title = StackBuf::<160>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(top_title, "[{}] {}", cur.country, cur.headline);
+        }
+        let (t1, t2) = crate::chalkboard_news::split_news_two_lines(top_title.as_str(), 64);
+        if t2.is_empty() {
+            draw_text_fn(&t1, nw_x + 32.0, nw_y + 66.0, 1.36, ivory);
+            let (d1, d2) = crate::chalkboard_news::split_news_two_lines(&cur.detail, 88);
+            draw_text_fn(&d1, nw_x + 32.0, nw_y + 116.0, 1.12, [0.95, 0.86, 0.66, 0.96]);
+            if !d2.is_empty() {
+                draw_text_fn(&d2, nw_x + 32.0, nw_y + 156.0, 1.10, ivory_soft);
+            }
+        } else {
+            draw_text_fn(&t1, nw_x + 32.0, nw_y + 60.0, 1.28, ivory);
+            draw_text_fn(&t2, nw_x + 32.0, nw_y + 98.0, 1.28, ivory);
+            let (d1, d2) = crate::chalkboard_news::split_news_two_lines(&cur.detail, 90);
+            draw_text_fn(&d1, nw_x + 32.0, nw_y + 144.0, 1.06, [0.95, 0.86, 0.66, 0.96]);
+            if !d2.is_empty() {
+                draw_text_fn(&d2, nw_x + 32.0, nw_y + 180.0, 1.04, ivory_soft);
+            }
+        }
 
-        // 3 autres dépêches du jour en dessous
+        // 3 autres dépêches du monde en dessous avec indication du pays (tronquées proprement)
         for row in 1..=3usize {
             if row >= n_len { break; }
             let item = &news_list[(base_idx + row) % n_len];
-            let ry = nw_y + 242.0 + ((row - 1) as f32) * 76.0;
-            draw_text_fn(&item.headline, nw_x + 32.0, ry, 1.26, ivory);
-            draw_text_fn(&item.summary, nw_x + 32.0, ry + 35.0, 1.02, [0.80, 0.77, 0.71, 0.92]);
+            let ry = nw_y + 240.0 + ((row - 1) as f32) * 76.0;
+            let mut full_row = StackBuf::<160>::new();
+            {
+                use core::fmt::Write;
+                let _ = write!(full_row, "[{}] {}", item.country, item.headline);
+            }
+            let (r_fit, _) = crate::chalkboard_news::split_news_two_lines(full_row.as_str(), 76);
+            draw_text_fn(&r_fit, nw_x + 32.0, ry, 1.14, ivory);
+            draw_text_fn(&item.summary, nw_x + 32.0, ry + 34.0, 0.96, [0.80, 0.77, 0.71, 0.92]);
         }
     }
 }

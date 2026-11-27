@@ -659,27 +659,136 @@ pub fn compute_scheduled_news_index(hour: u8, minute: u8, manual_delta: isize) -
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DailyNewsEntry {
     pub code: String,
+    pub country: String,
     pub headline: String,
     pub summary: String,
     pub detail: String,
 }
 
+/// Détecte le pays concerné à partir du titre/description si non fourni explicitement.
+pub fn infer_country_label(title: &str, desc: &str, default_country: &str) -> String {
+    let text = format!("{} {}", title, desc).to_lowercase();
+    let rules: &[(&str, &str)] = &[
+        ("québec", "CANADA · QUÉBEC"),
+        ("quebec", "CANADA · QUÉBEC"),
+        ("montréal", "CANADA · QUÉBEC"),
+        ("montreal", "CANADA · QUÉBEC"),
+        ("ottawa", "CANADA"),
+        ("canada", "CANADA"),
+        ("toronto", "CANADA"),
+        ("états-unis", "ÉTATS-UNIS"),
+        ("etats-unis", "ÉTATS-UNIS"),
+        ("washington", "ÉTATS-UNIS"),
+        ("new york", "ÉTATS-UNIS"),
+        ("floride", "ÉTATS-UNIS"),
+        ("californie", "ÉTATS-UNIS"),
+        ("trump", "ÉTATS-UNIS"),
+        ("france", "FRANCE"),
+        ("paris", "FRANCE"),
+        ("lyon", "FRANCE"),
+        ("marseille", "FRANCE"),
+        ("ukraine", "UKRAINE"),
+        ("kyiv", "UKRAINE"),
+        ("kiev", "UKRAINE"),
+        ("russie", "RUSSIE"),
+        ("moscou", "RUSSIE"),
+        ("chine", "CHINE"),
+        ("pékin", "CHINE"),
+        ("beijing", "CHINE"),
+        ("shenzhen", "CHINE"),
+        ("japon", "JAPON"),
+        ("tokyo", "JAPON"),
+        ("corée", "CORÉE DU SUD"),
+        ("séoul", "CORÉE DU SUD"),
+        ("allemagne", "ALLEMAGNE"),
+        ("berlin", "ALLEMAGNE"),
+        ("royaume-uni", "ROYAUME-UNI"),
+        ("londres", "ROYAUME-UNI"),
+        ("angleterre", "ROYAUME-UNI"),
+        ("italie", "ITALIE"),
+        ("rome", "ITALIE"),
+        ("espagne", "ESPAGNE"),
+        ("madrid", "ESPAGNE"),
+        ("brésil", "BRÉSIL"),
+        ("bresil", "BRÉSIL"),
+        ("mexique", "MEXIQUE"),
+        ("haïti", "HAÏTI"),
+        ("haiti", "HAÏTI"),
+        ("panama", "PANAMA"),
+        ("inde", "INDE"),
+        ("new delhi", "INDE"),
+        ("israël", "ISRAËL"),
+        ("israel", "ISRAËL"),
+        ("gaza", "PROCHE-ORIENT"),
+        ("liban", "LIBAN"),
+        ("iran", "IRAN"),
+        ("syrie", "SYRIE"),
+        ("turquie", "TURQUIE"),
+        ("australie", "AUSTRALIE"),
+        ("sydney", "AUSTRALIE"),
+        ("maroc", "MAROC"),
+        ("algérie", "ALGÉRIE"),
+        ("tunisie", "TUNISIE"),
+        ("sénégal", "SÉNÉGAL"),
+        ("afrique du sud", "AFRIQUE DU SUD"),
+        ("cap-vert", "CAP-VERT"),
+        ("myanmar", "MYANMAR"),
+        ("bangladesh", "BANGLADESH"),
+        ("philippines", "PHILIPPINES"),
+        ("antarctique", "ANTARCTIQUE"),
+    ];
+    for (kw, label) in rules {
+        if text.contains(kw) {
+            return (*label).to_string();
+        }
+    }
+    default_country.to_string()
+}
+
+/// Découpe un texte proprement en 2 lignes équilibrées sans répéter la même phrase.
+pub fn split_news_two_lines(text: &str, max_len: usize) -> (String, String) {
+    split_two_lines("", text, max_len)
+}
+
 pub fn parse_live_news_text(raw: &str) -> Vec<DailyNewsEntry> {
     let mut out = Vec::new();
     for (i, line) in raw.lines().enumerate() {
-        let mut parts = line.splitn(2, '|');
-        let title = parts.next().unwrap_or("").trim().replace("&#x27;", "'").replace("&nbsp;", " ");
-        let desc = parts.next().unwrap_or("").trim().replace("&#x27;", "'").replace("&nbsp;", " ");
-        if title.is_empty() { continue; }
-        let (summary, detail) = if desc.chars().count() > 95 {
-            let split_at = desc.char_indices().nth(92).map(|(idx, _)| idx).unwrap_or(desc.len());
-            (format!("{}...", &desc[..split_at]), desc.to_string())
+        let cols: Vec<&str> = line.splitn(3, '|').collect();
+        let (country_raw, title, desc) = if cols.len() == 3 {
+            (cols[0].trim(), cols[1].trim(), cols[2].trim())
+        } else if cols.len() == 2 {
+            ("", cols[0].trim(), cols[1].trim())
         } else {
-            (desc.to_string(), format!("Source : Radio-Canada / Édition du jour · {}", desc))
+            continue;
+        };
+        let title = title.replace("&#x27;", "'").replace("&nbsp;", " ");
+        let desc = desc.replace("&#x27;", "'").replace("&nbsp;", " ");
+        if title.is_empty() { continue; }
+        let country = if country_raw.is_empty() {
+            infer_country_label(&title, &desc, "MONDE")
+        } else {
+            country_raw.to_uppercase()
+        };
+        let summary = if desc.chars().count() > 86 {
+            let mut cut = 0;
+            for (idx, ch) in desc.char_indices() {
+                if desc[..idx].chars().count() >= 82 { break; }
+                if ch == ' ' { cut = idx; }
+            }
+            let end = if cut > 20 { cut } else { desc.char_indices().nth(82).map(|(idx, _)| idx).unwrap_or(desc.len()) };
+            format!("{}...", desc[..end].trim())
+        } else {
+            desc.clone()
+        };
+        let detail = if desc.is_empty() {
+            format!("Dépêche internationale ({}) · Édition du jour.", country)
+        } else {
+            desc
         };
         out.push(DailyNewsEntry {
             code: format!("LIVE-{:02}", i + 1),
-            headline: title.to_string(),
+            country,
+            headline: title,
             summary,
             detail,
         });
@@ -689,7 +798,7 @@ pub fn parse_live_news_text(raw: &str) -> Vec<DailyNewsEntry> {
 
 pub fn load_daily_news_entries() -> (Vec<DailyNewsEntry>, bool) {
     #[cfg(target_os = "android")]
-    if let Ok(raw) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/news_live.txt") {
+    if let Ok(raw) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/news_live_v2.txt") {
         let parsed = parse_live_news_text(&raw);
         if !parsed.is_empty() {
             return (parsed, true);
@@ -697,11 +806,22 @@ pub fn load_daily_news_entries() -> (Vec<DailyNewsEntry>, bool) {
     }
     let fallback = CHALK_NEWS_45
         .iter()
-        .map(|n| DailyNewsEntry {
-            code: n.code.to_string(),
-            headline: n.headline.to_string(),
-            summary: n.summary.to_string(),
-            detail: n.detail.to_string(),
+        .map(|n| {
+            let default_c = match n.continent {
+                ContinentId::Africa => "AFRIQUE",
+                ContinentId::Asia => "ASIE",
+                ContinentId::Europe => "EUROPE",
+                ContinentId::Americas => "AMÉRIQUES",
+                ContinentId::Oceania => "OCÉANIE",
+                ContinentId::Antarctica => "ANTARCTIQUE",
+            };
+            DailyNewsEntry {
+                code: n.code.to_string(),
+                country: infer_country_label(n.headline, n.summary, default_c),
+                headline: n.headline.to_string(),
+                summary: n.summary.to_string(),
+                detail: n.detail.to_string(),
+            }
         })
         .collect();
     (fallback, false)
