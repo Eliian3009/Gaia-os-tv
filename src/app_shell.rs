@@ -436,12 +436,12 @@ impl AppShellState {
         self.solar_tour_progress = 0.0;
     }
 
-    /// Avance l'animation du tour solaire (24h en ~14s à vitesse constante homogène).
+    /// Avance l'animation du tour solaire (52 clés en ~18s à cadence uniforme) et retourne le décalage en secondes.
     pub fn tick_solar_tour(&mut self, dt: f32) -> i64 {
         if !self.solar_tour_active {
             return 0;
         }
-        self.solar_tour_progress += dt.max(0.001) / 14.0;
+        self.solar_tour_progress += dt.max(0.001) / 18.0;
         if self.solar_tour_progress >= 1.0 {
             self.solar_tour_active = false;
             self.solar_tour_progress = 0.0;

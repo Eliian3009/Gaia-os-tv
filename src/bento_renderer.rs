@@ -1136,11 +1136,14 @@ impl BentoRenderer {
             self.last_blur_weight = -999.0;
         }
 
+        let mut tex_changed = false;
         if idx_a != self.loaded_idx[0] && self.upload_ktx(gl, self.bg_tex[0], DIURNAL_PHASES[idx_a].file).is_ok() {
             self.loaded_idx[0] = idx_a;
+            tex_changed = true;
         }
         if idx_b != self.loaded_idx[1] && self.upload_ktx(gl, self.bg_tex[1], DIURNAL_PHASES[idx_b].file).is_ok() {
             self.loaded_idx[1] = idx_b;
+            tex_changed = true;
         }
         if !cfg!(target_os = "android") {
             let next_idx = (idx_b + 1) % DIURNAL_PHASES.len();
@@ -1149,8 +1152,8 @@ impl BentoRenderer {
         gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(self.shared_ubo));
 
         // 1. Fond diurne 1080p en cache (bg_cache_fbo) + Dual Kawase pyramide (240x135 -> 480x270)
-        // Recalculé uniquement si la caméra bouge, le blend/exposition change, ou s'il y a neige/pluie active.
-        let need_bg = (weight - self.last_blur_weight).abs() > 0.005
+        let need_bg = tex_changed
+            || (weight - self.last_blur_weight).abs() > 0.005
             || (exposure - self.last_blur_exposure).abs() > 0.01
             || (cam[0] - self.last_blur_cam[0]).abs() > 0.005
             || (cam[1] - self.last_blur_cam[1]).abs() > 0.005
