@@ -71,6 +71,77 @@ flowchart LR
 
 ---
 
+## 🗂️ Arborescence du Projet (`gaia-native`)
+
+```text
+C:\GAIA-TV\gaia-native/
+├── Cargo.toml                         # Manifeste Rust (ARMv7 + LTO)
+├── README.md                          # Documentation complète & captures
+├── deploy_and_verify.ps1              # Compilation, packaging APK & audit ADB TV
+├── docs/
+│   ├── decisions/
+│   │   └── 0001-doom-lancement.md
+│   └── screenshots/
+│       ├── home_bento_tv.png
+│       ├── screensaver_washi_news.png
+│       ├── webremote_top_dpad_cast.png
+│       └── webremote_store_modules90.png
+├── app/src/main/
+│   ├── AndroidManifest.xml            # Permissions TV, HOME Launcher, REQUEST_INSTALL_PACKAGES
+│   ├── assets/                        # Textures raw_rgba & atlas
+│   └── java/org/gaiatv/gaia/
+│       ├── MainActivity.java          # Pont JNI, IPC @gaia_tv_ipc, HDMI, AudioManager, Store DL, RetroArch
+│       ├── GaiaHomeInterceptorService.java
+│       ├── BootReceiver.java
+│       ├── NativeBridge.java
+│       └── RestartActivity.java
+├── assets/
+│   ├── diurnal_ktx_4k/                # Mont Fuji 4K (13 créneaux ETC2/KTX)
+│   ├── diurnal_dandadan_ktx_4k/       # Dan Da Dan 4K (13 créneaux ETC2/KTX)
+│   └── earth_{day,night}_2048x1024.raw_rgb
+└── src/
+    ├── lib.rs                         # Point d'entrée android_main, serveur WebRemote :8080, Open Store
+    ├── Noyau UI & Rendu 4K
+    │   ├── app_shell.rs               # État shell, navigation, cycle diurne
+    │   ├── bento_layout.rs            # Grille Bento 1920×1080 & navigation D-Pad
+    │   ├── bento_renderer.rs          # Cartes Glassmorphism & thèmes 4K diurnes
+    │   ├── renderer.rs                # Batcher UI 0-alloc, veille Washi Sumi-e, HUD
+    │   ├── render_advanced.rs         # Dual Kawase, KTX2, UBO, TBDR
+    │   ├── color_grading.rs           # CAS, dithering, daltonisme, DRS
+    │   ├── font_renderer.rs           # Rendu texte atlas MSDF/bitmap
+    │   ├── hud_data.rs / hud_overlay.rs
+    │   ├── folders.rs / folder_*.rs   # Tiroirs & catalogues Bento
+    │   └── pvs_culling.rs / spring2d.rs / camera_dynamics.rs
+    ├── Astronomie, Météo & Veille
+    │   ├── solar_globe.rs             # Globe 3D, Planétarium J2000, anneaux Saturne, ISS QC, aurores
+    │   ├── astro_events.rs            # Phases lunaires & événements célestes
+    │   ├── day_cycle.rs               # Cycle solaire Québec
+    │   ├── earth_screensaver.rs       # Veille Terre 2K interactive
+    │   ├── chalkboard_news.rs         # 45 dépêches & mode veille
+    │   ├── live_weather.rs            # Synchro Open-Meteo Québec
+    │   └── live_calendar.rs           # Synchro Google Calendar
+    ├── Audio DSP & Bien-être
+    │   ├── audio.rs / audio_music.rs / audio_spectrum.rs
+    │   ├── room_acoustics.rs          # EQ, DRC nuit, Virtual Bass, Ducking
+    │   ├── generative_music.rs / binaural_engine.rs / mod_tracker.rs
+    │   └── breathing_zen.rs / pomodoro_focus.rs / sumie_physics.rs
+    ├── Jeux, Émulateurs & Moteur DOOM
+    │   ├── app_grid.rs                # Hub 36 jeux & scanner ROMs/WADs USB/local
+    │   ├── libretro_bridge.rs         # Pont Libretro ARMv7
+    │   ├── radial_ui.rs               # Menu radial & Biblio ROMs TV
+    │   └── doom1993.rs / doom_fps.rs / doom_wad.rs / doom_physics.rs / wad_textures.rs
+    └── Système, Réseau & Persistance
+        ├── modules_90.rs              # 90 modules (6×15), persistance modules90.bin, WOL
+        ├── convars.rs                 # Console ConVars live
+        ├── gaia_persist.rs            # Persistance binaire bytemuck & SafeMode
+        ├── ipc_ram.rs / jni_bridge.rs # IPC @gaia_tv_ipc & capacités JNI
+        ├── powervr_cache.rs / thermal_governor.rs / frame_profiler.rs
+        ├── mdns_responder.rs / mqtt_lite.rs / wol.rs
+        └── profiles.rs / presence_habits.rs / ring_log.rs
+```
+
+---
+
 ## 📊 Tableaux Récapitulatifs
 
 ### A. Modules Principaux du Cœur Rust (`src/`)
