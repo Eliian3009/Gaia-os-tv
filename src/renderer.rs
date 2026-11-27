@@ -4471,6 +4471,9 @@ void main() {
     } else if (u_colorblind == 3) {
         rgb = mat3(0.950,0.000,0.000, 0.050,0.433,0.475, 0.000,0.567,0.525) * rgb;
     }
+    // Assombrissement ardoise très foncée (préserve les silhouettes Sumi-e + contraste maximal)
+    float bot_dim = mix(1.0, 0.58, smoothstep(0.40, 0.95, v_uv.y));
+    rgb = rgb * vec3(0.22, 0.25, 0.30) * bot_dim;
     o_col = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }"#;
         let prog = compile_washi_prog(gl, bg_vs, bg_fs);
@@ -4490,10 +4493,10 @@ void main() {
     float d = sdRoundBox(v_local, u_card_px * 0.5 - vec2(1.5), u_radius);
     float fill_a = 1.0 - smoothstep(-1.0, 1.0, d);
     float border_a = smoothstep(1.35, 0.25, abs(d));
-    vec3 fill_rgb = vec3(0.063, 0.059, 0.051);
+    vec3 fill_rgb = vec3(0.035, 0.040, 0.048);
     vec3 border_rgb = vec3(0.76, 0.63, 0.41);
     vec3 rgb = mix(fill_rgb, border_rgb, border_a * 0.72);
-    float alpha = max(fill_a * 0.76, border_a * 0.62);
+    float alpha = max(fill_a * 0.86, border_a * 0.66);
     o_col = vec4(rgb, alpha);
 }"#;
         let card_prog = compile_washi_prog(gl, card_vs, card_fs);
