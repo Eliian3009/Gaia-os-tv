@@ -655,6 +655,13 @@ public class MainActivity extends NativeActivity {
                 launchStockTvLauncher();
                 return true;
             }
+            if (code == KeyEvent.KEYCODE_BUTTON_MODE) {
+                if (isDown && event.getRepeatCount() == 0) {
+                    triggerControllerHaptic(event.getDevice(), 25, 120);
+                    NativeBridge.nativeOnKeyDown(code);
+                }
+                return true;
+            }
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 switch (code) {
                     case KeyEvent.KEYCODE_DPAD_LEFT:

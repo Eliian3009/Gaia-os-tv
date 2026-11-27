@@ -2858,7 +2858,10 @@ impl GaiaApp {
                     self.refresh_hud_buffers();
                 }
                 16 => {
-                    if self.radial_state.active {
+                    if self.in_doom_fps {
+                        doom_fps::release_all_keys();
+                        self.in_doom_fps = false;
+                    } else if self.radial_state.active {
                         self.radial_state.close_and_reset_inputs();
                     } else {
                         self.radial_state.open();
@@ -3371,6 +3374,10 @@ pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativeOnKeyDown(
             22 => st.on_dpad(1, 0, now),
             23 | 66 | 96 => st.on_select(now),
             4 | 97 | 111 => st.on_back(now),
+            110 => {
+                st.touch(now);
+                REMOTE_PENDING_CMD.store(16, Ordering::Relaxed);
+            }
             _ => st.touch(now),
         }
     }
