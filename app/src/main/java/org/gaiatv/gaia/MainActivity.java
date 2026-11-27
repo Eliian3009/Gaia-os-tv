@@ -321,6 +321,10 @@ public class MainActivity extends NativeActivity {
                                     pos = e + 7;
                                     String title = extractXmlTag(itemXml, "title");
                                     String desc = extractXmlTag(itemXml, "description");
+                                    String content = extractXmlTag(itemXml, "content:encoded");
+                                    if (content.length() > desc.length() + 30) {
+                                        desc = content;
+                                    }
                                     if (!title.isEmpty()) {
                                         if (desc.isEmpty()) desc = "Actualité internationale · Édition du jour.";
                                         String country = detectCountryTag(title + " " + desc, defaultRegion);

@@ -4666,7 +4666,7 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
     // Séparateurs fins dans la carte météo et la carte nouvelles
     batcher.begin();
     batcher.push_px_quad(card_x + 32.0, wx_y + 252.0, card_w - 64.0, 1.0, vp_w, vp_h, [0.77, 0.65, 0.43, 0.30]);
-    batcher.push_px_quad(nw_x + 32.0, nw_y + 226.0, nw_w - 64.0, 1.0, vp_w, vp_h, [0.77, 0.65, 0.43, 0.28]);
+    batcher.push_px_quad(nw_x + 32.0, nw_y + 186.0, nw_w - 64.0, 1.0, vp_w, vp_h, [0.77, 0.65, 0.43, 0.28]);
     batcher.flush(gl);
 
     let wx = crate::live_weather::read_live_weather_snapshot();
@@ -4752,7 +4752,7 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
         }
         draw_text_fn(hdr_buf.as_str(), nw_x + 32.0, nw_y + 24.0, 1.05, gold_txt);
 
-        // Dépêche à la Une (Badge Pays + Titre wrappé sans débordement + Corps sur 1-2 lignes)
+        // Titre de la publication + Description très courte (au-dessus du séparateur)
         let mut top_title = StackBuf::<160>::new();
         {
             use core::fmt::Write;
@@ -4760,35 +4760,22 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
         }
         let (t1, t2) = crate::chalkboard_news::split_news_two_lines(top_title.as_str(), 64);
         if t2.is_empty() {
-            draw_text_fn(&t1, nw_x + 32.0, nw_y + 66.0, 1.36, ivory);
-            let (d1, d2) = crate::chalkboard_news::split_news_two_lines(&cur.detail, 88);
-            draw_text_fn(&d1, nw_x + 32.0, nw_y + 116.0, 1.12, [0.95, 0.86, 0.66, 0.96]);
-            if !d2.is_empty() {
-                draw_text_fn(&d2, nw_x + 32.0, nw_y + 156.0, 1.10, ivory_soft);
-            }
+            draw_text_fn(&t1, nw_x + 32.0, nw_y + 64.0, 1.38, ivory);
+            draw_text_fn(&cur.summary, nw_x + 32.0, nw_y + 122.0, 1.06, [0.95, 0.86, 0.66, 0.96]);
         } else {
-            draw_text_fn(&t1, nw_x + 32.0, nw_y + 60.0, 1.28, ivory);
-            draw_text_fn(&t2, nw_x + 32.0, nw_y + 98.0, 1.28, ivory);
-            let (d1, d2) = crate::chalkboard_news::split_news_two_lines(&cur.detail, 90);
-            draw_text_fn(&d1, nw_x + 32.0, nw_y + 144.0, 1.06, [0.95, 0.86, 0.66, 0.96]);
-            if !d2.is_empty() {
-                draw_text_fn(&d2, nw_x + 32.0, nw_y + 180.0, 1.04, ivory_soft);
-            }
+            draw_text_fn(&t1, nw_x + 32.0, nw_y + 56.0, 1.26, ivory);
+            draw_text_fn(&t2, nw_x + 32.0, nw_y + 94.0, 1.26, ivory);
+            draw_text_fn(&cur.summary, nw_x + 32.0, nw_y + 138.0, 1.02, [0.95, 0.86, 0.66, 0.96]);
         }
 
-        // 3 autres dépêches du monde en dessous avec indication du pays (tronquées proprement)
-        for row in 1..=3usize {
-            if row >= n_len { break; }
-            let item = &news_list[(base_idx + row) % n_len];
-            let ry = nw_y + 240.0 + ((row - 1) as f32) * 76.0;
-            let mut full_row = StackBuf::<160>::new();
-            {
-                use core::fmt::Write;
-                let _ = write!(full_row, "[{}] {}", item.country, item.headline);
+        // 4 lignes en dessous : Synthèse complète de l'article
+        draw_text_fn("SYNTHÈSE DE L'ARTICLE", nw_x + 32.0, nw_y + 202.0, 0.86, gold_txt);
+        let synth_lines = crate::chalkboard_news::wrap_news_4_lines(&cur.detail, 86);
+        for (idx, line) in synth_lines.iter().enumerate() {
+            if !line.is_empty() {
+                let ly = nw_y + 242.0 + (idx as f32) * 52.0;
+                draw_text_fn(line, nw_x + 32.0, ly, 1.14, ivory_soft);
             }
-            let (r_fit, _) = crate::chalkboard_news::split_news_two_lines(full_row.as_str(), 76);
-            draw_text_fn(&r_fit, nw_x + 32.0, ry, 1.14, ivory);
-            draw_text_fn(&item.summary, nw_x + 32.0, ry + 34.0, 0.96, [0.80, 0.77, 0.71, 0.92]);
         }
     }
 }

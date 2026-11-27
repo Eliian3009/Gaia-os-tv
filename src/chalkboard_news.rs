@@ -750,6 +750,42 @@ pub fn split_news_two_lines(text: &str, max_len: usize) -> (String, String) {
     split_two_lines("", text, max_len)
 }
 
+/// Découpe une synthèse complète en 4 lignes maximum sans couper les mots.
+pub fn wrap_news_4_lines(text: &str, max_len: usize) -> [String; 4] {
+    let mut lines: [String; 4] = Default::default();
+    let mut rest = text.trim();
+    for idx in 0..4 {
+        if rest.is_empty() {
+            break;
+        }
+        if rest.chars().count() <= max_len {
+            lines[idx] = rest.to_string();
+            break;
+        }
+        if idx == 3 {
+            // 4e ligne : tronquer proprement avec "..."
+            let limit = max_len.saturating_sub(3);
+            let mut cut = 0;
+            for (b_idx, ch) in rest.char_indices() {
+                if rest[..b_idx].chars().count() > limit { break; }
+                if ch == ' ' { cut = b_idx; }
+            }
+            let end = if cut > 12 { cut } else { rest.char_indices().nth(limit).map(|(b, _)| b).unwrap_or(rest.len()) };
+            lines[idx] = format!("{}...", rest[..end].trim());
+            break;
+        }
+        let mut cut = 0;
+        for (b_idx, ch) in rest.char_indices() {
+            if rest[..b_idx].chars().count() > max_len { break; }
+            if ch == ' ' { cut = b_idx; }
+        }
+        let end = if cut > 10 { cut } else { rest.char_indices().nth(max_len).map(|(b, _)| b).unwrap_or(rest.len()) };
+        lines[idx] = rest[..end].trim().to_string();
+        rest = rest[end..].trim();
+    }
+    lines
+}
+
 pub fn parse_live_news_text(raw: &str) -> Vec<DailyNewsEntry> {
     let mut out = Vec::new();
     for (i, line) in raw.lines().enumerate() {
@@ -769,19 +805,23 @@ pub fn parse_live_news_text(raw: &str) -> Vec<DailyNewsEntry> {
         } else {
             country_raw.to_uppercase()
         };
-        let summary = if desc.chars().count() > 86 {
+        // Description très courte (1re phrase ou ~76 caractères max)
+        let first_sentence = desc.split(". ").next().unwrap_or(&desc).trim();
+        let short_src = if first_sentence.len() >= 20 { first_sentence } else { desc.as_str() };
+        let summary = if short_src.chars().count() > 76 {
             let mut cut = 0;
-            for (idx, ch) in desc.char_indices() {
-                if desc[..idx].chars().count() >= 82 { break; }
+            for (idx, ch) in short_src.char_indices() {
+                if short_src[..idx].chars().count() >= 73 { break; }
                 if ch == ' ' { cut = idx; }
             }
-            let end = if cut > 20 { cut } else { desc.char_indices().nth(82).map(|(idx, _)| idx).unwrap_or(desc.len()) };
-            format!("{}...", desc[..end].trim())
+            let end = if cut > 16 { cut } else { short_src.char_indices().nth(73).map(|(idx, _)| idx).unwrap_or(short_src.len()) };
+            format!("{}...", short_src[..end].trim())
         } else {
-            desc.clone()
+            short_src.to_string()
         };
-        let detail = if desc.is_empty() {
-            format!("Dépêche internationale ({}) · Édition du jour.", country)
+        // Synthèse complète sur 4 lignes
+        let detail = if desc.chars().count() < 110 {
+            format!("{} — Dépêche internationale ({}) issue de l'édition du jour, sélectionnée pour le mode veille GAIA-TV.", desc, country)
         } else {
             desc
         };
@@ -815,12 +855,13 @@ pub fn load_daily_news_entries() -> (Vec<DailyNewsEntry>, bool) {
                 ContinentId::Oceania => "OCÉANIE",
                 ContinentId::Antarctica => "ANTARCTIQUE",
             };
+            let country = infer_country_label(n.headline, n.summary, default_c);
             DailyNewsEntry {
                 code: n.code.to_string(),
-                country: infer_country_label(n.headline, n.summary, default_c),
+                country: country.clone(),
                 headline: n.headline.to_string(),
                 summary: n.summary.to_string(),
-                detail: n.detail.to_string(),
+                detail: format!("{} {} — Zone {} · Synthèse hors-ligne GAIA-TV.", n.summary, n.detail, country),
             }
         })
         .collect();
