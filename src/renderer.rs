@@ -4455,15 +4455,38 @@ out vec4 o_col;
 void main() {
     vec2 ts = vec2(1.0 / 640.0, 1.0 / 360.0);
     vec3 c = texture(u_tex, v_uv).rgb;
-    vec3 n = texture(u_tex, v_uv + vec2(0.0, -ts.y)).rgb;
-    vec3 s = texture(u_tex, v_uv + vec2(0.0,  ts.y)).rgb;
-    vec3 w = texture(u_tex, v_uv + vec2(-ts.x, 0.0)).rgb;
-    vec3 e = texture(u_tex, v_uv + vec2( ts.x, 0.0)).rgb;
-    vec3 mn = min(c, min(min(n, s), min(w, e)));
-    vec3 mx = max(c, max(max(n, s), max(w, e)));
-    vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
-    vec3 wt = -0.14 * sqrt(amp);
-    vec3 rgb = clamp((c + (n + s + w + e) * wt) / (1.0 + 4.0 * wt), 0.0, 1.0);
+    vec3 n = texture(u_tex, v_uv + vec2(0.0, -ts.y * 1.6)).rgb;
+    vec3 s = texture(u_tex, v_uv + vec2(0.0,  ts.y * 1.6)).rgb;
+    vec3 w = texture(u_tex, v_uv + vec2(-ts.x * 1.6, 0.0)).rgb;
+    vec3 e = texture(u_tex, v_uv + vec2( ts.x * 1.6, 0.0)).rgb;
+    vec3 lw = vec3(0.299, 0.587, 0.114);
+    float hc = dot(c, lw), hn = dot(n, lw), hs = dot(s, lw), hw = dot(w, lw), he = dot(e, lw);
+
+    // Gradient & rainures sculptées le long des crêtes de montagnes et bambous
+    vec2 grad = vec2(he - hw, hs - hn);
+    float ridge = length(grad);
+    float groove = smoothstep(0.035, 0.16, ridge);
+
+    // Grain naturel de pierre d'ardoise clivée (strates horizontales + micro-relief)
+    float st_hash = fract(sin(dot(floor(v_uv * vec2(320.0, 180.0)), vec2(12.9898, 78.233))) * 43758.5453);
+    float strata = sin(v_uv.y * 210.0 + sin(v_uv.x * 18.0) * 1.8) * 0.12 + (st_hash - 0.5) * 0.10;
+    vec3 normal = normalize(vec3(-grad.x * 11.0 + strata * 0.25, -grad.y * 11.0 + strata * 0.35, 1.0));
+
+    // Éclairage rasant + brillance humide (pierre mouillée & peinture fraîche)
+    vec3 L = normalize(vec3(-0.48, -0.58, 0.66));
+    vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+    float diff = clamp(dot(normal, L) * 0.72 + 0.34, 0.18, 1.08);
+    float wet_spec = pow(max(dot(normal, H), 0.0), 36.0);
+
+    // Base ardoise sombre humide + occlusion des rainures gravées
+    float bot_dim = mix(1.0, 0.72, smoothstep(0.40, 0.95, v_uv.y));
+    vec3 slate_stone = (vec3(0.055, 0.062, 0.072) + vec3(0.025, 0.028, 0.034) * strata) * diff * (1.0 - groove * 0.58) * bot_dim;
+
+    // Peinture blanche fraîche posée à la main suivant les parties sculptées
+    float paint_mask = smoothstep(0.40, 0.86, hc);
+    vec3 hand_paint = mix(vec3(0.62, 0.66, 0.72), vec3(0.84, 0.86, 0.90), paint_mask) * paint_mask * mix(0.55, 1.0, smoothstep(0.35, 0.95, v_uv.y));
+    vec3 rgb = slate_stone + hand_paint * (0.65 + 0.35 * diff) + vec3(0.75, 0.82, 0.92) * wet_spec * (0.28 + 0.48 * paint_mask + 0.30 * groove);
+
     if (u_colorblind == 1) {
         rgb = mat3(0.625,0.700,0.000, 0.375,0.300,0.300, 0.000,0.000,0.700) * rgb;
     } else if (u_colorblind == 2) {
@@ -4471,13 +4494,6 @@ void main() {
     } else if (u_colorblind == 3) {
         rgb = mat3(0.950,0.000,0.000, 0.050,0.433,0.475, 0.000,0.567,0.525) * rgb;
     }
-    // Ardoise très foncée + accentuation des traits de peinture blanche Sumi-e
-    float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
-    float white_ink = smoothstep(0.42, 0.88, luma);
-    float bot_dim = mix(1.0, 0.62, smoothstep(0.40, 0.95, v_uv.y));
-    vec3 dark_slate = rgb * vec3(0.18, 0.21, 0.26) * bot_dim;
-    vec3 white_brush = vec3(0.72, 0.76, 0.82) * white_ink * mix(0.65, 1.05, smoothstep(0.35, 0.95, v_uv.y));
-    rgb = dark_slate + white_brush;
     o_col = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }"#;
         let prog = compile_washi_prog(gl, bg_vs, bg_fs);
