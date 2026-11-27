@@ -145,25 +145,38 @@ pub fn compute_quebec_solar_cycle(secs: i64) -> (usize, usize, f32, f32, u16, f3
     let naut_t = 1.15;
     let astro_t = 1.85;
 
-    // 13 phases clés réelles (alignées pixel-à-pixel sur 00..12) pour des transitions continues et homogènes sans palier mort
-    let milestones: [(f32, usize); 14] = [
-        (0.0, 24),
+    // 26 phases continues (13 clés + 13 images de transition intermédiaires 00b..12b alignées pixel-à-pixel)
+    let milestones: [(f32, usize); 27] = [
+        (0.0, 25),
         (1.5, 0),
+        (2.75, 1),
         (sunrise - astro_t, 2),
+        (sunrise - (astro_t + naut_t) * 0.5, 3),
         (sunrise - naut_t, 4),
+        (sunrise - (naut_t + civil_t) * 0.5, 5),
         (sunrise - civil_t, 6),
-        (sunrise + h0 * 0.20, 8),
+        (sunrise, 7),
+        (sunrise + h0 * 0.40, 8),
+        (sunrise + h0 * 0.70, 9),
         (12.0, 10),
+        (12.0 + h0 * 0.22, 11),
         (12.0 + h0 * 0.45, 12),
+        (12.0 + h0 * 0.65, 13),
         (sunset - 0.75, 14),
+        (sunset - 0.38, 15),
         (sunset, 16),
+        (sunset + civil_t * 0.5, 17),
         (sunset + civil_t, 18),
+        (sunset + (civil_t + naut_t) * 0.5, 19),
         (sunset + naut_t, 20),
+        (sunset + (naut_t + astro_t) * 0.5, 21),
         (sunset + astro_t, 22),
-        (24.0, 24),
+        (22.0, 23),
+        (23.5, 24),
+        (24.0, 25),
     ];
 
-    let mut a = 24usize;
+    let mut a = 25usize;
     let mut b = 0usize;
     let mut t_blend = 0.0f32;
 
@@ -179,12 +192,12 @@ pub fn compute_quebec_solar_cycle(secs: i64) -> (usize, usize, f32, f32, u16, f3
         }
     }
     if solar_time > milestones[milestones.len() - 1].0 {
-        a = 24;
+        a = 25;
         b = 0;
         t_blend = 0.0;
     }
 
-    // Interpolation linéaire homogène (vitesse constante sans à-coups ni arrêts entre les 13 phases)
+    // Interpolation linéaire homogène à vitesse constante sur les 26 phases
     let hermite = t_blend;
     let insolation = if alpha_deg > 0.0 {
         (sin_alpha.max(0.0) * 0.85 + 0.15).clamp(0.15, 1.0)
