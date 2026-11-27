@@ -717,9 +717,7 @@ void main() {
     vec3 vibrant = mix(vec3(luma), bg, 1.18) * 0.92;
 
     float grain = (ign(gl_FragCoord.xy) - 0.5) * 0.010;
-    // Givre très discret uniquement sur le biseau extérieur
-    float frost_crystal = smoothstep(0.78, 0.99, ign(floor(gl_FragCoord.xy * 0.5))) * edge_band * 0.015;
-    vec3 glass = mix(vibrant, u_tint_rgb, u_tint_alpha) + grain + vec3(0.82, 0.92, 1.0) * frost_crystal;
+    vec3 glass = mix(vibrant, u_tint_rgb, u_tint_alpha) + grain;
 
     // Liseré spéculaire directionnel & Anneau de focus néon VisionOS 4K
     vec2 light_dir = normalize(u_sun_pos - screen_uv);

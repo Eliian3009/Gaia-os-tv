@@ -1990,15 +1990,7 @@ void main() {
     float grain = (hash21(floor(gl_FragCoord.xy)) - 0.5) * 0.012;
     vec3 col = mix(glass_bg, v_tint.rgb, clamp(v_tint.a + 0.18, 0.20, 0.74)) + grain;
 
-    // 4) Reflet givre subtil sur l'arête uniquement (non envahissant)
-    if (u_frost_intensity > 0.02) {
-        float frost_edge = smoothstep(-10.0, -1.0, d);
-        float crystal = hash21(floor(v_local_px * 0.45)) * 0.55 + hash21(floor(v_local_px * 0.16)) * 0.45;
-        float frost_mask = frost_edge * smoothstep(0.55, 0.92, crystal) * u_frost_intensity;
-        col = mix(col, vec3(0.84, 0.93, 1.0), frost_mask * 0.14);
-    }
-
-    // 5) Reflet directionnel solaire + éclat des gouttes
+    // 4) Reflet directionnel solaire + éclat des gouttes
     float sun_glint = pow(max(dot(normalize(v_local_px + vec2(0.001)), sun_vec), 0.0), 3.0) * edge_zone;
     col += vec3(1.0, 0.95, 0.86) * (sun_glint * (0.18 + 0.22 * u_focus) + drop_spec * 0.55);
 
@@ -2581,9 +2573,7 @@ pub unsafe fn render_live_home_ui(
     gl.use_program(Some(pipe.glass_prog));
     gl.active_texture(glow::TEXTURE0);
     gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
-    let weather_temp_c = if weather.ready { weather.current_temp_c } else { 0.0 };
-    let frost_intensity = ((0.0 - weather_temp_c) / 8.0).clamp(0.0, 1.0);
-    pipe.glass_u.upload_weather(gl, t, weather_rain, frost_intensity);
+    pipe.glass_u.upload_weather(gl, t, weather_rain, 0.0);
 
     // A & B: Vignettes Vidéos & Sous-tuiles Modules rendues nativement en verre dépoli (BentoRenderer) et affiches HD (HudOverlay)
 
@@ -3662,9 +3652,7 @@ pub unsafe fn render_large_glass_folder_modal(
         } else {
             (0.0, 0.0, 0.15)
         };
-        let weather_temp_c = if weather.ready { weather.current_temp_c } else { 0.0 };
-        let frost_intensity = ((0.0 - weather_temp_c) / 8.0).clamp(0.0, 1.0);
-        pipe.glass_u.upload_weather(gl, t, weather_rain, frost_intensity);
+        pipe.glass_u.upload_weather(gl, t, weather_rain, 0.0);
     }
     pipe.glass_u.upload_sun(gl, 0.42, [0.035, 0.055, 0.10], 0.56 * modal_tf.alpha, panel_w, panel_h, 34.0 * sy, vp_w, vp_h, atmo.sun_pos_uv);
     batcher.begin();
