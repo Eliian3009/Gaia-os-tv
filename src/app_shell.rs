@@ -653,11 +653,15 @@ impl AppShellState {
             if self.header_focus.is_none() {
                 let next = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Up);
                 if next == self.selected_tile {
-                    self.header_focus = Some(match self.selected_tile {
-                        0 => 0,
-                        1 => 1,
-                        _ => 2,
-                    });
+                    // Rangée 1 (0,1,2) → header ; rangée 2 (5,6,7) → rangée 1
+                    match self.selected_tile {
+                        7 => self.selected_tile = 0, // Apps → Vidéos
+                        5 => self.selected_tile = 1, // GAIA Modules → Jeux
+                        6 => self.selected_tile = 2, // Paramètres → Sources TV
+                        0 => self.header_focus = Some(0),
+                        1 => self.header_focus = Some(1),
+                        _ => self.header_focus = Some(2),
+                    }
                 } else {
                     self.selected_tile = next;
                 }
@@ -681,10 +685,11 @@ impl AppShellState {
 
         if self.view_mode == ViewMode::HomeGrid {
             if let Some(hf) = self.header_focus.take() {
+                // header → rangée 1 (Vidéos/Jeux/Sources TV)
                 self.selected_tile = match hf {
-                    0 => 0,
-                    1 => 1,
-                    _ => 2,
+                    0 => 0, // QR   → Vidéos
+                    1 => 1, // 24h  → Jeux
+                    _ => 2, // 3D   → Sources TV
                 };
             } else {
                 self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Down);
