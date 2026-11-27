@@ -4391,7 +4391,7 @@ pub const WORLD_TELEMETRY_ITEMS: [WorldNewsItem; 6] = [
 
 
 
-static WASHI_BG_BYTES: &[u8] = include_bytes!("../assets/washi_sumie_640x360.raw_rgba");
+static WASHI_BG_BYTES: &[u8] = include_bytes!("../assets/slate_v1_1280x720.raw_rgba");
 
 struct WashiBgPipeline {
     tex: glow::Texture,
@@ -4437,8 +4437,8 @@ unsafe fn ensure_washi_pipe(gl: &glow::Context) -> &'static WashiBgPipeline {
             glow::TEXTURE_2D,
             0,
             glow::RGBA8 as i32,
-            640,
-            360,
+            1280,
+            720,
             0,
             glow::RGBA,
             glow::UNSIGNED_BYTE,
@@ -4452,56 +4452,14 @@ uniform sampler2D u_tex;
 uniform int u_colorblind;
 in vec2 v_uv;
 out vec4 o_col;
-float s_hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-float s_noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(s_hash(i), s_hash(i + vec2(1.0, 0.0)), u.x),
-        mix(s_hash(i + vec2(0.0, 1.0)), s_hash(i + vec2(1.0, 1.0)), u.x),
-        u.y
-    );
-}
 void main() {
-    vec2 ts = vec2(1.0 / 640.0, 1.0 / 360.0) * 2.4;
-    vec3 lw = vec3(0.299, 0.587, 0.114);
-    float hc = dot(texture(u_tex, v_uv).rgb, lw);
-    float hn = dot(texture(u_tex, v_uv + vec2(0.0, -ts.y)).rgb, lw);
-    float hs = dot(texture(u_tex, v_uv + vec2(0.0,  ts.y)).rgb, lw);
-    float hw = dot(texture(u_tex, v_uv + vec2(-ts.x, 0.0)).rgb, lw);
-    float he = dot(texture(u_tex, v_uv + vec2( ts.x, 0.0)).rgb, lw);
-    float h_smooth = (hc * 2.0 + hn + hs + hw + he) / 6.0;
+    // Photo argentique 35mm d'une véritable dalle d'ardoise humide sculptée en bas-relief (montagnes en bas, jade noir & blanc minéral)
+    vec3 tex_col = texture(u_tex, v_uv).rgb;
 
-    // Clivage naturel lisse de vraie ardoise (fBm 2 octaves étirées horizontalement, 0 grain bruité)
-    float slate_a = s_noise(v_uv * vec2(4.0, 18.0));
-    float slate_b = s_noise(v_uv * vec2(11.0, 46.0));
-    float strata = (slate_a * 0.65 + slate_b * 0.35) - 0.5;
-
-    // Relief bas-relief uniquement sur les vraies formes sculptées (montagnes & bambous)
-    vec2 grad = vec2(he - hw, hs - hn);
-    float ridge = length(grad);
-    float groove = smoothstep(0.075, 0.24, ridge);
-    vec3 normal = normalize(vec3(-grad.x * 6.5 + strata * 0.14, -grad.y * 6.5 + strata * 0.22, 1.0));
-
-    // Éclairage naturel doux de pierre humide (lumière diffuse + reflet soyeux Fresnel)
-    vec3 L = normalize(vec3(-0.42, -0.56, 0.71));
-    vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
-    float diff = clamp(dot(normal, L) * 0.55 + 0.48, 0.24, 1.05);
-    float wet_sheen = pow(max(dot(normal, H), 0.0), 22.0) * 0.22;
-    float fresnel = pow(1.0 - max(normal.z, 0.0), 2.2) * 0.18;
-
-    // Pierre d'ardoise sombre réaliste + ombre dans les rainures gravées
-    float bot_dim = mix(1.0, 0.78, smoothstep(0.45, 0.95, v_uv.y));
-    vec3 stone_base = vec3(0.048, 0.053, 0.062) + vec3(0.022, 0.024, 0.028) * strata;
-    vec3 slate_col = stone_base * diff * (1.0 - groove * 0.45) * bot_dim;
-
-    // Peinture minérale blanche posée à la main sur les reliefs des montagnes
-    float paint = smoothstep(0.42, 0.86, h_smooth);
-    vec3 pigment = vec3(0.84, 0.85, 0.87) * paint * (0.55 + 0.45 * diff) * mix(0.55, 0.95, smoothstep(0.35, 0.95, v_uv.y));
-    vec3 rgb = slate_col + pigment + vec3(0.70, 0.76, 0.84) * (wet_sheen + fresnel) * (0.45 + 0.55 * paint);
+    // Profondeur d'ardoise mouillée fidèle à la photo + léger vignettage TV
+    vec2 centered = v_uv * 2.0 - 1.0;
+    float vignette = clamp(1.0 - dot(centered, centered) * 0.14, 0.78, 1.0);
+    vec3 rgb = pow(max(tex_col, vec3(0.0)), vec3(1.06)) * vignette;
 
     if (u_colorblind == 1) {
         rgb = mat3(0.625,0.700,0.000, 0.375,0.300,0.300, 0.000,0.000,0.700) * rgb;
@@ -4529,10 +4487,10 @@ void main() {
     float d = sdRoundBox(v_local, u_card_px * 0.5 - vec2(1.5), u_radius);
     float fill_a = 1.0 - smoothstep(-1.0, 1.0, d);
     float border_a = smoothstep(1.35, 0.25, abs(d));
-    vec3 fill_rgb = vec3(0.035, 0.040, 0.048);
+    vec3 fill_rgb = vec3(0.030, 0.034, 0.042);
     vec3 border_rgb = vec3(0.76, 0.63, 0.41);
     vec3 rgb = mix(fill_rgb, border_rgb, border_a * 0.72);
-    float alpha = max(fill_a * 0.86, border_a * 0.66);
+    float alpha = max(fill_a * 0.76, border_a * 0.66);
     o_col = vec4(rgb, alpha);
 }"#;
         let card_prog = compile_washi_prog(gl, card_vs, card_fs);
