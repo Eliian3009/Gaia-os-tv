@@ -253,6 +253,27 @@ pub fn compute_planets_quebec(d_j2000: f64, utc_hours: f64) -> [PlanetEphemeris;
     out
 }
 
+/// Positions 3D héliocentriques compressées pour le raymarcher Système Solaire (0=Mercure..7=Neptune, Terre=2)
+pub fn compute_solar_system_3d(d_j2000: f64) -> [[f32; 4]; 8] {
+    // (L0_deg, n_deg_per_day, orbit_scene_r, planet_radius, incl_rad)
+    const ORBITS: [(f64, f64, f32, f32, f32); 8] = [
+        (252.251, 4.092339, 1.15, 0.08, 0.12), // Mercure
+        (181.980, 1.602130, 1.65, 0.13, 0.06), // Vénus
+        (100.464, 0.985609, 2.25, 0.15, 0.00), // Terre
+        (355.453, 0.524033, 2.90, 0.11, 0.03), // Mars
+        ( 34.404, 0.083091, 3.85, 0.34, 0.02), // Jupiter
+        ( 50.077, 0.033459, 4.95, 0.28, 0.04), // Saturne
+        (314.055, 0.011728, 5.95, 0.20, 0.01), // Uranus
+        (304.349, 0.005981, 6.80, 0.19, 0.03), // Neptune
+    ];
+    let mut res = [[0.0f32; 4]; 8];
+    for (i, &(l0, n, r, rad, inc)) in ORBITS.iter().enumerate() {
+        let ang = ((l0 + n * d_j2000).rem_euclid(360.0)).to_radians() as f32;
+        res[i] = [ang.cos() * r, ang.sin() * inc * r, ang.sin() * r, rad];
+    }
+    res
+}
+
 pub fn quebec_sky_json() -> String {
     let state = SolarGlobeState::default();
     let ephem = state.compute_ephemeris();
@@ -646,6 +667,8 @@ uniform float u_map_morph;        // 0.0 = Globe 3D, 1.0 = Mappemonde plate
 
 uniform vec3  u_sun_dir;          // Direction normalisée du Soleil
 uniform vec3  u_moon_pos;         // Position 3D de la Lune en orbite
+uniform float u_solar_mode;       // 0.0 = Terre & Lune, 1.0 = Système Solaire 3D J2000
+uniform vec4  u_planets[8];       // Mercure..Neptune (xyz=pos, w=rayon)
 uniform vec2  u_beacon_latlon;    // (lat_rad, lon_rad) du continent actif
 uniform vec3  u_beacon_color;     // Couleur RGB du continent actif
 uniform float u_shockwave_t;      // 0.0 -> 1.0 (onde de choc)
@@ -1028,6 +1051,90 @@ void main() {
 
     vec3 sun_dir = normalize(u_sun_dir);
 
+    // Mode Système Solaire 3D complet (Soleil + 8 planètes J2000 + anneaux de Saturne)
+    if (u_solar_mode > 0.5) {
+        vec3 rd = normalize(u_forward * 1.85 + u_right * p.x + u_up * p.y);
+        vec3 cam_pos = u_cam_pos * 2.6;
+        vec3 col = starfield(v_uv);
+
+        // Orbites discrètes sur le plan écliptique (y = 0)
+        if (abs(rd.y) > 0.002) {
+            float t_pl = -cam_pos.y / rd.y;
+            if (t_pl > 0.0) {
+                vec3 pl_p = cam_pos + rd * t_pl;
+                float pr = length(pl_p.xz);
+                for (int oi = 0; oi < 8; oi++) {
+                    float or_r = length(u_planets[oi].xz);
+                    float d_orb = abs(pr - or_r);
+                    col += vec3(0.18, 0.42, 0.72) * smoothstep(0.028, 0.0, d_orb) * 0.35;
+                }
+            }
+        }
+
+        float best_t = 1e6;
+        // Soleil central (rayon 0.55) + couronne
+        float b_sun = dot(cam_pos, rd);
+        if (b_sun < 0.0) {
+            float d_sun = length(cam_pos - rd * b_sun);
+            col += vec3(1.0, 0.68, 0.24) * exp(-d_sun * d_sun * 2.2) * 0.95;
+        }
+        vec2 hit_sun = intersect_sphere(cam_pos, rd, vec3(0.0), 0.55);
+        if (hit_sun.x > 0.0) {
+            best_t = hit_sun.x;
+            vec3 sp = normalize(cam_pos + rd * hit_sun.x);
+            float gran = 0.85 + 0.15 * sin(sp.x * 16.0 + u_time) * cos(sp.z * 14.0 - u_time * 0.7);
+            col = vec3(1.0, 0.82, 0.36) * gran * 1.35;
+        }
+
+        // 8 Planètes (Mercure=0, Vénus=1, Terre=2, Mars=3, Jupiter=4, Saturne=5, Uranus=6, Neptune=7)
+        vec3 p_cols[8];
+        p_cols[0] = vec3(0.62, 0.60, 0.58);
+        p_cols[1] = vec3(0.92, 0.80, 0.54);
+        p_cols[2] = vec3(0.22, 0.52, 0.92);
+        p_cols[3] = vec3(0.84, 0.34, 0.20);
+        p_cols[4] = vec3(0.86, 0.68, 0.48);
+        p_cols[5] = vec3(0.90, 0.78, 0.52);
+        p_cols[6] = vec3(0.46, 0.84, 0.90);
+        p_cols[7] = vec3(0.24, 0.44, 0.94);
+
+        for (int i = 0; i < 8; i++) {
+            vec3 pc = u_planets[i].xyz;
+            float pr = u_planets[i].w;
+            vec2 hit_p = intersect_sphere(cam_pos, rd, pc, pr);
+            if (hit_p.x > 0.0 && hit_p.x < best_t) {
+                best_t = hit_p.x;
+                vec3 hp = cam_pos + rd * hit_p.x;
+                vec3 pn = normalize(hp - pc);
+                vec3 to_sun = normalize(-pc);
+                float diff = clamp(dot(pn, to_sun), 0.06, 1.0);
+                float rim = pow(1.0 - max(dot(pn, -rd), 0.0), 3.0) * 0.25;
+                vec3 base_c = p_cols[i];
+                if (i == 4) {
+                    base_c *= 0.85 + 0.15 * sin(pn.y * 20.0);
+                }
+                col = base_c * diff + vec3(0.45, 0.72, 1.0) * rim;
+            }
+            // Anneaux de Saturne (i == 5)
+            if (i == 5) {
+                vec3 rn = normalize(vec3(0.18, 0.96, 0.20));
+                float denom = dot(rd, rn);
+                if (abs(denom) > 0.002) {
+                    float t_r = dot(pc - cam_pos, rn) / denom;
+                    if (t_r > 0.0 && t_r < best_t) {
+                        vec3 rp = cam_pos + rd * t_r;
+                        float dist_r = length(rp - pc);
+                        if (dist_r > pr * 1.32 && dist_r < pr * 2.35) {
+                            float band = 0.65 + 0.35 * sin((dist_r / pr) * 28.0);
+                            col = mix(col, vec3(0.88, 0.78, 0.56) * band, 0.82);
+                        }
+                    }
+                }
+            }
+        }
+        frag_color = vec4(dither_8bit(aces_filmic(col * u_night_dim)), 1.0);
+        return;
+    }
+
     // Mode 3D pur ultra-optimisé (chemin rapide 60 FPS PowerVR BXE-4-32)
     if (u_map_morph < 0.005) {
         float p_sq = dot(p, p);
@@ -1153,6 +1260,8 @@ pub struct SolarGlobeRenderer {
     u_map_morph: Option<glow::UniformLocation>,
     u_sun_dir: Option<glow::UniformLocation>,
     u_moon_pos: Option<glow::UniformLocation>,
+    u_solar_mode: Option<glow::UniformLocation>,
+    u_planets: Option<glow::UniformLocation>,
     u_beacon_latlon: Option<glow::UniformLocation>,
     u_beacon_color: Option<glow::UniformLocation>,
     u_shockwave_t: Option<glow::UniformLocation>,
@@ -1360,6 +1469,8 @@ impl SolarGlobeRenderer {
             u_map_morph: gl.get_uniform_location(program, "u_map_morph"),
             u_sun_dir: gl.get_uniform_location(program, "u_sun_dir"),
             u_moon_pos: gl.get_uniform_location(program, "u_moon_pos"),
+            u_solar_mode: gl.get_uniform_location(program, "u_solar_mode"),
+            u_planets: gl.get_uniform_location(program, "u_planets"),
             u_beacon_latlon: gl.get_uniform_location(program, "u_beacon_latlon"),
             u_beacon_color: gl.get_uniform_location(program, "u_beacon_color"),
             u_shockwave_t: gl.get_uniform_location(program, "u_shockwave_t"),
@@ -1452,6 +1563,15 @@ impl SolarGlobeRenderer {
         }
         if let Some(l) = self.u_moon_pos.as_ref() {
             gl.uniform_3_f32(Some(l), ephem.moon_pos[0], ephem.moon_pos[1], ephem.moon_pos[2]);
+        }
+        if let Some(l) = self.u_solar_mode.as_ref() {
+            let m = if matches!(state.mode, SolarViewMode::SolarSystem) { 1.0 } else { 0.0 };
+            gl.uniform_1_f32(Some(l), m);
+        }
+        if let Some(l) = self.u_planets.as_ref() {
+            let p8 = compute_solar_system_3d(ephem.days_since_j2000);
+            let flat: &[f32] = bytemuck::cast_slice(&p8);
+            gl.uniform_4_f32_slice(Some(l), flat);
         }
         if let Some(l) = self.u_beacon_latlon.as_ref() {
             gl.uniform_2_f32(Some(l), state.beacon_lat_rad, state.beacon_lon_rad);
@@ -2120,5 +2240,8 @@ mod tests {
         assert!(json.contains("Jupiter"));
         assert!(json.contains("moon_pct"));
         assert!(json.contains("iss_next_min"));
+        let p3d = compute_solar_system_3d(9826.0);
+        assert!((p3d[2][0] * p3d[2][0] + p3d[2][2] * p3d[2][2]).sqrt() > 2.0);
+        assert!((p3d[5][3] - 0.28).abs() < 0.01);
     }
 }

@@ -1018,6 +1018,26 @@ public class MainActivity extends NativeActivity {
                 } catch (Throwable ignored) {}
             } else if (rawCmd.startsWith("ROM_PATH:")) {
                 launchDirectRomPath(rawCmd.substring(9).trim());
+            } else if (rawCmd.startsWith("CAST_URL:")) {
+                final String url = rawCmd.substring(9).trim();
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Throwable e) {
+                        Log.w(TAG, "GAIA-CAST-ERR: " + e.getMessage());
+                    }
+                });
+            } else if (rawCmd.startsWith("KBD_TEXT:")) {
+                final String txt = rawCmd.substring(9).trim();
+                runOnUiThread(() -> {
+                    try {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("GAIA", txt));
+                        }
+                        android.widget.Toast.makeText(this, "GAIA : " + txt, android.widget.Toast.LENGTH_LONG).show();
+                    } catch (Throwable ignored) {}
+                });
             } else if (rawCmd.startsWith("STORE_DL:")) {
                 handleStoreDownload(rawCmd.substring(9));
             } else if (rawCmd.equals("WATCHNEXT:OPEN") && !lastWatchNextUri.isEmpty()) {
