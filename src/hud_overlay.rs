@@ -100,8 +100,32 @@ unsafe fn load_disk_or_fallback_texture(
     let tex = gl.create_texture().map_err(|e| format!("Create tex: {}", e))?;
     gl.bind_texture(glow::TEXTURE_2D, Some(tex));
     let mut loaded = false;
+    let etc2_len = (expected_w * expected_h) as usize;
+    if cfg!(target_os = "android") {
+        for &path in paths {
+            let etc2_path = path.replace(".raw_rgba", ".etc2_rgba");
+            if let Ok(bytes) = std::fs::read(&etc2_path) {
+                if bytes.len() >= etc2_len {
+                    log::info!("GAIA-HUD-ETC2: Chargé {} ({} octets, 4:1) -> GPU VRAM", etc2_path, etc2_len);
+                    gl.compressed_tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::COMPRESSED_RGBA8_ETC2_EAC as i32,
+                        expected_w,
+                        expected_h,
+                        0,
+                        etc2_len as i32,
+                        &bytes[..etc2_len],
+                    );
+                    loaded = true;
+                    break;
+                }
+            }
+        }
+    }
     let expected_len = (expected_w * expected_h * 4) as usize;
-    for &path in paths {
+    if !loaded {
+        for &path in paths {
         if let Ok(bytes) = std::fs::read(path) {
             if bytes.len() >= expected_len {
                 log::info!("GAIA-HUD-TEX: Chargé {} ({} octets) -> GPU VRAM", path, bytes.len());
@@ -120,6 +144,7 @@ unsafe fn load_disk_or_fallback_texture(
                 // Le tampon hôte 'bytes' est libéré immédiatement ici
                 break;
             }
+        }
         }
     }
     if !loaded {

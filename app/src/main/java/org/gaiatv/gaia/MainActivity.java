@@ -40,23 +40,27 @@ public class MainActivity extends NativeActivity {
     private volatile String lastWatchNextUri = "";
     private volatile boolean ttsLoopActive = false;
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private android.os.HandlerThread bgPollerThread;
+    private android.os.Handler bgHandler;
     private final java.util.concurrent.ExecutorService gaiaIoExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean pollingActive = false;
 
     private final Runnable pollRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!pollingActive) return;
+            if (!pollingActive || bgHandler == null) return;
             try {
-                String target = NativeBridge.nativePollLaunchTarget();
+                final String target = NativeBridge.nativePollLaunchTarget();
                 if (target != null && !target.isEmpty()) {
                     Log.i(TAG, "GAIA-JNI-POLL -> " + target);
-                    dispatchLaunchTarget(target);
+                    mainHandler.post(() -> dispatchLaunchTarget(target));
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "GAIA-JNI-POLL-ERR: " + t.getMessage());
             }
-            mainHandler.postDelayed(this, 33);
+            if (pollingActive && bgHandler != null) {
+                bgHandler.postDelayed(this, 33);
+            }
         }
     };
 
@@ -82,6 +86,9 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        bgPollerThread = new android.os.HandlerThread("GaiaBgPoller", android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        bgPollerThread.start();
+        bgHandler = new android.os.Handler(bgPollerThread.getLooper());
 
         // 18. Watchdog Fail-Safe de bootloop (3 crashs en < 10 s) piloté par Rust fail_safe.rs
         final android.content.SharedPreferences failsafePrefs = getSharedPreferences("gaia_failsafe", Context.MODE_PRIVATE);
@@ -173,11 +180,11 @@ public class MainActivity extends NativeActivity {
     private final android.os.Handler ttsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     private void startTtsPolling() {
-        if (ttsLoopActive) return;
+        if (ttsLoopActive || bgHandler == null) return;
         ttsLoopActive = true;
-        ttsHandler.postDelayed(new Runnable() {
+        bgHandler.postDelayed(new Runnable() {
             @Override public void run() {
-                if (!bridgeRunning || !ttsLoopActive || isFinishing()) {
+                if (!bridgeRunning || !ttsLoopActive || isFinishing() || bgHandler == null) {
                     ttsLoopActive = false;
                     return;
                 }
@@ -189,8 +196,8 @@ public class MainActivity extends NativeActivity {
                         }
                     }
                 } catch (Throwable ignored) {}
-                if (bridgeRunning && ttsLoopActive && !isFinishing()) {
-                    ttsHandler.postDelayed(this, 600);
+                if (bridgeRunning && ttsLoopActive && !isFinishing() && bgHandler != null) {
+                    bgHandler.postDelayed(this, 600);
                 } else {
                     ttsLoopActive = false;
                 }
@@ -551,41 +558,43 @@ public class MainActivity extends NativeActivity {
 
     private void setupHdmiPipPreview() {
         final java.io.File pipFile = new java.io.File(getFilesDir(), "pip_cmd.txt");
-        mainHandler.postDelayed(new Runnable() {
+        if (bgHandler == null) return;
+        bgHandler.postDelayed(new Runnable() {
             String lastState = "OFF";
             @Override public void run() {
-                if (!bridgeRunning || isFinishing()) return;
+                if (!bridgeRunning || isFinishing() || bgHandler == null) return;
                 if (pollingActive) {
                     try {
                         if (pipFile.exists()) {
-                            String cmd = new String(java.nio.file.Files.readAllBytes(pipFile.toPath())).trim();
+                            final String cmd = new String(java.nio.file.Files.readAllBytes(pipFile.toPath())).trim();
                             if (!cmd.equals(lastState)) {
                                 lastState = cmd;
-                                if (cmd.equals("ON")) {
-                                    if (hdmiPreviewView == null) {
-                                        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                                        float sx = dm.widthPixels / 1920f;
-                                        float sy = dm.heightPixels / 1080f;
-                                        hdmiPreviewView = new android.media.tv.TvView(MainActivity.this);
-                                        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                                            Math.round(350 * sx), Math.round(166 * sy)
-                                        );
-                                        lp.leftMargin = Math.round(84 * sx);
-                                        lp.topMargin  = Math.round(812 * sy);
-                                        addContentView(hdmiPreviewView, lp);
-                                    }
-                                    tuneFirstHdmiPreview();
-                                } else {
-                                    if (hdmiPreviewView != null) {
+                                mainHandler.post(() -> {
+                                    if (isFinishing()) return;
+                                    if (cmd.equals("ON")) {
+                                        if (hdmiPreviewView == null) {
+                                            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                                            float sx = dm.widthPixels / 1920f;
+                                            float sy = dm.heightPixels / 1080f;
+                                            hdmiPreviewView = new android.media.tv.TvView(MainActivity.this);
+                                            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                                                Math.round(350 * sx), Math.round(166 * sy)
+                                            );
+                                            lp.leftMargin = Math.round(84 * sx);
+                                            lp.topMargin  = Math.round(812 * sy);
+                                            addContentView(hdmiPreviewView, lp);
+                                        }
+                                        tuneFirstHdmiPreview();
+                                    } else if (hdmiPreviewView != null) {
                                         hdmiPreviewView.reset();
                                         hdmiPreviewView.setVisibility(android.view.View.GONE);
                                     }
-                                }
+                                });
                             }
                         }
                     } catch (Exception ignored) {}
                 }
-                mainHandler.postDelayed(this, 250);
+                if (bgHandler != null) bgHandler.postDelayed(this, 250);
             }
         }, 500);
     }
@@ -608,7 +617,7 @@ public class MainActivity extends NativeActivity {
     protected void onResume() {
         super.onResume();
         pollingActive = true;
-        mainHandler.post(pollRunnable);
+        if (bgHandler != null) bgHandler.post(pollRunnable);
         startTtsPolling();
         syncInstalledAppsToRust();
         syncWatchNextToRust();
@@ -618,7 +627,8 @@ public class MainActivity extends NativeActivity {
     protected void onPause() {
         pollingActive = false;
         ttsLoopActive = false;
-        mainHandler.removeCallbacks(pollRunnable);
+        if (bgHandler != null) bgHandler.removeCallbacks(pollRunnable);
+        mainHandler.removeCallbacksAndMessages(null);
         ttsHandler.removeCallbacksAndMessages(null);
         super.onPause();
     }
@@ -627,6 +637,14 @@ public class MainActivity extends NativeActivity {
     protected void onDestroy() {
         bridgeRunning = false;
         ttsLoopActive = false;
+        if (bgHandler != null) {
+            bgHandler.removeCallbacksAndMessages(null);
+            bgHandler = null;
+        }
+        if (bgPollerThread != null) {
+            bgPollerThread.quitSafely();
+            bgPollerThread = null;
+        }
         mainHandler.removeCallbacksAndMessages(null);
         ttsHandler.removeCallbacksAndMessages(null);
         if (gaiaTts != null) {

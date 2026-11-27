@@ -1274,6 +1274,7 @@ pub struct SolarGlobeRenderer {
     sys_program: glow::Program,
     earth_day_tex: glow::Texture,
     earth_night_tex: glow::Texture,
+    owns_earth_textures: bool,
     vao: glow::VertexArray,
     vbo: glow::Buffer,
     u_earth_day: Option<glow::UniformLocation>,
@@ -1409,8 +1410,24 @@ impl SolarGlobeRenderer {
         }
     }
 
+    /// Initialise le shader en réutilisant les textures Terre déjà en VRAM (0 doublon).
+    pub unsafe fn new_with_shared_textures(
+        gl: &glow::Context,
+        earth_day_tex: glow::Texture,
+        earth_night_tex: glow::Texture,
+    ) -> Result<Self, String> {
+        Self::new_inner(gl, Some((earth_day_tex, earth_night_tex)))
+    }
+
     /// Initialise le shader et charge les textures ETC2 Jour & Nuit
     pub unsafe fn new(gl: &glow::Context) -> Result<Self, String> {
+        Self::new_inner(gl, None)
+    }
+
+    unsafe fn new_inner(
+        gl: &glow::Context,
+        shared_earth: Option<(glow::Texture, glow::Texture)>,
+    ) -> Result<Self, String> {
         let program = crate::shader_cache::load_or_compile_cached_program(
             gl,
             "solar_worldmap_live",
@@ -1424,56 +1441,63 @@ impl SolarGlobeRenderer {
             SOLAR_SYSTEM_FRAG,
         );
 
-        let earth_day_tex = gl.create_texture()?;
-        let earth_night_tex = gl.create_texture()?;
-        let mut scratch = vec![0u8; EARTH_ETC2_BYTES];
-
-        if cfg!(target_os = "android") {
-            Self::load_etc2_tex(
-                gl,
-                earth_day_tex,
-                &[
-                    "/data/data/org.gaiatv.gaia/files/earth_day_1024x512.etc2",
-                    "/sdcard/Android/data/org.gaiatv.gaia/files/earth_day_1024x512.etc2",
-                    "/sdcard/Download/earth_day_1024x512.etc2",
-                    "src/earth_day_1024x512.etc2",
-                ],
-                &mut scratch,
-            );
-            scratch.fill(0);
-            Self::load_etc2_tex(
-                gl,
-                earth_night_tex,
-                &[
-                    "/data/data/org.gaiatv.gaia/files/earth_night_1024x512.etc2",
-                    "/sdcard/Android/data/org.gaiatv.gaia/files/earth_night_1024x512.etc2",
-                    "/sdcard/Download/earth_night_1024x512.etc2",
-                    "src/earth_night_1024x512.etc2",
-                ],
-                &mut scratch,
-            );
+        let owns_earth_textures = shared_earth.is_none();
+        let (earth_day_tex, earth_night_tex) = if let Some((d, n)) = shared_earth {
+            log::info!("GAIA-SOLAR-GLOBE : Textures Terre partagées avec EarthScreensaver (0 doublon VRAM)");
+            (d, n)
         } else {
-            Self::load_rgb_tex(
-                gl,
-                earth_day_tex,
-                &[
-                    "assets/earth_day_2048x1024.raw_rgb",
-                    "C:/GAIA-TV/gaia-native/assets/earth_day_2048x1024.raw_rgb",
-                    "assets/earth_day_1024x512.raw_rgb",
-                    "C:/GAIA-TV/gaia-native/assets/earth_day_1024x512.raw_rgb",
-                ],
-            );
-            Self::load_rgb_tex(
-                gl,
-                earth_night_tex,
-                &[
-                    "assets/earth_night_2048x1024.raw_rgb",
-                    "C:/GAIA-TV/gaia-native/assets/earth_night_2048x1024.raw_rgb",
-                    "assets/earth_night_1024x512.raw_rgb",
-                    "C:/GAIA-TV/gaia-native/assets/earth_night_1024x512.raw_rgb",
-                ],
-            );
-        }
+            let d = gl.create_texture()?;
+            let n = gl.create_texture()?;
+            let mut scratch = vec![0u8; EARTH_ETC2_BYTES];
+
+            if cfg!(target_os = "android") {
+                Self::load_etc2_tex(
+                    gl,
+                    d,
+                    &[
+                        "/data/data/org.gaiatv.gaia/files/earth_day_1024x512.etc2",
+                        "/sdcard/Android/data/org.gaiatv.gaia/files/earth_day_1024x512.etc2",
+                        "/sdcard/Download/earth_day_1024x512.etc2",
+                        "src/earth_day_1024x512.etc2",
+                    ],
+                    &mut scratch,
+                );
+                scratch.fill(0);
+                Self::load_etc2_tex(
+                    gl,
+                    n,
+                    &[
+                        "/data/data/org.gaiatv.gaia/files/earth_night_1024x512.etc2",
+                        "/sdcard/Android/data/org.gaiatv.gaia/files/earth_night_1024x512.etc2",
+                        "/sdcard/Download/earth_night_1024x512.etc2",
+                        "src/earth_night_1024x512.etc2",
+                    ],
+                    &mut scratch,
+                );
+            } else {
+                Self::load_rgb_tex(
+                    gl,
+                    d,
+                    &[
+                        "assets/earth_day_2048x1024.raw_rgb",
+                        "C:/GAIA-TV/gaia-native/assets/earth_day_2048x1024.raw_rgb",
+                        "assets/earth_day_1024x512.raw_rgb",
+                        "C:/GAIA-TV/gaia-native/assets/earth_day_1024x512.raw_rgb",
+                    ],
+                );
+                Self::load_rgb_tex(
+                    gl,
+                    n,
+                    &[
+                        "assets/earth_night_2048x1024.raw_rgb",
+                        "C:/GAIA-TV/gaia-native/assets/earth_night_2048x1024.raw_rgb",
+                        "assets/earth_night_1024x512.raw_rgb",
+                        "C:/GAIA-TV/gaia-native/assets/earth_night_1024x512.raw_rgb",
+                    ],
+                );
+            }
+            (d, n)
+        };
 
         gl.bind_texture(glow::TEXTURE_2D, None);
 
@@ -1534,6 +1558,7 @@ impl SolarGlobeRenderer {
             sys_program,
             earth_day_tex,
             earth_night_tex,
+            owns_earth_textures,
             vao,
             vbo,
         })
@@ -1681,8 +1706,10 @@ impl SolarGlobeRenderer {
     pub unsafe fn destroy(&self, gl: &glow::Context) {
         gl.delete_program(self.program);
         gl.delete_program(self.sys_program);
-        gl.delete_texture(self.earth_day_tex);
-        gl.delete_texture(self.earth_night_tex);
+        if self.owns_earth_textures {
+            gl.delete_texture(self.earth_day_tex);
+            gl.delete_texture(self.earth_night_tex);
+        }
         gl.delete_vertex_array(self.vao);
         gl.delete_buffer(self.vbo);
     }

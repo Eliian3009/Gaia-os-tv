@@ -2401,7 +2401,11 @@ impl LiveHomePipeline {
 
 
         let earth_screensaver = crate::earth_screensaver::EarthScreensaver::new(gl);
-        let solar_globe = crate::solar_globe::SolarGlobeRenderer::new(gl).ok();
+        let solar_globe = crate::solar_globe::SolarGlobeRenderer::new_with_shared_textures(
+            gl,
+            earth_screensaver.tex_day,
+            earth_screensaver.tex_night,
+        ).ok();
 
         let base_dir = if cfg!(target_os = "android") {
             "/data/data/org.gaiatv.gaia/files/diurnal"

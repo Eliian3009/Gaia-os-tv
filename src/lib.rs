@@ -3274,7 +3274,8 @@ impl ApplicationHandler for GaiaApp {
         }
     }
 
-    fn suspended(&mut self, _: &ActiveEventLoop) {
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(ControlFlow::Wait);
         self.input_reset_all();
         if self.lib_menu.open {
             self.lib_menu.close();
@@ -3340,6 +3341,10 @@ impl ApplicationHandler for GaiaApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.state.is_none() {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
         event_loop.set_control_flow(ControlFlow::Poll);
         if let Some(w) = &self.window {
             w.request_redraw();
