@@ -998,6 +998,16 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
         col += vec3(0.70, 0.88, 1.0) * fresnel_atmo * 0.24;
     }
 
+    // Aurores boréales/australes subtiles aux hautes latitudes nocturnes (60°..74°)
+    float mag_lat = abs(n.y);
+    if (mag_lat > 0.84 && mag_lat < 0.97 && night_w > 0.15) {
+        float aur_band = exp(-pow((mag_lat - 0.905) / 0.032, 2.0));
+        float lon_a = atan(n.z, n.x);
+        float curtain = 0.55 + 0.45 * sin(lon_a * 7.0 + u_time * 0.45 + sin(lon_a * 3.0 - u_time * 0.2));
+        vec3 aur_col = mix(vec3(0.10, 0.92, 0.48), vec3(0.55, 0.25, 0.95), smoothstep(0.89, 0.94, mag_lat));
+        col += aur_col * aur_band * curtain * night_w * 0.42;
+    }
+
     // Balise GPS du pays actif
     vec3 beacon_dir = latlon_to_dir(u_beacon_latlon.x, u_beacon_latlon.y);
     float cos_b = dot(n, beacon_dir);
@@ -1816,6 +1826,14 @@ pub unsafe fn render_solar_hud<FText>(
     batcher.push_px_quad(bar_x, bar_y, bar_w, bar_h, vp_w, vp_h, [0.012, 0.022, 0.045, 0.80]);
     batcher.push_px_quad(bar_x, bar_y, bar_w, 1.5 * sy, vp_w, vp_h, [0.30, 0.75, 1.0, 0.65]);
 
+    // 3b. Panneau droit : Planètes visibles dans le ciel de Québec ce soir
+    let rc_w = 310.0 * sx;
+    let rc_h = 204.0 * sy;
+    let rc_x = vp_w - rc_w - 48.0 * sx;
+    let rc_y = 48.0 * sy;
+    batcher.push_px_quad(rc_x, rc_y, rc_w, rc_h, vp_w, vp_h, [0.012, 0.022, 0.045, 0.80]);
+    batcher.push_px_quad(rc_x, rc_y, rc_w, 2.0 * sy, vp_w, vp_h, [0.96, 0.78, 0.36, 0.82]);
+
     batcher.flush(gl);
 
     // Textes HUD (zéro allocation via SolarHudBannerBuf + SolarStackBuf)
@@ -1874,6 +1892,19 @@ pub unsafe fn render_solar_hud<FText>(
         let _ = write!(sky_buf, "Ciel QC : {} ({:.2} UA) · ISS +{}m ({:.0}°)", best_p.name, best_p.dist_au, iss_next_min, iss_next_el);
     }
     draw_text_fn(sky_buf.as_str(), card_x + 24.0 * sx, card_y + 266.0 * sy, 0.85, [1.0, 0.88, 0.52, 0.92]);
+
+    // Panneau droit : Top planètes observables au Québec ce soir
+    draw_text_fn("CIEL QUEBEC · PLANETES", rc_x + 18.0 * sx, rc_y + 22.0 * sy, 0.85, [0.96, 0.78, 0.36, 0.95]);
+    let mut row_i = 0usize;
+    for &pl in &planets {
+        if row_i >= 5 { break; }
+        let mut pbuf = SolarStackBuf::<64>::new();
+        let st_txt = if pl.visible_above_horizon { "VIS" } else { "---" };
+        let _ = write!(pbuf, "{:<8} {:>4.0} deg  {:.2} UA  {}", pl.name, pl.alt_quebec_deg, pl.dist_au, st_txt);
+        let pcol = if pl.visible_above_horizon { [0.55, 0.95, 0.75, 0.95] } else { [0.65, 0.70, 0.80, 0.65] };
+        draw_text_fn(pbuf.as_str(), rc_x + 18.0 * sx, rc_y + (54.0 + (row_i as f32) * 28.0) * sy, 0.82, pcol);
+        row_i += 1;
+    }
 
     // Légende de commandes en bas
     let legend = "D-Pad : Pivoter · LT / RT : Zoom · LB / RB : Pays Précédent / Suivant · RETOUR : Quitter";
@@ -2016,7 +2047,15 @@ pub unsafe fn render_solar_hud<FText>(
                 batcher.push_px_quad(city.sx - c_sz * 0.5, city.sy - c_sz * 0.5, c_sz, c_sz, vp_w, vp_h, [1.0, 1.0, 1.0, 1.0 * alpha]);
             }
         }
-        batcher.flush(gl);
+        // 3b. Panneau droit : Planètes visibles dans le ciel de Québec ce soir
+    let rc_w = 310.0 * sx;
+    let rc_h = 204.0 * sy;
+    let rc_x = vp_w - rc_w - 48.0 * sx;
+    let rc_y = 48.0 * sy;
+    batcher.push_px_quad(rc_x, rc_y, rc_w, rc_h, vp_w, vp_h, [0.012, 0.022, 0.045, 0.80]);
+    batcher.push_px_quad(rc_x, rc_y, rc_w, 2.0 * sy, vp_w, vp_h, [0.96, 0.78, 0.36, 0.82]);
+
+    batcher.flush(gl);
 
         let mut placed = [(0.0f32, 0.0f32); 24];
         let mut placed_cnt = 0usize;
