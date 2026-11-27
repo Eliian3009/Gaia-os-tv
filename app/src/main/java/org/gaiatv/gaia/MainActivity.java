@@ -113,6 +113,7 @@ public class MainActivity extends NativeActivity {
         startTvStatusPoller();
         startLiveWeatherWorker();
         startLiveCalendarWorker();
+        startLiveDailyNewsWorker();
         exportAppIconsAtlasAndMedia();
         setupHdmiPipPreview();
         exportAllInstalledTvApps();
@@ -275,6 +276,89 @@ public class MainActivity extends NativeActivity {
                 try { Thread.sleep(15 * 60 * 1000L); } catch (InterruptedException ignored) { break; }
             }
         }, "gaia-weather-sync").start();
+    }
+
+    private void startLiveDailyNewsWorker() {
+        new Thread(() -> {
+            final java.io.File outFile = new java.io.File(getFilesDir(), "news_live.txt");
+            while (bridgeRunning && !isFinishing()) {
+                boolean needSync = !outFile.exists() || (System.currentTimeMillis() - outFile.lastModified()) > (12L * 3600L * 1000L);
+                if (needSync) {
+                    String[] feeds = {
+                        "https://ici.radio-canada.ca/rss/4159",
+                        "https://fr.wikinews.org/w/index.php?title=Sp%C3%A9cial:Fil_RSS&feed=rss"
+                    };
+                    for (String feedUrl : feeds) {
+                        try {
+                            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(feedUrl).openConnection();
+                            conn.setConnectTimeout(7000);
+                            conn.setReadTimeout(9000);
+                            conn.setRequestProperty("User-Agent", "GAIA-TV-OS/1.0");
+                            if (conn.getResponseCode() == 200) {
+                                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                                try (java.io.InputStream is = conn.getInputStream()) {
+                                    byte[] buf = new byte[4096];
+                                    int n;
+                                    while ((n = is.read(buf)) > 0 && baos.size() < 262144) baos.write(buf, 0, n);
+                                }
+                                String xml = baos.toString("UTF-8");
+                                java.util.List<String> lines = new java.util.ArrayList<>();
+                                int pos = 0;
+                                while (lines.size() < 10) {
+                                    int s = xml.indexOf("<item", pos);
+                                    if (s < 0) break;
+                                    int e = xml.indexOf("</item>", s);
+                                    if (e < 0) break;
+                                    String itemXml = xml.substring(s, e);
+                                    pos = e + 7;
+                                    String title = extractXmlTag(itemXml, "title");
+                                    String desc = extractXmlTag(itemXml, "description");
+                                    if (!title.isEmpty()) {
+                                        if (desc.isEmpty()) desc = "Actualité du jour · Édition Québec / Monde.";
+                                        lines.add(title + "|" + desc);
+                                    }
+                                }
+                                if (!lines.isEmpty()) {
+                                    StringBuilder sb = new StringBuilder();
+                                    for (String l : lines) sb.append(l).append('\n');
+                                    java.nio.file.Files.write(outFile.toPath(), sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                    android.util.Log.i("GAIA-NEWS", "Mise à jour journalière OK (" + lines.size() + " dépêches)");
+                                    break;
+                                }
+                            }
+                            conn.disconnect();
+                        } catch (Exception e) {
+                            android.util.Log.w("GAIA-NEWS", "Sync RSS reportée: " + e.getMessage());
+                        }
+                    }
+                }
+                try { Thread.sleep(6L * 3600L * 1000L); } catch (InterruptedException ignored) { break; }
+            }
+        }, "gaia-news-sync").start();
+    }
+
+    private static String extractXmlTag(String xml, String tag) {
+        int s = xml.indexOf("<" + tag);
+        if (s < 0) return "";
+        int gt = xml.indexOf('>', s);
+        if (gt < 0) return "";
+        int e = xml.indexOf("</" + tag + ">", gt);
+        if (e < 0) return "";
+        String raw = xml.substring(gt + 1, e)
+            .replace("<![CDATA[", "")
+            .replace("]]>", "")
+            .replaceAll("<[^>]+>", " ")
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&#8217;", "'")
+            .replace("&nbsp;", " ")
+            .replace("&apos;", "'")
+            .replace("|", " ")
+            .replaceAll("\\s+", " ")
+            .trim();
+        return raw;
     }
 
     private void startLiveCalendarWorker() {

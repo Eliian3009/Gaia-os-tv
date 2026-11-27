@@ -4650,25 +4650,26 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
     gl.enable(glow::BLEND);
     gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
 
-    // 2. Deux cartouches translucides arrondis (16px) encadrés d'or champagne à droite
-    let card_x = vp_w - 595.0;
+    // 2. Cartouches translucides arrondis (16px) : Moitié haute (Météo à droite), Moitié basse complète (Nouvelles + Agenda)
+    let card_x = vp_w - 570.0;
     let card_w = 490.0;
-    let wx_y = 95.0;
+    let wx_y = 85.0;
     let wx_h = 425.0;
-    let ag_y = 552.0;
-    let ag_h = 410.0;
-    let nw_x = 140.0;
-    let nw_y = 552.0;
-    let nw_w = (card_x - nw_x - 42.0).max(560.0);
-    let nw_h = 354.0;
+    let ag_y = 540.0;
+    let ag_h = 474.0;
+    let nw_x = 80.0;
+    let nw_y = 540.0;
+    let nw_w = (card_x - nw_x - 34.0).max(900.0);
+    let nw_h = 474.0;
 
     draw_washi_rounded_card(gl, batcher, card_x, wx_y, card_w, wx_h, vp_w, vp_h, 16.0);
     draw_washi_rounded_card(gl, batcher, card_x, ag_y, card_w, ag_h, vp_w, vp_h, 16.0);
     draw_washi_rounded_card(gl, batcher, nw_x, nw_y, nw_w, nw_h, vp_w, vp_h, 16.0);
 
-    // Séparateur fin dans la carte météo
+    // Séparateurs fins dans la carte météo et la carte nouvelles
     batcher.begin();
     batcher.push_px_quad(card_x + 32.0, wx_y + 252.0, card_w - 64.0, 1.0, vp_w, vp_h, [0.77, 0.65, 0.43, 0.30]);
+    batcher.push_px_quad(nw_x + 32.0, nw_y + 226.0, nw_w - 64.0, 1.0, vp_w, vp_h, [0.77, 0.65, 0.43, 0.28]);
     batcher.flush(gl);
 
     let wx = crate::live_weather::read_live_weather_snapshot();
@@ -4684,10 +4685,10 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
     let ivory_soft = [0.89, 0.86, 0.80, 0.96];
     let gold_txt = [0.72, 0.62, 0.45, 0.96];
 
-    draw_text_fn(header.clock.as_str(), 140.0, 130.0, 11.2, ivory);
-    draw_text_fn(header.date.as_str(), 140.0, 405.0, 3.0, ivory_soft);
-    draw_text_fn("Québec · Mode Veille Zen", 140.0, 488.0, 1.18, gold_txt);
-    draw_text_fn("OK / RETOUR : Accueil · CH+/CH- : Tableau", 140.0, 935.0, 0.92, [0.76, 0.72, 0.65, 0.78]);
+    draw_text_fn(header.clock.as_str(), 100.0, 96.0, 10.5, ivory);
+    draw_text_fn(header.date.as_str(), 100.0, 355.0, 2.8, ivory_soft);
+    draw_text_fn("Québec · Mode Veille Zen", 100.0, 434.0, 1.15, gold_txt);
+    draw_text_fn("OK / RETOUR : Accueil · CH+/CH- : Tableau", 80.0, 1032.0, 0.88, [0.76, 0.72, 0.65, 0.78]);
 
     // 4. Cartouche Supérieur : MÉTÉO · QUÉBEC (3 jours)
     draw_text_fn("MÉTÉO · QUÉBEC", card_x + 32.0, wx_y + 28.0, 0.88, gold_txt);
@@ -4740,24 +4741,32 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
         }
     }
 
-    // 6. Cartouche Bas-Gauche : TABLEAU DES NOUVELLES (rotation auto toutes 12s)
-    let news_slice = &crate::chalkboard_news::CHALK_NEWS_45;
-    let n_len = news_slice.len();
+    // 6. Moitié Basse Élargie : TABLEAU DES NOUVELLES · ÉDITION DU JOUR (live ou hors-ligne)
+    let (news_list, is_live) = crate::chalkboard_news::load_daily_news_entries();
+    let n_len = news_list.len();
     if n_len > 0 {
         let base_idx = ((_time_sec / 12.0).max(0.0) as usize) % n_len;
-        let cur_news = &news_slice[base_idx];
-        let mut hdr_buf = StackBuf::<64>::new();
+        let cur = &news_list[base_idx];
+        let src_tag = if is_live { "ÉDITION DU JOUR · LIVE" } else { "ÉDITION HORS-LIGNE" };
+        let mut hdr_buf = StackBuf::<96>::new();
         {
             use core::fmt::Write;
-            let _ = write!(hdr_buf, "TABLEAU DES NOUVELLES · {} ({}/{})", cur_news.code, base_idx + 1, n_len);
+            let _ = write!(hdr_buf, "TABLEAU DES NOUVELLES · {} · {} ({}/{})", src_tag, cur.code, base_idx + 1, n_len);
         }
-        draw_text_fn(hdr_buf.as_str(), nw_x + 32.0, nw_y + 28.0, 0.88, gold_txt);
-        for row in 0..3usize {
-            let item = &news_slice[(base_idx + row) % n_len];
-            let ry = nw_y + 84.0 + (row as f32) * 86.0;
-            let h_col = if row == 0 { ivory } else { ivory_soft };
-            draw_text_fn(item.headline, nw_x + 32.0, ry, 1.15, h_col);
-            draw_text_fn(item.summary, nw_x + 32.0, ry + 34.0, 0.86, [0.80, 0.77, 0.71, 0.90]);
+        draw_text_fn(hdr_buf.as_str(), nw_x + 32.0, nw_y + 24.0, 0.88, gold_txt);
+
+        // Dépêche à la Une (titre + résumé + détail complet)
+        draw_text_fn(&cur.headline, nw_x + 32.0, nw_y + 68.0, 1.32, ivory);
+        draw_text_fn(&cur.summary, nw_x + 32.0, nw_y + 114.0, 0.98, [0.95, 0.86, 0.66, 0.96]);
+        draw_text_fn(&cur.detail, nw_x + 32.0, nw_y + 154.0, 0.90, ivory_soft);
+
+        // 3 autres dépêches du jour en dessous
+        for row in 1..=3usize {
+            if row >= n_len { break; }
+            let item = &news_list[(base_idx + row) % n_len];
+            let ry = nw_y + 244.0 + ((row - 1) as f32) * 74.0;
+            draw_text_fn(&item.headline, nw_x + 32.0, ry, 1.04, ivory);
+            draw_text_fn(&item.summary, nw_x + 32.0, ry + 31.0, 0.84, [0.80, 0.77, 0.71, 0.90]);
         }
     }
 }
