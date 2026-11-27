@@ -819,6 +819,41 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    private void launchDirectRomPath(String romPath) {
+        String lo = romPath.toLowerCase();
+        String core = "pcsx_rearmed_libretro_android.so";
+        if (lo.endsWith(".sfc") || lo.endsWith(".smc")) core = "snes9x2010_libretro_android.so";
+        else if (lo.endsWith(".nes")) core = "nestopia_libretro_android.so";
+        else if (lo.endsWith(".gba")) core = "mgba_libretro_android.so";
+        else if (lo.endsWith(".gb") || lo.endsWith(".gbc")) core = "gambatte_libretro_android.so";
+        else if (lo.endsWith(".md") || lo.endsWith(".gen")) core = "genesis_plus_gx_libretro_android.so";
+        else if (lo.endsWith(".zip") || lo.endsWith(".7z")) core = "fbneo_libretro_android.so";
+
+        String corePath = "/data/data/com.retroarch.ra32/cores/" + core;
+        if (!new java.io.File(corePath).exists()) {
+            java.io.File sd = new java.io.File("/sdcard/RetroArch/cores/" + core);
+            if (sd.exists()) corePath = sd.getAbsolutePath();
+        }
+        try {
+            try { Runtime.getRuntime().exec(new String[]{"am", "force-stop", "com.retroarch.ra32"}).waitFor(); } catch (Throwable ignored) {}
+            Intent intent = new Intent(Intent.ACTION_MAIN);
+            intent.setComponent(new ComponentName("com.retroarch.ra32", "com.retroarch.browser.retroactivity.RetroActivityFuture"));
+            intent.putExtra("ROM", romPath);
+            intent.putExtra("LIBRETRO", corePath);
+            intent.putExtra("CONFIGFILE", "/storage/emulated/0/Android/data/com.retroarch.ra32/files/retroarch.cfg");
+            intent.putExtra("DATADIR", "/data/data/com.retroarch.ra32");
+            intent.putExtra("SDCARD", "/storage/emulated/0");
+            intent.putExtra("EXTERNAL", "/storage/emulated/0/Android/data/com.retroarch.ra32/files");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            startActivity(intent);
+            overridePendingTransition(0, 0);
+            Log.i(TAG, "GAIA-DIRECT-ROM -> " + romPath + " (" + corePath + ")");
+        } catch (Throwable e) {
+            Log.w(TAG, "GAIA-DIRECT-ROM-FAIL: " + e.getMessage());
+            launchAndroidTvApp("com.retroarch.ra32,com.retroarch,org.libretro.retroarch");
+        }
+    }
+
     private void writeStoreStatus(String id, String state, int pct, String msg) {
         try {
             java.io.File st = new java.io.File(getFilesDir(), "store_status.json");
@@ -970,6 +1005,19 @@ public class MainActivity extends NativeActivity {
                 }
             } else if (rawCmd.startsWith("WAD:")) {
                 Log.i(TAG, "GAIA-WAD-CMD -> " + rawCmd);
+            } else if (rawCmd.startsWith("VOL:")) {
+                try {
+                    int pct = Math.max(0, Math.min(100, Integer.parseInt(rawCmd.substring(4).trim())));
+                    android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                    if (am != null) {
+                        int maxV = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                        int targetV = Math.round((pct / 100.0f) * maxV);
+                        am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, targetV, 0);
+                        Log.i(TAG, "GAIA-VOL -> " + pct + "% (" + targetV + "/" + maxV + ")");
+                    }
+                } catch (Throwable ignored) {}
+            } else if (rawCmd.startsWith("ROM_PATH:")) {
+                launchDirectRomPath(rawCmd.substring(9).trim());
             } else if (rawCmd.startsWith("STORE_DL:")) {
                 handleStoreDownload(rawCmd.substring(9));
             } else if (rawCmd.equals("WATCHNEXT:OPEN") && !lastWatchNextUri.isEmpty()) {

@@ -542,7 +542,27 @@ pub fn toggle_global_bit(id: u8) -> bool {
     if idx == 0 || idx > 90 { return false; }
     let (slot, bit) = if idx < 64 { (0, 1u64 << idx) } else { (1, 1u64 << (idx - 64)) };
     let prev = MODULES90_BITS[slot].fetch_xor(bit, std::sync::atomic::Ordering::Relaxed);
-    (prev & bit) == 0
+    let active = (prev & bit) == 0;
+    #[cfg(target_os = "android")]
+    {
+        let mut buf = [0u8; 16];
+        buf[..8].copy_from_slice(&MODULES90_BITS[0].load(std::sync::atomic::Ordering::Relaxed).to_le_bytes());
+        buf[8..].copy_from_slice(&MODULES90_BITS[1].load(std::sync::atomic::Ordering::Relaxed).to_le_bytes());
+        let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/modules90.bin", &buf);
+    }
+    active
+}
+
+pub fn load_global_bits_from_disk() {
+    #[cfg(target_os = "android")]
+    if let Ok(bytes) = std::fs::read("/data/data/org.gaiatv.gaia/files/modules90.bin") {
+        if bytes.len() == 16 {
+            let lo = u64::from_le_bytes([bytes[0],bytes[1],bytes[2],bytes[3],bytes[4],bytes[5],bytes[6],bytes[7]]);
+            let hi = u64::from_le_bytes([bytes[8],bytes[9],bytes[10],bytes[11],bytes[12],bytes[13],bytes[14],bytes[15]]);
+            MODULES90_BITS[0].store(lo, std::sync::atomic::Ordering::Relaxed);
+            MODULES90_BITS[1].store(hi, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 pub fn modules_90_json() -> String {
@@ -553,9 +573,10 @@ pub fn modules_90_json() -> String {
         for m in family_modules(fam_idx) {
             if !first { out.push(','); }
             first = false;
+            let k = match m.kind { ModuleKind::Toggle => 0, ModuleKind::Action => 1, ModuleKind::Preset => 2 };
             out.push_str(&format!(
-                "{{\"id\":{},\"fam\":{},\"fam_lbl\":\"{}\",\"name\":\"{}\",\"tag\":\"{}\",\"active\":{}}}",
-                m.id, fam_idx, fam.label(), m.name, m.tag, is_global_module_active(m.id)
+                "{{\"id\":{},\"fam\":{},\"fam_lbl\":\"{}\",\"name\":\"{}\",\"tag\":\"{}\",\"kind\":{},\"active\":{}}}",
+                m.id, fam_idx, fam.label(), m.name, m.tag, k, is_global_module_active(m.id)
             ));
         }
     }
