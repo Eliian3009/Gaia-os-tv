@@ -471,20 +471,18 @@ void main() {
             col = eval_procedural_landscape(v_uv);
         } else {
             used_real_photo = true;
-            // Les 13 photos diurnes portent déjà l'éclairage horaire et le Torii réel :
-            // modulation atmosphérique douce sans double-assombrissement ni artefacts sur le lac.
-            vec3 sun_tint = mix(vec3(0.92, 0.94, 1.00), vec3(1.04, 1.01, 0.97), clamp(u_insolation, 0.0, 1.0));
-            float photo_exp = mix(0.86, 1.06, clamp(u_exposure, 0.45, 1.25));
+            // Transition homogène et continue entre les 13 photos diurnes alignées pixel-à-pixel
+            vec3 sun_tint = mix(vec3(0.96, 0.97, 1.00), vec3(1.02, 1.01, 0.99), clamp(u_insolation, 0.0, 1.0));
+            float photo_exp = mix(0.93, 1.03, clamp(u_exposure, 0.55, 1.15));
             col = col * sun_tint * photo_exp;
 
-            // Perspective atmosphérique nocturne : sépare nettement le ciel étoilé de la silhouette du Mont Fuji
+            // Perspective atmosphérique nocturne douce et uniforme
             float night_amt = 1.0 - smoothstep(0.05, 0.45, u_insolation);
             float sky_mask = 1.0 - smoothstep(0.02, 0.34, depth);
             float horizon_band = smoothstep(0.45, 0.68, uv_flipped.y) * smoothstep(0.85, 0.55, uv_flipped.y);
             float ridge_halo = smoothstep(0.02, 0.28, depth) * smoothstep(0.55, 0.25, depth);
-            // Ciel lointain légèrement adouci + brume bleu-indigo derrière les flancs du Mont Fuji
-            col = mix(col, col * 0.92 + vec3(0.016, 0.028, 0.062), sky_mask * night_amt * 0.40);
-            col += vec3(0.11, 0.18, 0.34) * (horizon_band * sky_mask * 0.65 + ridge_halo * 0.45) * night_amt * 0.24;
+            col = mix(col, col * 0.95 + vec3(0.012, 0.022, 0.048), sky_mask * night_amt * 0.30);
+            col += vec3(0.09, 0.15, 0.28) * (horizon_band * sky_mask * 0.55 + ridge_halo * 0.35) * night_amt * 0.18;
             // Avant-plan (Torii, Pagode, Pins) subtilement densifié sans amplifier les blocs ETC2
             float fg_mask = smoothstep(0.58, 0.95, depth);
             col = mix(col, max(col * 1.04 - vec3(0.008), vec3(0.0)), fg_mask * 0.35);
@@ -1384,11 +1382,11 @@ impl BentoRenderer {
         let adir = theme.android_dir();
         let candidates = if theme == DiurnalTheme::MontFuji {
             [
-                format!("{}/{}", self.base_dir, filename),
                 format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
+                format!("{}/{}", self.base_dir, filename),
                 format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
-                format!("{}/{}", self.base_dir, fallback_name),
                 format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+                format!("{}/{}", self.base_dir, fallback_name),
                 format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
             ]
         } else {
