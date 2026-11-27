@@ -4721,22 +4721,22 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
         draw_text_fn(day.temp_text.as_str(), dx, wx_y + 326.0, 1.05, ivory);
     }
 
-    // 5. Cartouche Inférieur : AGENDA DU JOUR (1 ligne par événement, espacement généreux)
-    draw_text_fn("AGENDA DU JOUR", card_x + 32.0, ag_y + 28.0, 0.88, gold_txt);
+    // 5. Cartouche Inférieur : AGENDA DU JOUR (1 ligne par événement, police agrandie)
+    draw_text_fn("AGENDA DU JOUR", card_x + 32.0, ag_y + 26.0, 1.05, gold_txt);
     let cal = crate::live_calendar::read_live_calendar();
     if cal.count == 0 {
-        draw_text_fn("Aucun événement imminent", card_x + 32.0, ag_y + 105.0, 1.05, ivory_soft);
+        draw_text_fn("Aucun événement imminent", card_x + 32.0, ag_y + 105.0, 1.22, ivory_soft);
     } else {
         let max_ev = cal.count.min(4);
         for i in 0..max_ev {
             let ev = &cal.events[i];
-            let ey = ag_y + 102.0 + (i as f32) * 72.0;
+            let ey = ag_y + 96.0 + (i as f32) * 86.0;
             let t_txt = if ev.time.as_str().is_empty() { ev.date.as_str() } else { ev.time.as_str() };
-            draw_text_fn(t_txt, card_x + 32.0, ey, 1.0, gold_txt);
+            draw_text_fn(t_txt, card_x + 32.0, ey, 1.24, gold_txt);
             let raw_title = ev.title.as_str();
             let mut trunc_buf = StackBuf::<40>::new();
-            let title_str = if raw_title.chars().count() > 24 {
-                for ch in raw_title.chars().take(22) {
+            let title_str = if raw_title.chars().count() > 21 {
+                for ch in raw_title.chars().take(19) {
                     let _ = core::fmt::Write::write_char(&mut trunc_buf, ch);
                 }
                 let _ = core::fmt::Write::write_str(&mut trunc_buf, "..");
@@ -4744,11 +4744,11 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
             } else {
                 raw_title
             };
-            draw_text_fn(title_str, card_x + 154.0, ey, 1.0, ivory);
+            draw_text_fn(title_str, card_x + 150.0, ey, 1.24, ivory);
         }
     }
 
-    // 6. Moitié Basse Élargie : TABLEAU DES NOUVELLES · ÉDITION DU JOUR (live ou hors-ligne)
+    // 6. Moitié Basse Élargie : TABLEAU DES NOUVELLES · ÉDITION DU JOUR (police agrandie)
     let (news_list, is_live) = crate::chalkboard_news::load_daily_news_entries();
     let n_len = news_list.len();
     if n_len > 0 {
@@ -4760,20 +4760,20 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
             use core::fmt::Write;
             let _ = write!(hdr_buf, "TABLEAU DES NOUVELLES · {} · {} ({}/{})", src_tag, cur.code, base_idx + 1, n_len);
         }
-        draw_text_fn(hdr_buf.as_str(), nw_x + 32.0, nw_y + 24.0, 0.88, gold_txt);
+        draw_text_fn(hdr_buf.as_str(), nw_x + 32.0, nw_y + 24.0, 1.05, gold_txt);
 
         // Dépêche à la Une (titre + résumé + détail complet)
-        draw_text_fn(&cur.headline, nw_x + 32.0, nw_y + 68.0, 1.32, ivory);
-        draw_text_fn(&cur.summary, nw_x + 32.0, nw_y + 114.0, 0.98, [0.95, 0.86, 0.66, 0.96]);
-        draw_text_fn(&cur.detail, nw_x + 32.0, nw_y + 154.0, 0.90, ivory_soft);
+        draw_text_fn(&cur.headline, nw_x + 32.0, nw_y + 66.0, 1.56, ivory);
+        draw_text_fn(&cur.summary, nw_x + 32.0, nw_y + 116.0, 1.18, [0.95, 0.86, 0.66, 0.96]);
+        draw_text_fn(&cur.detail, nw_x + 32.0, nw_y + 158.0, 1.12, ivory_soft);
 
         // 3 autres dépêches du jour en dessous
         for row in 1..=3usize {
             if row >= n_len { break; }
             let item = &news_list[(base_idx + row) % n_len];
-            let ry = nw_y + 244.0 + ((row - 1) as f32) * 74.0;
-            draw_text_fn(&item.headline, nw_x + 32.0, ry, 1.04, ivory);
-            draw_text_fn(&item.summary, nw_x + 32.0, ry + 31.0, 0.84, [0.80, 0.77, 0.71, 0.90]);
+            let ry = nw_y + 242.0 + ((row - 1) as f32) * 76.0;
+            draw_text_fn(&item.headline, nw_x + 32.0, ry, 1.26, ivory);
+            draw_text_fn(&item.summary, nw_x + 32.0, ry + 35.0, 1.02, [0.80, 0.77, 0.71, 0.92]);
         }
     }
 }
