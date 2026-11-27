@@ -4471,9 +4471,13 @@ void main() {
     } else if (u_colorblind == 3) {
         rgb = mat3(0.950,0.000,0.000, 0.050,0.433,0.475, 0.000,0.567,0.525) * rgb;
     }
-    // Assombrissement ardoise très foncée (préserve les silhouettes Sumi-e + contraste maximal)
-    float bot_dim = mix(1.0, 0.58, smoothstep(0.40, 0.95, v_uv.y));
-    rgb = rgb * vec3(0.22, 0.25, 0.30) * bot_dim;
+    // Ardoise très foncée + accentuation des traits de peinture blanche Sumi-e
+    float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+    float white_ink = smoothstep(0.42, 0.88, luma);
+    float bot_dim = mix(1.0, 0.62, smoothstep(0.40, 0.95, v_uv.y));
+    vec3 dark_slate = rgb * vec3(0.18, 0.21, 0.26) * bot_dim;
+    vec3 white_brush = vec3(0.72, 0.76, 0.82) * white_ink * mix(0.65, 1.05, smoothstep(0.35, 0.95, v_uv.y));
+    rgb = dark_slate + white_brush;
     o_col = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }"#;
         let prog = compile_washi_prog(gl, bg_vs, bg_fs);
