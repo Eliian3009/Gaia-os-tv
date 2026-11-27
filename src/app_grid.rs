@@ -450,6 +450,21 @@ pub fn scan_tv_roms() -> Vec<DetectedRom> {
     scan_rom_dirs(&refs)
 }
 
+pub fn libretro_thumbnail_url(system: &str, title: &str) -> String {
+    let sys_dir = match system {
+        "NES" => "Nintendo_-_Nintendo_Entertainment_System",
+        "SNES" => "Nintendo_-_Super_Nintendo_Entertainment_System",
+        "GBA" => "Nintendo_-_Game_Boy_Advance",
+        "GameBoy" => "Nintendo_-_Game_Boy",
+        "Genesis" => "Sega_-_Mega_Drive_-_Genesis",
+        "PS1 / ISO" => "Sony_-_PlayStation",
+        "Arcade" => "FBNeo_-_Arcade_Games",
+        _ => return String::new(),
+    };
+    let clean = title.trim().replace(' ', "%20");
+    format!("https://thumbnails.libretro.com/{}/Named_Boxarts/{}.png", sys_dir, clean)
+}
+
 pub fn roms_json() -> String {
     let roms = scan_tv_roms();
     let mut out = String::with_capacity(512);
@@ -458,9 +473,10 @@ pub fn roms_json() -> String {
         if i > 0 { out.push(','); }
         let safe_title = r.title.replace('"', "'");
         let safe_path = r.path.replace('\\', "/").replace('"', "'");
+        let thumb = libretro_thumbnail_url(r.system, &safe_title);
         out.push_str(&format!(
-            "{{\"title\":\"{}\",\"path\":\"{}\",\"system\":\"{}\",\"is_wad\":{},\"size_kb\":{}}}",
-            safe_title, safe_path, r.system, r.is_wad, r.size_kb
+            "{{\"title\":\"{}\",\"path\":\"{}\",\"system\":\"{}\",\"is_wad\":{},\"size_kb\":{},\"thumb\":\"{}\"}}",
+            safe_title, safe_path, r.system, r.is_wad, r.size_kb, thumb
         ));
     }
     out.push(']');

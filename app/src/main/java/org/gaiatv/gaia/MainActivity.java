@@ -819,6 +819,34 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 7742 && resultCode == RESULT_OK && data != null) {
+            java.util.ArrayList<String> res = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (res != null && !res.isEmpty()) {
+                final String spoken = res.get(0).toLowerCase();
+                String route = "/nav/ok";
+                if (spoken.contains("doom")) route = "/nav/doom1";
+                else if (spoken.contains("globe") || spoken.contains("terre")) route = "/nav/globe";
+                else if (spoken.contains("syst")) route = "/solar?mode=system";
+                else if (spoken.contains("cin")) route = "/nav/scene/cinema";
+                else if (spoken.contains("nuit")) route = "/nav/scene/night";
+                else if (spoken.contains("ardoise") || spoken.contains("veille")) route = "/nav/chalk";
+                else if (spoken.contains("jeux") || spoken.contains("hub")) route = "/nav/hub";
+                else if (spoken.contains("module")) route = "/nav/menu";
+                final String fRoute = route;
+                new Thread(() -> {
+                    try {
+                        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:8080" + fRoute).openConnection();
+                        c.getResponseCode();
+                        c.disconnect();
+                    } catch (Throwable ignored) {}
+                }).start();
+            }
+        }
+    }
+
     private void launchDirectRomPath(String romPath) {
         String lo = romPath.toLowerCase();
         String core = "pcsx_rearmed_libretro_android.so";
@@ -1037,6 +1065,30 @@ public class MainActivity extends NativeActivity {
                         }
                         android.widget.Toast.makeText(this, "GAIA : " + txt, android.widget.Toast.LENGTH_LONG).show();
                     } catch (Throwable ignored) {}
+                });
+            } else if (rawCmd.equals("VOICE_LISTEN")) {
+                runOnUiThread(() -> {
+                    try {
+                        Intent vi = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                        vi.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                        vi.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fr-CA");
+                        vi.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "GAIA-TV OS : Dites une commande (DOOM, Globe, Cinéma, Nuit...)");
+                        startActivityForResult(vi, 7742);
+                    } catch (Throwable e) {
+                        android.widget.Toast.makeText(this, "Micro vocal non disponible sur cette TV", android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } else if (rawCmd.startsWith("PIP_MEDIA:")) {
+                final String url = rawCmd.substring(10).trim();
+                runOnUiThread(() -> {
+                    try {
+                        Intent pi = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                        pi.setDataAndType(Uri.parse(url), "video/*");
+                        pi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(pi);
+                    } catch (Throwable e) {
+                        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) {}
+                    }
                 });
             } else if (rawCmd.startsWith("STORE_DL:")) {
                 handleStoreDownload(rawCmd.substring(9));

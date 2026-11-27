@@ -189,6 +189,27 @@ impl Drop for MappedAsset {
     }
 }
 
+/// Encode un paquet WLED DDP (Distributed Display Protocol, 10 octets d'en-tête + RGB)
+#[inline]
+pub fn encode_wled_ddp_packet(rgb: &[u8], out: &mut [u8]) -> usize {
+    let len = rgb.len().min(out.len().saturating_sub(10));
+    if out.len() < 10 { return 0; }
+    out[0] = 0x41; // VER1 + PUSH
+    out[1] = 0x00;
+    out[2] = 0x00; // DATA TYPE RGB
+    out[3] = 0x01; // ID
+    out[4..8].copy_from_slice(&0u32.to_be_bytes()); // offset 0
+    out[8..10].copy_from_slice(&(len as u16).to_be_bytes());
+    out[10..10 + len].copy_from_slice(&rgb[..len]);
+    10 + len
+}
+
+/// Médiane de 3 canaux pour rendu vectoriel MSDF côté CPU/tests
+#[inline]
+pub fn msdf_median(r: f32, g: f32, b: f32) -> f32 {
+    r.min(g).max(r.max(g).min(b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

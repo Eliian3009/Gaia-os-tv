@@ -1021,14 +1021,20 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
         col += vec3(0.70, 0.88, 1.0) * fresnel_atmo * 0.24;
     }
 
-    // Aurores boréales/australes subtiles aux hautes latitudes nocturnes (60°..74°)
+    // Aurores boréales/australes par Curl Noise 2D aux hautes latitudes nocturnes (60°..74°)
     float mag_lat = abs(n.y);
     if (mag_lat > 0.84 && mag_lat < 0.97 && night_w > 0.15) {
         float aur_band = exp(-pow((mag_lat - 0.905) / 0.032, 2.0));
         float lon_a = atan(n.z, n.x);
-        float curtain = 0.55 + 0.45 * sin(lon_a * 7.0 + u_time * 0.45 + sin(lon_a * 3.0 - u_time * 0.2));
-        vec3 aur_col = mix(vec3(0.10, 0.92, 0.48), vec3(0.55, 0.25, 0.95), smoothstep(0.89, 0.94, mag_lat));
-        col += aur_col * aur_band * curtain * night_w * 0.42;
+        vec2 ap = vec2(lon_a * 3.5 + u_time * 0.12, mag_lat * 18.0);
+        float e = 0.05;
+        float n0 = sin(ap.x) * cos(ap.y) + 0.5 * sin(ap.x * 2.1 - ap.y * 1.7 + u_time * 0.25);
+        float nx = sin(ap.x + e) * cos(ap.y) + 0.5 * sin((ap.x + e) * 2.1 - ap.y * 1.7 + u_time * 0.25);
+        float ny = sin(ap.x) * cos(ap.y + e) + 0.5 * sin(ap.x * 2.1 - (ap.y + e) * 1.7 + u_time * 0.25);
+        vec2 curl = vec2((ny - n0) / e, -(nx - n0) / e);
+        float curtain = clamp(0.45 + 0.55 * length(curl) * 0.42, 0.0, 1.2);
+        vec3 aur_col = mix(vec3(0.10, 0.94, 0.50), vec3(0.58, 0.26, 0.96), smoothstep(0.89, 0.94, mag_lat));
+        col += aur_col * aur_band * curtain * night_w * 0.46;
     }
 
     // Balise GPS du pays actif
