@@ -4657,9 +4657,14 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
     let wx_h = 425.0;
     let ag_y = 552.0;
     let ag_h = 410.0;
+    let nw_x = 140.0;
+    let nw_y = 552.0;
+    let nw_w = (card_x - nw_x - 42.0).max(560.0);
+    let nw_h = 354.0;
 
     draw_washi_rounded_card(gl, batcher, card_x, wx_y, card_w, wx_h, vp_w, vp_h, 16.0);
     draw_washi_rounded_card(gl, batcher, card_x, ag_y, card_w, ag_h, vp_w, vp_h, 16.0);
+    draw_washi_rounded_card(gl, batcher, nw_x, nw_y, nw_w, nw_h, vp_w, vp_h, 16.0);
 
     // Séparateur fin dans la carte météo
     batcher.begin();
@@ -4732,6 +4737,27 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
                 raw_title
             };
             draw_text_fn(title_str, card_x + 154.0, ey, 1.0, ivory);
+        }
+    }
+
+    // 6. Cartouche Bas-Gauche : TABLEAU DES NOUVELLES (rotation auto toutes 12s)
+    let news_slice = &crate::chalkboard_news::CHALK_NEWS_45;
+    let n_len = news_slice.len();
+    if n_len > 0 {
+        let base_idx = ((_time_sec / 12.0).max(0.0) as usize) % n_len;
+        let cur_news = &news_slice[base_idx];
+        let mut hdr_buf = StackBuf::<64>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(hdr_buf, "TABLEAU DES NOUVELLES · {} ({}/{})", cur_news.code, base_idx + 1, n_len);
+        }
+        draw_text_fn(hdr_buf.as_str(), nw_x + 32.0, nw_y + 28.0, 0.88, gold_txt);
+        for row in 0..3usize {
+            let item = &news_slice[(base_idx + row) % n_len];
+            let ry = nw_y + 84.0 + (row as f32) * 86.0;
+            let h_col = if row == 0 { ivory } else { ivory_soft };
+            draw_text_fn(item.headline, nw_x + 32.0, ry, 1.15, h_col);
+            draw_text_fn(item.summary, nw_x + 32.0, ry + 34.0, 0.86, [0.80, 0.77, 0.71, 0.90]);
         }
     }
 }

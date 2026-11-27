@@ -2773,15 +2773,19 @@ impl GaiaApp {
                     self.refresh_hud_buffers();
                 }
                 17 => {
-                    if self.chalkboard_state.active {
+                    if self.shell.view_mode == crate::app_shell::ViewMode::ChalkboardScreensaver {
+                        self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
                         self.chalkboard_state.close_and_reset();
                     } else {
                         self.radial_state.close_and_reset_inputs();
                         if self.lib_menu.open { self.close_free_library(); }
                         self.game_hub.open = false;
+                        self.shell.qr_modal_open = false;
+                        self.shell.folders.close();
+                        self.shell.solar.active = false;
+                        self.shell.washi_screensaver = true;
+                        self.shell.view_mode = crate::app_shell::ViewMode::ChalkboardScreensaver;
                         self.chalkboard_state.open();
-                        let c_idx = self.chalkboard_state.current_item().continent as usize;
-                        send_ambilight_chalkboard(&self.ambilight_sock, c_idx, self.night_mode);
                     }
                     self.audio.trigger_chime();
                     self.refresh_hud_buffers();
