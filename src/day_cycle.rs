@@ -200,17 +200,17 @@ pub fn compute_quebec_solar_cycle(secs: i64) -> (usize, usize, f32, f32, u16, f3
             let sub = (seg.floor() as usize).min(3);
             a = (k * 4 + sub) % 52;
             b = (a + 1) % 52;
-            hermite = (seg - (sub as f32)).clamp(0.0, 1.0);
+            let t = (seg - (sub as f32)).clamp(0.0, 1.0);
+            let s = t * t * (3.0 - 2.0 * t);
+            hermite = t + (s - t) * 0.35;
             break;
         }
     }
-    let insolation = if alpha_deg > 0.0 {
-        (sin_alpha.max(0.0) * 0.85 + 0.15).clamp(0.15, 1.0)
-    } else if alpha_deg > -6.0 {
-        // Crépuscule civil : transition douce de 15% à 0% au lieu d'une coupure sèche à l'horizon
-        (((alpha_deg + 6.0) / 6.0) * 0.15).clamp(0.0, 0.15)
+    let t_twi = ((alpha_deg + 6.0) / 6.0).clamp(0.0, 1.0);
+    let insolation = if alpha_deg <= 0.0 {
+        0.15 * t_twi * t_twi * (3.0 - 2.0 * t_twi)
     } else {
-        0.0
+        (sin_alpha.max(0.0) * 0.85 + 0.15).clamp(0.15, 1.0)
     };
 
     (a, b, hermite, alpha_deg, doy_u16, insolation)
@@ -260,7 +260,8 @@ pub fn compute_day_atmosphere_at(secs: i64, utc_offset_hours: i64, cloud_cover_0
     };
 
     let base_exp = lerp(sa.exposure, sb.exposure, hermite_w);
-    let exposure = (base_exp * (0.65 + 0.45 * insolation_factor)).clamp(0.45, 1.25);
+    let cloud_exp = 1.0 - cloud_cover_0_1.clamp(0.0, 1.0) * 0.16;
+    let exposure = (base_exp * cloud_exp).clamp(0.45, 1.25);
 
     DayAtmosphere {
         idx_a,

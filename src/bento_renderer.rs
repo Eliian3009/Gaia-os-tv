@@ -187,15 +187,23 @@ pub fn compute_diurnal_blend(hour_f: f32) -> (usize, usize, f32) {
     let n = DIURNAL_PHASES.len();
     let mut a = n - 1;
     for i in 0..n {
-        if DIURNAL_PHASES[i].hour <= h {
+        let ha = DIURNAL_PHASES[i].hour;
+        let mut hb = DIURNAL_PHASES[(i + 1) % n].hour;
+        let mut hc = h;
+        if hb <= ha {
+            hb += 24.0;
+            if hc < ha { hc += 24.0; }
+        }
+        if hc >= ha && hc < hb {
             a = i;
+            break;
         }
     }
     let b = (a + 1) % n;
     let ha = DIURNAL_PHASES[a].hour;
     let mut hb = DIURNAL_PHASES[b].hour;
     let mut hc = h;
-    if hb < ha {
+    if hb <= ha {
         hb += 24.0;
         if hc < ha { hc += 24.0; }
     }
@@ -468,8 +476,8 @@ void main() {
         // Parallaxe multi-plans : ciel infini (0.008) -> Mont Fuji (0.025) -> premier plan Torii/Pagode (0.044)
         float parallax_scale = mix(0.008, 0.044, depth);
         vec2 uv = clamp((uv_flipped - 0.5) * 0.96 + 0.5 + vec2(u_cam.x, -u_cam.y) * parallax_scale, 0.002, 0.998);
-        // AMD FidelityFX CAS (Contrast Adaptive Sharpening) temps réel sur le mélange 4K
-        vec2 tx = vec2(0.00028, 0.00050);
+        // Mélange en espace linéaire approximatif (c*c -> mix -> sqrt) + CAS sur pas exact 4K (1/3840, 1/2160)
+        vec2 tx = vec2(1.0 / 3840.0, 1.0 / 2160.0);
         vec3 c_a = texture(u_bg_a, uv).rgb;
         vec3 n_a = texture(u_bg_a, uv + vec2(0.0, tx.y)).rgb;
         vec3 s_a = texture(u_bg_a, uv - vec2(0.0, tx.y)).rgb;
@@ -482,44 +490,41 @@ void main() {
         vec3 e_b = texture(u_bg_b, uv + vec2(tx.x, 0.0)).rgb;
         vec3 w_b = texture(u_bg_b, uv - vec2(tx.x, 0.0)).rgb;
 
-        vec3 c = mix(c_a, c_b, u_weight);
-        vec3 n = mix(n_a, n_b, u_weight);
-        vec3 s = mix(s_a, s_b, u_weight);
-        vec3 e = mix(e_a, e_b, u_weight);
-        vec3 w = mix(w_a, w_b, u_weight);
+        vec3 c = sqrt(mix(c_a * c_a, c_b * c_b, u_weight));
+        vec3 n = sqrt(mix(n_a * n_a, n_b * n_b, u_weight));
+        vec3 s = sqrt(mix(s_a * s_a, s_b * s_b, u_weight));
+        vec3 e = sqrt(mix(e_a * e_a, e_b * e_b, u_weight));
+        vec3 w = sqrt(mix(w_a * w_a, w_b * w_b, u_weight));
 
         vec3 mn = min(c, min(min(n, s), min(e, w)));
         vec3 mx = max(c, max(max(n, s), max(e, w)));
         vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0);
-        vec3 w_cas = -0.10 * sqrt(amp);
+        vec3 w_cas = -0.08 * sqrt(amp);
         col = clamp((c + (n + s + e + w) * w_cas) / (1.0 + 4.0 * w_cas), mn, mx);
-        if (dot(col, vec3(1.0)) < 0.02) {
-            col = eval_procedural_landscape(v_uv);
-        } else {
-            used_real_photo = true;
-            // Transition homogène et continue entre les 13 photos diurnes alignées pixel-à-pixel
-            vec3 sun_tint = mix(vec3(0.96, 0.97, 1.00), vec3(1.02, 1.01, 0.99), clamp(u_insolation, 0.0, 1.0));
-            float photo_exp = mix(0.93, 1.03, clamp(u_exposure, 0.55, 1.15));
-            col = col * sun_tint * photo_exp;
+        used_real_photo = true;
+        // Transition homogène et continue entre les 52 photos diurnes alignées
+        vec3 sun_tint = mix(vec3(0.96, 0.97, 1.00), vec3(1.02, 1.01, 0.99), clamp(u_insolation, 0.0, 1.0));
+        float exp_t = clamp((u_exposure - 0.55) / 0.60, 0.0, 1.0);
+        float photo_exp = mix(0.93, 1.03, exp_t);
+        col = col * sun_tint * photo_exp;
 
-            // Perspective atmosphérique nocturne douce et uniforme
-            float night_amt = 1.0 - smoothstep(0.05, 0.45, u_insolation);
-            float sky_mask = 1.0 - smoothstep(0.02, 0.34, depth);
-            float horizon_band = smoothstep(0.45, 0.68, uv_flipped.y) * smoothstep(0.85, 0.55, uv_flipped.y);
-            float ridge_halo = smoothstep(0.02, 0.28, depth) * smoothstep(0.55, 0.25, depth);
-            col = mix(col, col * 0.95 + vec3(0.012, 0.022, 0.048), sky_mask * night_amt * 0.30);
-            col += vec3(0.09, 0.15, 0.28) * (horizon_band * sky_mask * 0.55 + ridge_halo * 0.35) * night_amt * 0.18;
-            // Avant-plan (Torii, Pagode, Pins) subtilement densifié sans amplifier les blocs ETC2
-            float fg_mask = smoothstep(0.58, 0.95, depth);
-            col = mix(col, max(col * 1.04 - vec3(0.008), vec3(0.0)), fg_mask * 0.35);
+        // Perspective atmosphérique nocturne pilotée par la phase nocturne astronomique (indépendante des nuages)
+        float night_amt = smoothstep(0.05, 0.70, u_star_alpha);
+        float sky_mask = 1.0 - smoothstep(0.02, 0.34, depth);
+        float horizon_band = smoothstep(0.45, 0.68, uv_flipped.y) * smoothstep(0.85, 0.55, uv_flipped.y);
+        float ridge_halo = smoothstep(0.02, 0.28, depth) * smoothstep(0.55, 0.25, depth);
+        col = mix(col, col * 0.95 + vec3(0.012, 0.022, 0.048), sky_mask * night_amt * 0.30);
+        col += vec3(0.09, 0.15, 0.28) * (horizon_band * sky_mask * 0.55 + ridge_halo * 0.35) * night_amt * 0.18;
+        // Avant-plan (Torii, Pagode, Pins) subtilement densifié sans amplifier les blocs ETC2
+        float fg_mask = smoothstep(0.58, 0.95, depth);
+        col = mix(col, max(col * 1.04 - vec3(0.008), vec3(0.0)), fg_mask * 0.35);
 
-            // Ondulations & reflets Fresnel subtils sur le lac (masqués par la profondeur pour épargner le Torii/lanterne)
-            float water_mask = smoothstep(0.56, 0.64, uv_flipped.y) * (1.0 - smoothstep(0.42, 0.66, depth));
-            float rip1 = sin(uv_flipped.x * 95.0 + u_time * 1.15 + sin(uv_flipped.y * 140.0 - u_time * 0.8));
-            float rip2 = cos(uv_flipped.y * 210.0 - u_time * 1.45 + uv_flipped.x * 40.0);
-            float glint = smoothstep(0.55, 0.98, 0.5 + 0.30 * rip1 + 0.20 * rip2) * exp(-abs(v_uv.x - u_sun_pos.x) * 4.5);
-            col += u_sun_color * glint * water_mask * (0.04 + 0.08 * clamp(u_insolation, 0.0, 1.0));
-        }
+        // Ondulations & reflets Fresnel subtils sur le lac (masqués par la profondeur pour épargner le Torii/lanterne)
+        float water_mask = smoothstep(0.56, 0.64, uv_flipped.y) * (1.0 - smoothstep(0.42, 0.66, depth));
+        float rip1 = sin(uv_flipped.x * 95.0 + u_time * 1.15 + sin(uv_flipped.y * 140.0 - u_time * 0.8));
+        float rip2 = cos(uv_flipped.y * 210.0 - u_time * 1.45 + uv_flipped.x * 40.0);
+        float glint = smoothstep(0.55, 0.98, 0.5 + 0.30 * rip1 + 0.20 * rip2) * exp(-abs(v_uv.x - u_sun_pos.x) * 4.5);
+        col += u_sun_color * glint * water_mask * (0.04 + 0.08 * clamp(u_insolation, 0.0, 1.0));
     } else {
         col = eval_procedural_landscape(v_uv);
     }
