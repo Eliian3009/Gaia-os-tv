@@ -38,7 +38,6 @@ public class MainActivity extends NativeActivity {
     private long lastStickNavMs = 0L;
     private boolean stickWasActive = false;
     private volatile String lastWatchNextUri = "";
-    private volatile android.net.LocalServerSocket ipcServerSocket = null;
     private volatile boolean ttsLoopActive = false;
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService gaiaIoExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -552,40 +551,41 @@ public class MainActivity extends NativeActivity {
 
     private void setupHdmiPipPreview() {
         final java.io.File pipFile = new java.io.File(getFilesDir(), "pip_cmd.txt");
-        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-        h.postDelayed(new Runnable() {
+        mainHandler.postDelayed(new Runnable() {
             String lastState = "OFF";
             @Override public void run() {
-                if (isFinishing()) return;
-                try {
-                    if (pipFile.exists()) {
-                        String cmd = new String(java.nio.file.Files.readAllBytes(pipFile.toPath())).trim();
-                        if (!cmd.equals(lastState)) {
-                            lastState = cmd;
-                            if (cmd.equals("ON")) {
-                                if (hdmiPreviewView == null) {
-                                    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                                    float sx = dm.widthPixels / 1920f;
-                                    float sy = dm.heightPixels / 1080f;
-                                    hdmiPreviewView = new android.media.tv.TvView(MainActivity.this);
-                                    android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                                        Math.round(350 * sx), Math.round(166 * sy)
-                                    );
-                                    lp.leftMargin = Math.round(84 * sx);
-                                    lp.topMargin  = Math.round(812 * sy);
-                                    addContentView(hdmiPreviewView, lp);
-                                }
-                                tuneFirstHdmiPreview();
-                            } else {
-                                if (hdmiPreviewView != null) {
-                                    hdmiPreviewView.reset();
-                                    hdmiPreviewView.setVisibility(android.view.View.GONE);
+                if (!bridgeRunning || isFinishing()) return;
+                if (pollingActive) {
+                    try {
+                        if (pipFile.exists()) {
+                            String cmd = new String(java.nio.file.Files.readAllBytes(pipFile.toPath())).trim();
+                            if (!cmd.equals(lastState)) {
+                                lastState = cmd;
+                                if (cmd.equals("ON")) {
+                                    if (hdmiPreviewView == null) {
+                                        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                                        float sx = dm.widthPixels / 1920f;
+                                        float sy = dm.heightPixels / 1080f;
+                                        hdmiPreviewView = new android.media.tv.TvView(MainActivity.this);
+                                        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                                            Math.round(350 * sx), Math.round(166 * sy)
+                                        );
+                                        lp.leftMargin = Math.round(84 * sx);
+                                        lp.topMargin  = Math.round(812 * sy);
+                                        addContentView(hdmiPreviewView, lp);
+                                    }
+                                    tuneFirstHdmiPreview();
+                                } else {
+                                    if (hdmiPreviewView != null) {
+                                        hdmiPreviewView.reset();
+                                        hdmiPreviewView.setVisibility(android.view.View.GONE);
+                                    }
                                 }
                             }
                         }
-                    }
-                } catch (Exception ignored) {}
-                h.postDelayed(this, 250);
+                    } catch (Exception ignored) {}
+                }
+                mainHandler.postDelayed(this, 250);
             }
         }, 500);
     }
@@ -627,10 +627,6 @@ public class MainActivity extends NativeActivity {
     protected void onDestroy() {
         bridgeRunning = false;
         ttsLoopActive = false;
-        if (ipcServerSocket != null) {
-            try { ipcServerSocket.close(); } catch (Throwable ignored) {}
-            ipcServerSocket = null;
-        }
         mainHandler.removeCallbacksAndMessages(null);
         ttsHandler.removeCallbacksAndMessages(null);
         if (gaiaTts != null) {
@@ -795,44 +791,7 @@ public class MainActivity extends NativeActivity {
         final File cmdFile = new File(getFilesDir(), "launch_cmd.txt");
         if (cmdFile.exists()) cmdFile.delete();
 
-        // 1. Écoute IPC 100% RAM sur Socket Unix Abstrait (@gaia_tv_ipc, 0 écriture flash)
-        Thread abstractIpcWatcher = new Thread(() -> {
-            android.net.LocalServerSocket server = null;
-            try {
-                server = new android.net.LocalServerSocket("gaia_tv_ipc");
-                ipcServerSocket = server;
-                Log.i(TAG, "GAIA-IPC-ABSTRACT-SOCKET-READY : @gaia_tv_ipc (0 flash write)");
-                while (bridgeRunning) {
-                    try {
-                        android.net.LocalSocket client = server.accept();
-                        if (client != null) {
-                            try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(client.getInputStream()))) {
-                                String line = br.readLine();
-                                if (line != null && !line.trim().isEmpty()) {
-                                    final String cmd = line.trim();
-                                    Log.i(TAG, "GAIA-IPC-ABSTRACT-RECV : " + cmd);
-                                    runOnUiThread(() -> executeCubeCommand(cmd));
-                                }
-                            } finally {
-                                client.close();
-                            }
-                        }
-                    } catch (Throwable t) {
-                        if (bridgeRunning) Log.w(TAG, "GAIA-IPC-ACCEPT-ERR: " + t.getMessage());
-                    }
-                }
-            } catch (Throwable t) {
-                Log.e(TAG, "GAIA-IPC-SERVER-ERR: " + t.getMessage());
-            } finally {
-                if (server != null) {
-                    try { server.close(); } catch (Throwable ignored) {}
-                }
-            }
-        }, "GaiaAbstractIpc");
-        abstractIpcWatcher.setDaemon(true);
-        abstractIpcWatcher.start();
-
-        // 2. Fallback fichier legacy (mode compatibilité)
+        // Fallback fichier legacy (gaia::fail_safe côté Rust gère déjà le socket @gaia_tv_ipc)
         Thread watcher = new Thread(() -> {
             while (bridgeRunning) {
                 try {

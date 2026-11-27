@@ -3330,11 +3330,12 @@ pub unsafe fn render_live_home_ui(
         batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.008, 0.012, 0.022, 0.66]);
         batcher.flush(gl);
 
-        // PowerVR TBDR : clippage glScissor sur la zone modale pour éviter le sur-ombrage hors panneau
-        let sc_x = (px0.floor() as i32).clamp(0, vp_w as i32);
-        let sc_y = ((vp_h - (py0 + ph)).floor() as i32).clamp(0, vp_h as i32);
-        let sc_w = (pw.ceil() as i32).clamp(1, (vp_w as i32).saturating_sub(sc_x).max(1));
-        let sc_h = (ph.ceil() as i32).clamp(1, (vp_h as i32).saturating_sub(sc_y).max(1));
+        // PowerVR TBDR : clippage glScissor sur la zone modale (+28px pour l'ombre portée externe)
+        let pad_sc = (28.0 * sy).ceil();
+        let sc_x = ((px0 - pad_sc).floor() as i32).clamp(0, vp_w as i32);
+        let sc_y = ((vp_h - (py0 + ph + pad_sc)).floor() as i32).clamp(0, vp_h as i32);
+        let sc_w = ((pw + pad_sc * 2.0).ceil() as i32).clamp(1, (vp_w as i32).saturating_sub(sc_x).max(1));
+        let sc_h = ((ph + pad_sc * 2.0).ceil() as i32).clamp(1, (vp_h as i32).saturating_sub(sc_y).max(1));
         gl.enable(glow::SCISSOR_TEST);
         gl.scissor(sc_x, sc_y, sc_w, sc_h);
 
@@ -3631,11 +3632,12 @@ pub unsafe fn render_large_glass_folder_modal(
     let px0 = (vp_w - panel_w) * 0.5;
     let py0 = (vp_h - panel_h) * 0.5 + 16.0 * sy + modal_tf.offset_y_px * sy;
 
-    // PowerVR TBDR : clippage glScissor sur la modale dossier pour réduire la charge fragment
-    let sc_x = (px0.floor() as i32).clamp(0, vp_w as i32);
-    let sc_y = ((vp_h - (py0 + panel_h)).floor() as i32).clamp(0, vp_h as i32);
-    let sc_w = (panel_w.ceil() as i32).clamp(1, (vp_w as i32).saturating_sub(sc_x).max(1));
-    let sc_h = (panel_h.ceil() as i32).clamp(1, (vp_h as i32).saturating_sub(sc_y).max(1));
+    // PowerVR TBDR : clippage glScissor sur la modale dossier (+28px pour l'ombre portée externe)
+    let pad_sc = (28.0 * sy).ceil();
+    let sc_x = ((px0 - pad_sc).floor() as i32).clamp(0, vp_w as i32);
+    let sc_y = ((vp_h - (py0 + panel_h + pad_sc)).floor() as i32).clamp(0, vp_h as i32);
+    let sc_w = ((panel_w + pad_sc * 2.0).ceil() as i32).clamp(1, (vp_w as i32).saturating_sub(sc_x).max(1));
+    let sc_h = ((panel_h + pad_sc * 2.0).ceil() as i32).clamp(1, (vp_h as i32).saturating_sub(sc_y).max(1));
     gl.enable(glow::SCISSOR_TEST);
     gl.scissor(sc_x, sc_y, sc_w, sc_h);
 
@@ -4422,16 +4424,25 @@ struct WashiBgPipeline {
 static WASHI_BG_PIPE: std::sync::OnceLock<WashiBgPipeline> = std::sync::OnceLock::new();
 
 unsafe fn compile_washi_prog(gl: &glow::Context, vs_src: &str, fs_src: &str) -> glow::Program {
-    let prog = gl.create_program().unwrap();
-    let vs = gl.create_shader(glow::VERTEX_SHADER).unwrap();
+    let prog = gl.create_program().expect("washi prog");
+    let vs = gl.create_shader(glow::VERTEX_SHADER).expect("washi vs");
     gl.shader_source(vs, vs_src);
     gl.compile_shader(vs);
-    let fs = gl.create_shader(glow::FRAGMENT_SHADER).unwrap();
+    if !gl.get_shader_compile_status(vs) {
+        log::error!("GAIA-WASHI-VS-FAIL: {}", gl.get_shader_info_log(vs));
+    }
+    let fs = gl.create_shader(glow::FRAGMENT_SHADER).expect("washi fs");
     gl.shader_source(fs, fs_src);
     gl.compile_shader(fs);
+    if !gl.get_shader_compile_status(fs) {
+        log::error!("GAIA-WASHI-FS-FAIL: {}", gl.get_shader_info_log(fs));
+    }
     gl.attach_shader(prog, vs);
     gl.attach_shader(prog, fs);
     gl.link_program(prog);
+    if !gl.get_program_link_status(prog) {
+        log::error!("GAIA-WASHI-LINK-FAIL: {}", gl.get_program_info_log(prog));
+    }
     gl.delete_shader(vs);
     gl.delete_shader(fs);
     prog

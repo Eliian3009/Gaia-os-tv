@@ -423,8 +423,8 @@ impl ApplicationHandler for AppDesktop {
             }
             WindowEvent::Resized(size) => {
                 if let (Some(gl), Some(surface), Some(context)) = (&self.gl, &self.gl_surface, &self.gl_context) {
-                    if size.width > 0 && size.height > 0 {
-                        surface.resize(context, NonZeroU32::new(size.width).unwrap(), NonZeroU32::new(size.height).unwrap());
+                    if let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) {
+                        surface.resize(context, w, h);
                         unsafe {
                             gl.viewport(0, 0, size.width as i32, size.height as i32);
                         }

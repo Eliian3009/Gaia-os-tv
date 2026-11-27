@@ -247,9 +247,9 @@ mod tests {
         state.current_day = 1;
         state.current_hour_presses = 50;
 
-        // Transition d'heure → enregistre le profil
-        INPUT_EVENT_COUNTER.store(0, Ordering::Relaxed);
-        state.tick(0.016, 100, 21, 1);
+        // Transition d'heure → enregistre le profil (sans dépendre d'INPUT_EVENT_COUNTER global)
+        let cur_cnt = INPUT_EVENT_COUNTER.load(Ordering::Relaxed);
+        state.tick(0.016, cur_cnt as u64, 21, 1);
 
         assert!(state.hourly_profile[20].avg_keypresses > 0.0);
         assert_eq!(state.hourly_profile[20].active_days, 1);

@@ -555,6 +555,8 @@ fn spawn_second_screen_server(tv_ip: String) {
     std::thread::spawn(move || {
         let Ok(listener) = TcpListener::bind("0.0.0.0:8080") else { return; };
         for stream in listener.incoming().flatten() {
+            let tv_ip = tv_ip.clone();
+            std::thread::spawn(move || {
             let mut s = stream;
             let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
             let mut req = [0u8; 1024];
@@ -580,7 +582,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                         std::thread::sleep(std::time::Duration::from_millis(1500));
                     }
                 });
-                continue;
+                return;
             }
             if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let (temp, free_ram) = crate::powervr_cache::read_tv_vitals();
@@ -602,7 +604,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
 
             if req_str.contains("GET /nav/left")        { REMOTE_PENDING_CMD.store(1, Ordering::Relaxed); }
@@ -753,7 +755,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/convars") {
                 let json = crate::convars::convars_json();
@@ -762,7 +764,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/logs") {
                 let json = crate::ring_log::export_logs_json();
@@ -771,7 +773,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/solar/sky") {
                 let json = crate::solar_globe::quebec_sky_json();
@@ -780,7 +782,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/roms") {
                 let json = crate::app_grid::roms_json();
@@ -789,7 +791,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/toolbox/diag") {
                 let (temp, free_ram) = crate::powervr_cache::read_tv_vitals();
@@ -808,7 +810,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /nav/hdmi/1") {
                 crate::ipc_ram::send_abstract_ipc("HDMI:HDMI1");
@@ -830,7 +832,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/voice") {
                 crate::ipc_ram::send_abstract_ipc("VOICE_LISTEN");
@@ -840,7 +842,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if let Some(pos) = req_str.find("GET /api/pip?url=") {
                 let raw = req_str[pos + 17..].split_whitespace().next().unwrap_or("");
@@ -854,7 +856,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if let Some(pos) = req_str.find("GET /api/cast?url=") {
                 let raw = req_str[pos + 18..].split_whitespace().next().unwrap_or("");
@@ -869,7 +871,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if let Some(pos) = req_str.find("GET /api/kbd?text=") {
                 let raw = req_str[pos + 18..].split_whitespace().next().unwrap_or("");
@@ -883,7 +885,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/wol") {
                 let mac_path = "/data/data/org.gaiatv.gaia/files/wol_mac.txt";
@@ -910,7 +912,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/modules90/toggle?id=") {
                 let mut new_active = false;
@@ -929,7 +931,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/modules90") {
                 let json = crate::modules_90::modules_90_json();
@@ -938,7 +940,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/store/status") {
                 let json = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/store_status.json")
@@ -948,7 +950,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if let Some(pos) = req_str.find("GET /api/store/dl?id=") {
                 let id = req_str[pos + 21..].split(&['&', ' ', '\r', '\n'][..]).next().unwrap_or("");
@@ -973,7 +975,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if req_str.contains("GET /api/store") {
                 let installed_txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/installed_apps.txt").unwrap_or_default();
@@ -1002,7 +1004,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if let Some(pos) = req_str.find("GET /api/launch_path?path=") {
                 let line = req_str[pos + 26..].split_whitespace().next().unwrap_or("");
@@ -1018,7 +1020,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if let Some(pos) = req_str.find("POST /api/upload?name=") {
                 let line = req_str[pos + 22..].split_whitespace().next().unwrap_or("upload.bin");
@@ -1069,7 +1071,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if let Some(pos) = req_str.find("GET /convar?") {
                 let line = req_str[pos + 12..].lines().next().unwrap_or("");
@@ -1086,7 +1088,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
-                continue;
+                return;
             }
             else if let Some(pos) = req_str.find("GET /launch/game/") {
                 let rest = &req_str[pos + 17..];
@@ -1303,6 +1305,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                 body
             );
             let _ = s.write_all(resp.as_bytes());
+            });
         }
     });
 }
@@ -2052,10 +2055,6 @@ impl GaiaApp {
             let ui_batcher = crate::renderer::ZeroAllocUiBatcher::new(&gl);
             let fonts = font_renderer::FontRenderer::new(&gl);
             let program = build_or_load_cached_program(&gl)?;
-            let landscape_prog = build_landscape_program(&gl)?;
-            let _landscape_uniforms = crate::renderer::LiveLandscapeUniforms::new(&gl, landscape_prog);
-            let glass_prog = build_glass_program(&gl)?;
-            let _glass_uniforms = crate::renderer::GlassCardUniforms::new(&gl, glass_prog);
             crate::shader_cache::set_ram_only_lock(true);
 
             gl.use_program(Some(program));
@@ -2368,7 +2367,7 @@ impl GaiaApp {
                 log::info!("GAIA-LAUNCH-GAME -> {}", cmd);
                 self.audio.trigger_door_open();
             }
-            crate::spatial_os::LaunchTarget::TvSource(src) => {
+            crate::spatial_os::LaunchTarget::TvSource(_src) => {
                 if let Ok(mut st) = crate::spatial_os::global_state().lock() {
                     st.pending_launch = target;
                 }
