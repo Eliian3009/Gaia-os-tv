@@ -857,11 +857,12 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
     // 1. Modèle géologique unifié & Relief dérivé en espace écran cohérent (TBDR & SIMD vectoriel)
     float total_h = geological_elevation(n, ocean_mask, land_mask, lum);
     
-    // Gradient régulier sans discontinuité polaire ni couture de méridien
+    // Gradient régulier avec atténuation sur le limbe (évite les artefacts 2x2 quad dFdx/dFdy sur PowerVR TBDR)
+    float limb_fade = is_flat ? 1.0 : smoothstep(0.0, 0.18, max(dot(n, view_dir), 0.0));
     vec3 d_px = dFdx(n);
     vec3 d_py = dFdy(n);
-    float dh_x = clamp(dFdx(total_h), -0.12, 0.12);
-    float dh_y = clamp(dFdy(total_h), -0.12, 0.12);
+    float dh_x = clamp(dFdx(total_h), -0.12, 0.12) * limb_fade;
+    float dh_y = clamp(dFdy(total_h), -0.12, 0.12) * limb_fade;
 
     // Calottes polaires géographiques (Arctique / Groenland / Antarctique)
     float polar_cap = clamp(smoothstep(0.20, 0.08, uv.y) + smoothstep(0.80, 0.90, uv.y), 0.0, 1.0);

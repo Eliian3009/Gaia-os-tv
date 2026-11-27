@@ -551,13 +551,32 @@ fn send_ambilight_chalkboard(sock: &Option<UdpSocket>, continent_idx: usize, nig
 
 #[cfg(target_os = "android")]
 fn spawn_second_screen_server(tv_ip: String) {
+    use std::sync::atomic::AtomicUsize;
+    static ACTIVE_HTTP_WORKERS: AtomicUsize = AtomicUsize::new(0);
+    const MAX_HTTP_WORKERS: usize = 6;
+
     crate::mdns_responder::spawn_mdns_responder(&tv_ip);
     std::thread::spawn(move || {
         let Ok(listener) = TcpListener::bind("0.0.0.0:8080") else { return; };
-        for stream in listener.incoming().flatten() {
+        for mut stream in listener.incoming().flatten() {
+            if ACTIVE_HTTP_WORKERS.fetch_add(1, Ordering::AcqRel) >= MAX_HTTP_WORKERS {
+                ACTIVE_HTTP_WORKERS.fetch_sub(1, Ordering::Release);
+                let _ = stream.write_all(b"HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n");
+                continue;
+            }
             let tv_ip = tv_ip.clone();
-            std::thread::spawn(move || {
-            let mut s = stream;
+            if std::thread::Builder::new()
+                .name("gaia-http".into())
+                .stack_size(128 * 1024)
+                .spawn(move || {
+                    struct WorkerGuard(&'static AtomicUsize);
+                    impl Drop for WorkerGuard {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::Release);
+                        }
+                    }
+                    let _guard = WorkerGuard(&ACTIVE_HTTP_WORKERS);
+                    let mut s = stream;
             let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
             let mut req = [0u8; 1024];
             let n = s.read(&mut req).unwrap_or(0);
@@ -1041,26 +1060,48 @@ fn spawn_second_screen_server(tv_ip: String) {
                     })
                     .unwrap_or(n.saturating_sub(hdr_end))
                     .min(32 * 1024 * 1024);
-                let mut payload = Vec::with_capacity(content_len.min(4 * 1024 * 1024));
-                payload.extend_from_slice(&req[hdr_end..n]);
-                let mut chunk = [0u8; 8192];
-                while payload.len() < content_len {
-                    match s.read(&mut chunk) {
-                        Ok(0) | Err(_) => break,
-                        Ok(k) => {
-                            let need = (content_len - payload.len()).min(k);
-                            payload.extend_from_slice(&chunk[..need]);
-                        }
-                    }
-                }
+                let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
                 let ext = std::path::Path::new(&safe_name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
                 let allowed = matches!(ext.as_str(), "wad" | "nes" | "sfc" | "smc" | "gba" | "gb" | "gbc" | "md" | "gen" | "zip" | "7z" | "m3u");
-                let json = if allowed && !safe_name.is_empty() && !payload.is_empty() {
+                let json = if allowed && !safe_name.is_empty() && content_len > 0 {
                     let target_dir = if ext == "wad" { "/data/data/org.gaiatv.gaia/files/wads" } else { "/sdcard/ROMs" };
                     let _ = std::fs::create_dir_all(target_dir);
                     let dest = format!("{}/{}", target_dir, safe_name);
-                    match std::fs::write(&dest, &payload) {
-                        Ok(_) => format!("{{\"ok\":true,\"path\":\"{}\",\"bytes\":{}}}", dest, payload.len()),
+                    match std::fs::File::create(&dest) {
+                        Ok(f) => {
+                            let mut writer = std::io::BufWriter::with_capacity(32 * 1024, f);
+                            let initial = &req[hdr_end..n];
+                            let first_len = initial.len().min(content_len);
+                            let mut written = 0usize;
+                            let mut write_err = false;
+                            if first_len > 0 {
+                                if std::io::Write::write_all(&mut writer, &initial[..first_len]).is_err() {
+                                    write_err = true;
+                                } else {
+                                    written += first_len;
+                                }
+                            }
+                            let mut chunk = [0u8; 32 * 1024];
+                            while !write_err && written < content_len {
+                                match s.read(&mut chunk) {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(k) => {
+                                        let need = (content_len - written).min(k);
+                                        if std::io::Write::write_all(&mut writer, &chunk[..need]).is_err() {
+                                            write_err = true;
+                                            break;
+                                        }
+                                        written += need;
+                                    }
+                                }
+                            }
+                            if !write_err && std::io::Write::flush(&mut writer).is_ok() && written > 0 {
+                                format!("{{\"ok\":true,\"path\":\"{}\",\"bytes\":{}}}", dest, written)
+                            } else {
+                                let _ = std::fs::remove_file(&dest);
+                                "{\"ok\":false,\"err\":\"write_failed\"}".to_string()
+                            }
+                        }
                         Err(_) => "{\"ok\":false,\"err\":\"write_failed\"}".to_string(),
                     }
                 } else {
@@ -1305,7 +1346,9 @@ fn spawn_second_screen_server(tv_ip: String) {
                 body
             );
             let _ = s.write_all(resp.as_bytes());
-            });
+                }).is_err() {
+                ACTIVE_HTTP_WORKERS.fetch_sub(1, Ordering::Release);
+            }
         }
     });
 }
