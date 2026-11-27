@@ -2457,15 +2457,15 @@ impl GaiaApp {
             log::info!("GAIA-RUST-KEY: key_code={}", key_code);
         }
         match key_code {
-            191 | 289 => {
+            191 | 289 | 297 => {
                 self.handle_launch_target(crate::spatial_os::LaunchTarget::AndroidApp("com.netflix.ninja,netflix"));
                 return;
             }
-            190 | 290 => {
+            190 | 290 | 298 => {
                 self.handle_launch_target(crate::spatial_os::LaunchTarget::AndroidApp("com.google.android.youtube.tv,org.smarttube.stable,com.teamsmart.videomanager.tv,youtube"));
                 return;
             }
-            192 | 291 | 292 => {
+            192 | 291 | 292 | 299 | 4099 => {
                 self.handle_launch_target(crate::spatial_os::LaunchTarget::AndroidApp("com.amazon.amazonvideo.livingroom,com.amazon.avod,prime"));
                 return;
             }
