@@ -1247,8 +1247,8 @@ impl BentoRenderer {
         gl.bind_texture(glow::TEXTURE_2D, Some(self.blur_tex[0]));
 
         if let Some(l) = self.u_glass.u_blur_tex.as_ref() { gl.uniform_1_i32(Some(l), 0); }
-        if let Some(l) = self.u_glass.u_viewport.as_ref() { gl.uniform_2_f32(Some(l), SCREEN_W as f32, SCREEN_H as f32); }
-        if let Some(l) = self.u_glass.u_inv_screen.as_ref() { gl.uniform_2_f32(Some(l), 1.0 / SCREEN_W as f32, 1.0 / SCREEN_H as f32); }
+        if let Some(l) = self.u_glass.u_viewport.as_ref() { gl.uniform_2_f32(Some(l), out_w as f32, out_h as f32); }
+        if let Some(l) = self.u_glass.u_inv_screen.as_ref() { gl.uniform_2_f32(Some(l), 1.0 / out_w as f32, 1.0 / out_h as f32); }
         if let Some(l) = self.u_glass.u_pad.as_ref() { gl.uniform_1_f32(Some(l), 32.0); }
         if let Some(l) = self.u_glass.u_sun_pos.as_ref() { gl.uniform_2_f32(Some(l), sun[0], sun[1]); }
         if let Some(l) = self.u_glass.u_tint_rgb.as_ref() { gl.uniform_3_f32(Some(l), tint[0], tint[1], tint[2]); }
@@ -1567,8 +1567,21 @@ unsafe fn compile_shader(gl: &glow::Context, kind: u32, src: &str) -> Result<glo
 
 unsafe fn link_program(gl: &glow::Context, vs_src: &str, fs_src: &str) -> Result<glow::Program, String> {
     let vs = compile_shader(gl, glow::VERTEX_SHADER, vs_src)?;
-    let fs = compile_shader(gl, glow::FRAGMENT_SHADER, fs_src)?;
-    let prog = gl.create_program().map_err(|e| format!("CreateProgram: {}", e))?;
+    let fs = match compile_shader(gl, glow::FRAGMENT_SHADER, fs_src) {
+        Ok(fs) => fs,
+        Err(e) => {
+            gl.delete_shader(vs);
+            return Err(e);
+        }
+    };
+    let prog = match gl.create_program() {
+        Ok(p) => p,
+        Err(e) => {
+            gl.delete_shader(vs);
+            gl.delete_shader(fs);
+            return Err(format!("CreateProgram: {}", e));
+        }
+    };
     gl.attach_shader(prog, vs);
     gl.attach_shader(prog, fs);
     gl.link_program(prog);

@@ -1042,8 +1042,8 @@ void main() {
     // Mode 3D pur ultra-optimisé (chemin rapide 60 FPS PowerVR BXE-4-32)
     if (u_map_morph < 0.005) {
         float p_sq = dot(p, p);
-        // Au-delà de r = 0.96 (soit 70% de l'écran 1080p), c'est l'espace stellaire direct : 0 ray-march, 0 trigonométrie
-        if (p_sq > 0.96) {
+        // Au-delà de r^2 = 3.2 (coins extrêmes), c'est l'espace stellaire direct tout en gardant Lune & satellites visibles
+        if (p_sq > 3.2) {
             frag_color = vec4(dither_8bit(starfield(v_uv) * u_night_dim), 1.0);
             return;
         }
@@ -1679,6 +1679,7 @@ impl SolarGlobeRenderer {
 
     pub unsafe fn destroy(&self, gl: &glow::Context) {
         gl.delete_program(self.program);
+        gl.delete_program(self.sys_program);
         gl.delete_texture(self.earth_day_tex);
         gl.delete_texture(self.earth_night_tex);
         gl.delete_vertex_array(self.vao);
@@ -2239,15 +2240,7 @@ pub unsafe fn render_solar_hud<FText>(
                 batcher.push_px_quad(city.sx - c_sz * 0.5, city.sy - c_sz * 0.5, c_sz, c_sz, vp_w, vp_h, [1.0, 1.0, 1.0, 1.0 * alpha]);
             }
         }
-        // 3b. Panneau droit : Planètes visibles dans le ciel de Québec ce soir
-    let rc_w = 310.0 * sx;
-    let rc_h = 204.0 * sy;
-    let rc_x = vp_w - rc_w - 48.0 * sx;
-    let rc_y = 48.0 * sy;
-    batcher.push_px_quad(rc_x, rc_y, rc_w, rc_h, vp_w, vp_h, [0.012, 0.022, 0.045, 0.80]);
-    batcher.push_px_quad(rc_x, rc_y, rc_w, 2.0 * sy, vp_w, vp_h, [0.96, 0.78, 0.36, 0.82]);
-
-    batcher.flush(gl);
+        batcher.flush(gl);
 
         let mut placed = [(0.0f32, 0.0f32); 24];
         let mut placed_cnt = 0usize;

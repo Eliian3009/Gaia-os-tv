@@ -37,7 +37,9 @@ public class MainActivity extends NativeActivity {
     private volatile boolean bridgeRunning = true;
     private long lastStickNavMs = 0L;
     private boolean stickWasActive = false;
-    private String lastWatchNextUri = "";
+    private volatile String lastWatchNextUri = "";
+    private volatile android.net.LocalServerSocket ipcServerSocket = null;
+    private volatile boolean ttsLoopActive = false;
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService gaiaIoExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean pollingActive = false;
@@ -171,6 +173,32 @@ public class MainActivity extends NativeActivity {
     private boolean gaiaTtsReady = false;
     private final android.os.Handler ttsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 
+    private void startTtsPolling() {
+        if (ttsLoopActive) return;
+        ttsLoopActive = true;
+        ttsHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!bridgeRunning || !ttsLoopActive || isFinishing()) {
+                    ttsLoopActive = false;
+                    return;
+                }
+                try {
+                    if (gaiaTtsReady && gaiaTts != null) {
+                        String txt = nativePollTtsText();
+                        if (txt != null && !txt.isEmpty()) {
+                            gaiaTts.speak(txt, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "gaia_tts");
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                if (bridgeRunning && ttsLoopActive && !isFinishing()) {
+                    ttsHandler.postDelayed(this, 600);
+                } else {
+                    ttsLoopActive = false;
+                }
+            }
+        }, 600);
+    }
+
     private void initTtsEngine() {
         try {
             gaiaTts = new android.speech.tts.TextToSpeech(getApplicationContext(), status -> {
@@ -182,22 +210,7 @@ public class MainActivity extends NativeActivity {
                     gaiaTtsReady = true;
                 }
             });
-            ttsHandler.postDelayed(new Runnable() {
-                @Override public void run() {
-                    if (!bridgeRunning || isFinishing()) return;
-                    try {
-                        if (gaiaTtsReady && gaiaTts != null) {
-                            String txt = nativePollTtsText();
-                            if (txt != null && !txt.isEmpty()) {
-                                gaiaTts.speak(txt, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "gaia_tts");
-                            }
-                        }
-                    } catch (Throwable ignored) {}
-                    if (bridgeRunning && !isFinishing()) {
-                        ttsHandler.postDelayed(this, 600);
-                    }
-                }
-            }, 1000);
+            startTtsPolling();
         } catch (Throwable t) {
             Log.w(TAG, "GAIA-TTS-INIT: " + t.getMessage());
         }
@@ -596,6 +609,7 @@ public class MainActivity extends NativeActivity {
         super.onResume();
         pollingActive = true;
         mainHandler.post(pollRunnable);
+        startTtsPolling();
         syncInstalledAppsToRust();
         syncWatchNextToRust();
     }
@@ -603,6 +617,7 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onPause() {
         pollingActive = false;
+        ttsLoopActive = false;
         mainHandler.removeCallbacks(pollRunnable);
         ttsHandler.removeCallbacksAndMessages(null);
         super.onPause();
@@ -611,6 +626,11 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         bridgeRunning = false;
+        ttsLoopActive = false;
+        if (ipcServerSocket != null) {
+            try { ipcServerSocket.close(); } catch (Throwable ignored) {}
+            ipcServerSocket = null;
+        }
         mainHandler.removeCallbacksAndMessages(null);
         ttsHandler.removeCallbacksAndMessages(null);
         if (gaiaTts != null) {
@@ -780,6 +800,7 @@ public class MainActivity extends NativeActivity {
             android.net.LocalServerSocket server = null;
             try {
                 server = new android.net.LocalServerSocket("gaia_tv_ipc");
+                ipcServerSocket = server;
                 Log.i(TAG, "GAIA-IPC-ABSTRACT-SOCKET-READY : @gaia_tv_ipc (0 flash write)");
                 while (bridgeRunning) {
                     try {
@@ -938,8 +959,22 @@ public class MainActivity extends NativeActivity {
     private void sendWakeOnLanPacket() {
         new Thread(() -> {
             try {
-                // Magic packet WoL (6x 0xFF + 16x MAC broadcast)
+                // Magic packet WoL (6x 0xFF + 16x MAC broadcast, lit wol_mac.txt si présent)
                 byte[] mac = new byte[] { (byte)0x70, (byte)0x85, (byte)0xC2, (byte)0x58, (byte)0x1B, (byte)0x9E };
+                java.io.File macFile = new java.io.File(getFilesDir(), "wol_mac.txt");
+                if (macFile.exists()) {
+                    String rawMac = new String(java.nio.file.Files.readAllBytes(macFile.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim();
+                    String[] parts = rawMac.split("[:-]");
+                    if (parts.length == 6) {
+                        byte[] parsed = new byte[6];
+                        boolean ok = true;
+                        for (int i = 0; i < 6; i++) {
+                            try { parsed[i] = (byte) Integer.parseInt(parts[i], 16); }
+                            catch (NumberFormatException e) { ok = false; break; }
+                        }
+                        if (ok) mac = parsed;
+                    }
+                }
                 byte[] bytes = new byte[102];
                 for (int i = 0; i < 6; i++) bytes[i] = (byte) 0xFF;
                 for (int i = 6; i < 102; i++) bytes[i] = mac[i % 6];
@@ -1563,15 +1598,18 @@ public class MainActivity extends NativeActivity {
                 );
                 if (c != null) {
                     StringBuilder sb = new StringBuilder();
-                    while (c.moveToNext()) {
-                        String title = c.getString(0);
-                        String intentUri = c.getString(1);
-                        if (title != null && intentUri != null) {
-                            sb.append(title.replace("|", " ")).append('|').append(intentUri).append('\n');
-                            try { nativeRegisterWatchNext(title, intentUri); } catch (Throwable ignored) {}
+                    try {
+                        while (c.moveToNext()) {
+                            String title = c.getString(0);
+                            String intentUri = c.getString(1);
+                            if (title != null && intentUri != null) {
+                                sb.append(title.replace("|", " ")).append('|').append(intentUri).append('\n');
+                                try { nativeRegisterWatchNext(title, intentUri); } catch (Throwable ignored) {}
+                            }
                         }
+                    } finally {
+                        c.close();
                     }
-                    c.close();
                     java.nio.file.Files.write(
                         new java.io.File(getFilesDir(), "watch_next.txt").toPath(),
                         sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)

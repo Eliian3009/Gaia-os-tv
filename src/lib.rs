@@ -1426,10 +1426,16 @@ fn android_main(app: AndroidApp) {
         let _ = s.set_nonblocking(true);
     });
 
-    let event_loop = EventLoop::builder()
+    let event_loop = match EventLoop::builder()
         .with_android_app(app)
         .build()
-        .expect("EventLoop");
+    {
+        Ok(el) => el,
+        Err(e) => {
+            log::error!("GAIA-EVENTLOOP-ERR (recreation ignorée): {:?}", e);
+            return;
+        }
+    };
     event_loop.set_control_flow(ControlFlow::Poll);
 
     let now = Instant::now();
@@ -2325,7 +2331,6 @@ impl GaiaApp {
         match target {
             crate::spatial_os::LaunchTarget::None => {}
             crate::spatial_os::LaunchTarget::AndroidApp(pkg) => {
-                let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/launch_cmd.txt", format!("APP:{}\n", pkg));
                 if let Ok(mut st) = crate::spatial_os::global_state().lock() {
                     st.pending_launch = target;
                 }
@@ -2343,7 +2348,6 @@ impl GaiaApp {
                 } else {
                     p_internal
                 };
-                let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/launch_cmd.txt", format!("WAD:{}:{}\n", fname, map));
                 if let Ok(mut st) = crate::spatial_os::global_state().lock() {
                     st.pending_launch = target;
                 }
@@ -2358,7 +2362,6 @@ impl GaiaApp {
             }
             crate::spatial_os::LaunchTarget::RetroGame(id, system, core, rom_tag) => {
                 let cmd = format!("GAME:{}:{}:{}:{}", id, system, core, rom_tag);
-                let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/launch_cmd.txt", format!("{}\n", cmd));
                 if let Ok(mut st) = crate::spatial_os::global_state().lock() {
                     st.pending_launch = target;
                 }
@@ -2366,14 +2369,12 @@ impl GaiaApp {
                 self.audio.trigger_door_open();
             }
             crate::spatial_os::LaunchTarget::TvSource(src) => {
-                let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/launch_cmd.txt", format!("HDMI:{}\n", src));
                 if let Ok(mut st) = crate::spatial_os::global_state().lock() {
                     st.pending_launch = target;
                 }
                 self.audio.trigger_door_open();
             }
             crate::spatial_os::LaunchTarget::SystemAction(act) => {
-                let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/launch_cmd.txt", format!("SYS:{}\n", act));
                 if let Ok(mut st) = crate::spatial_os::global_state().lock() {
                     st.pending_launch = target;
                 }
@@ -2563,6 +2564,11 @@ impl GaiaApp {
             match key_code {
                 4 | 111 | 97 | 189 => {
                     self.chalkboard_state.handle_back();
+                    if !self.chalkboard_state.active
+                        && self.shell.view_mode == crate::app_shell::ViewMode::ChalkboardScreensaver
+                    {
+                        self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
+                    }
                     self.audio.trigger_chime();
                     self.refresh_hud_buffers();
                 }
@@ -2652,23 +2658,17 @@ impl GaiaApp {
                     self.refresh_hud_buffers();
                 }
                 23 | 66 | 96 => {
-                    self.shell.detail_view.open = false;
-                    self.shell.solar.active = false;
-                    self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
+                    let _ = self.shell.on_confirm();
                     self.audio.trigger_chime();
                     self.refresh_hud_buffers();
                 }
                 19 => {
-                    if !self.shell.washi_screensaver {
-                        self.shell.nav_up();
-                        self.audio.trigger_footstep();
-                    }
+                    self.shell.nav_up();
+                    self.audio.trigger_footstep();
                 }
                 20 => {
-                    if !self.shell.washi_screensaver {
-                        self.shell.nav_down();
-                        self.audio.trigger_footstep();
-                    }
+                    self.shell.nav_down();
+                    self.audio.trigger_footstep();
                 }
                 21 => { self.shell.solar.cycle_country(-1); self.audio.trigger_footstep(); }
                 22 => { self.shell.solar.cycle_country(1); self.audio.trigger_footstep(); }
@@ -3076,7 +3076,7 @@ impl GaiaApp {
         self.shell.solar.beacon_color = c_pin.beacon_rgb;
         self.shell.solar.night_dim = if self.night_mode { 0.72 } else { 1.0 };
 
-        let epoch_now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let epoch_now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
         let local_sec = epoch_now - (5 * 3600);
         let _day_sec = (local_sec % 86400).rem_euclid(86400);
 
