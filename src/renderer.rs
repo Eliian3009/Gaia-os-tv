@@ -4452,40 +4452,56 @@ uniform sampler2D u_tex;
 uniform int u_colorblind;
 in vec2 v_uv;
 out vec4 o_col;
+float s_hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float s_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(s_hash(i), s_hash(i + vec2(1.0, 0.0)), u.x),
+        mix(s_hash(i + vec2(0.0, 1.0)), s_hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+    );
+}
 void main() {
-    vec2 ts = vec2(1.0 / 640.0, 1.0 / 360.0);
-    vec3 c = texture(u_tex, v_uv).rgb;
-    vec3 n = texture(u_tex, v_uv + vec2(0.0, -ts.y * 1.6)).rgb;
-    vec3 s = texture(u_tex, v_uv + vec2(0.0,  ts.y * 1.6)).rgb;
-    vec3 w = texture(u_tex, v_uv + vec2(-ts.x * 1.6, 0.0)).rgb;
-    vec3 e = texture(u_tex, v_uv + vec2( ts.x * 1.6, 0.0)).rgb;
+    vec2 ts = vec2(1.0 / 640.0, 1.0 / 360.0) * 2.4;
     vec3 lw = vec3(0.299, 0.587, 0.114);
-    float hc = dot(c, lw), hn = dot(n, lw), hs = dot(s, lw), hw = dot(w, lw), he = dot(e, lw);
+    float hc = dot(texture(u_tex, v_uv).rgb, lw);
+    float hn = dot(texture(u_tex, v_uv + vec2(0.0, -ts.y)).rgb, lw);
+    float hs = dot(texture(u_tex, v_uv + vec2(0.0,  ts.y)).rgb, lw);
+    float hw = dot(texture(u_tex, v_uv + vec2(-ts.x, 0.0)).rgb, lw);
+    float he = dot(texture(u_tex, v_uv + vec2( ts.x, 0.0)).rgb, lw);
+    float h_smooth = (hc * 2.0 + hn + hs + hw + he) / 6.0;
 
-    // Gradient & rainures sculptées le long des crêtes de montagnes et bambous
+    // Clivage naturel lisse de vraie ardoise (fBm 2 octaves étirées horizontalement, 0 grain bruité)
+    float slate_a = s_noise(v_uv * vec2(4.0, 18.0));
+    float slate_b = s_noise(v_uv * vec2(11.0, 46.0));
+    float strata = (slate_a * 0.65 + slate_b * 0.35) - 0.5;
+
+    // Relief bas-relief uniquement sur les vraies formes sculptées (montagnes & bambous)
     vec2 grad = vec2(he - hw, hs - hn);
     float ridge = length(grad);
-    float groove = smoothstep(0.035, 0.16, ridge);
+    float groove = smoothstep(0.075, 0.24, ridge);
+    vec3 normal = normalize(vec3(-grad.x * 6.5 + strata * 0.14, -grad.y * 6.5 + strata * 0.22, 1.0));
 
-    // Grain naturel de pierre d'ardoise clivée (strates horizontales + micro-relief)
-    float st_hash = fract(sin(dot(floor(v_uv * vec2(320.0, 180.0)), vec2(12.9898, 78.233))) * 43758.5453);
-    float strata = sin(v_uv.y * 210.0 + sin(v_uv.x * 18.0) * 1.8) * 0.12 + (st_hash - 0.5) * 0.10;
-    vec3 normal = normalize(vec3(-grad.x * 11.0 + strata * 0.25, -grad.y * 11.0 + strata * 0.35, 1.0));
-
-    // Éclairage rasant + brillance humide (pierre mouillée & peinture fraîche)
-    vec3 L = normalize(vec3(-0.48, -0.58, 0.66));
+    // Éclairage naturel doux de pierre humide (lumière diffuse + reflet soyeux Fresnel)
+    vec3 L = normalize(vec3(-0.42, -0.56, 0.71));
     vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
-    float diff = clamp(dot(normal, L) * 0.72 + 0.34, 0.18, 1.08);
-    float wet_spec = pow(max(dot(normal, H), 0.0), 36.0);
+    float diff = clamp(dot(normal, L) * 0.55 + 0.48, 0.24, 1.05);
+    float wet_sheen = pow(max(dot(normal, H), 0.0), 22.0) * 0.22;
+    float fresnel = pow(1.0 - max(normal.z, 0.0), 2.2) * 0.18;
 
-    // Base ardoise sombre humide + occlusion des rainures gravées
-    float bot_dim = mix(1.0, 0.72, smoothstep(0.40, 0.95, v_uv.y));
-    vec3 slate_stone = (vec3(0.055, 0.062, 0.072) + vec3(0.025, 0.028, 0.034) * strata) * diff * (1.0 - groove * 0.58) * bot_dim;
+    // Pierre d'ardoise sombre réaliste + ombre dans les rainures gravées
+    float bot_dim = mix(1.0, 0.78, smoothstep(0.45, 0.95, v_uv.y));
+    vec3 stone_base = vec3(0.048, 0.053, 0.062) + vec3(0.022, 0.024, 0.028) * strata;
+    vec3 slate_col = stone_base * diff * (1.0 - groove * 0.45) * bot_dim;
 
-    // Peinture blanche fraîche posée à la main suivant les parties sculptées
-    float paint_mask = smoothstep(0.40, 0.86, hc);
-    vec3 hand_paint = mix(vec3(0.62, 0.66, 0.72), vec3(0.84, 0.86, 0.90), paint_mask) * paint_mask * mix(0.55, 1.0, smoothstep(0.35, 0.95, v_uv.y));
-    vec3 rgb = slate_stone + hand_paint * (0.65 + 0.35 * diff) + vec3(0.75, 0.82, 0.92) * wet_spec * (0.28 + 0.48 * paint_mask + 0.30 * groove);
+    // Peinture minérale blanche posée à la main sur les reliefs des montagnes
+    float paint = smoothstep(0.42, 0.86, h_smooth);
+    vec3 pigment = vec3(0.84, 0.85, 0.87) * paint * (0.55 + 0.45 * diff) * mix(0.55, 0.95, smoothstep(0.35, 0.95, v_uv.y));
+    vec3 rgb = slate_col + pigment + vec3(0.70, 0.76, 0.84) * (wet_sheen + fresnel) * (0.45 + 0.55 * paint);
 
     if (u_colorblind == 1) {
         rgb = mat3(0.625,0.700,0.000, 0.375,0.300,0.300, 0.000,0.000,0.700) * rgb;
