@@ -3333,7 +3333,6 @@ impl ApplicationHandler for GaiaApp {
                 }
             }
             WindowEvent::RedrawRequested => {
-                event_loop.set_control_flow(ControlFlow::Poll);
                 self.render();
             }
             _ => {}
@@ -3343,6 +3342,22 @@ impl ApplicationHandler for GaiaApp {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.state.is_none() {
             event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        let active_anim = self.in_doom_fps
+            || self.shell.solar.active
+            || self.shell.solar_tour_active
+            || self.shell.folders.is_open()
+            || self.chalkboard_state.active
+            || self.shell.view_mode != crate::app_shell::ViewMode::HomeGrid;
+        if !active_anim && self.shell.last_activity.elapsed().as_secs_f32() >= 10.0 {
+            let next_tick = self.last_frame + Duration::from_millis(66);
+            if Instant::now() >= next_tick {
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(next_tick));
             return;
         }
         event_loop.set_control_flow(ControlFlow::Poll);

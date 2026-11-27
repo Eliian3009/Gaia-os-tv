@@ -19,9 +19,18 @@ pub fn is_ram_only_lock() -> bool {
 }
 
 #[inline]
-fn fnv1a_hash(a: &str, b: &str) -> u64 {
+fn fnv1a_hash(a: &str, b: &str, renderer: &str, version: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
-    for &byte in a.as_bytes().iter().chain(b"|".iter()).chain(b.as_bytes().iter()) {
+    for &byte in a
+        .as_bytes()
+        .iter()
+        .chain(b"|".iter())
+        .chain(b.as_bytes().iter())
+        .chain(b"|".iter())
+        .chain(renderer.as_bytes().iter())
+        .chain(b"|".iter())
+        .chain(version.as_bytes().iter())
+    {
         h = (h ^ (byte as u64)).wrapping_mul(0x100000001b3);
     }
     h
@@ -39,7 +48,9 @@ pub unsafe fn load_or_compile_cached_program(
     } else {
         "shader_cache"
     };
-    let hash = fnv1a_hash(vs_src, fs_src);
+    let gl_renderer = gl.get_parameter_string(glow::RENDERER);
+    let gl_version = gl.get_parameter_string(glow::VERSION);
+    let hash = fnv1a_hash(vs_src, fs_src, &gl_renderer, &gl_version);
     let cache_path = format!("{}/{}_{:016x}.bin", cache_dir, cache_name, hash);
 
     // 1. Tentative de chargement direct du binaire PowerVR (< 1 ms)
