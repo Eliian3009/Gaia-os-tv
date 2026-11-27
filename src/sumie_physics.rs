@@ -154,6 +154,57 @@ impl SumieParticleField {
         let wx = self.wind_impulse_x;
         let wy = self.wind_impulse_y;
 
+        #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+        unsafe {
+            use core::arch::arm::*;
+            let v_dt = vdupq_n_f32(dt);
+            let v_dph = vdupq_n_f32(dt * 1.8);
+            let v_wx = vdupq_n_f32(wx);
+            let v_wy = vdupq_n_f32(wy);
+            let mut i = 0usize;
+            while i + 4 <= MAX_SUMIE_PARTICLES {
+                let ph = vaddq_f32(vld1q_f32(self.phase.as_ptr().add(i)), v_dph);
+                vst1q_f32(self.phase.as_mut_ptr().add(i), ph);
+                let mut ph_arr = [0.0f32; 4];
+                vst1q_f32(ph_arr.as_mut_ptr(), ph);
+                if is_firefly {
+                    let sway = [
+                        ph_arr[0].sin() * 0.015,
+                        ph_arr[1].sin() * 0.015,
+                        ph_arr[2].sin() * 0.015,
+                        ph_arr[3].sin() * 0.015,
+                    ];
+                    let cy = [
+                        (ph_arr[0] * 0.7).cos() * 0.012,
+                        (ph_arr[1] * 0.7).cos() * 0.012,
+                        (ph_arr[2] * 0.7).cos() * 0.012,
+                        (ph_arr[3] * 0.7).cos() * 0.012,
+                    ];
+                    let vx_eff = vaddq_f32(vld1q_f32(sway.as_ptr()), v_wx);
+                    let vy_eff = vaddq_f32(vld1q_f32(cy.as_ptr()), v_wy);
+                    let nx = vmlaq_f32(vld1q_f32(self.x.as_ptr().add(i)), vx_eff, v_dt);
+                    let ny = vmlaq_f32(vld1q_f32(self.y.as_ptr().add(i)), vy_eff, v_dt);
+                    vst1q_f32(self.x.as_mut_ptr().add(i), nx);
+                    vst1q_f32(self.y.as_mut_ptr().add(i), ny);
+                } else {
+                    let sway = [
+                        ph_arr[0].sin() * 0.015,
+                        ph_arr[1].sin() * 0.015,
+                        ph_arr[2].sin() * 0.015,
+                        ph_arr[3].sin() * 0.015,
+                    ];
+                    let vx_eff = vaddq_f32(vaddq_f32(vld1q_f32(self.vx.as_ptr().add(i)), vld1q_f32(sway.as_ptr())), v_wx);
+                    let vy_eff = vaddq_f32(vld1q_f32(self.vy.as_ptr().add(i)), v_wy);
+                    let nx = vmlaq_f32(vld1q_f32(self.x.as_ptr().add(i)), vx_eff, v_dt);
+                    let ny = vmlaq_f32(vld1q_f32(self.y.as_ptr().add(i)), vy_eff, v_dt);
+                    vst1q_f32(self.x.as_mut_ptr().add(i), nx);
+                    vst1q_f32(self.y.as_mut_ptr().add(i), ny);
+                }
+                i += 4;
+            }
+        }
+
+        #[cfg(not(all(target_arch = "arm", target_feature = "neon")))]
         for i in 0..MAX_SUMIE_PARTICLES {
             let ph = self.phase[i] + dt * 1.8;
             self.phase[i] = ph;

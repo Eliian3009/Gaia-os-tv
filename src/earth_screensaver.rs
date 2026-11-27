@@ -66,60 +66,60 @@ void main() {
 
     // Halo atmosphérique externe continu (0 discard pour préserver le HSR du PowerVR)
     float dist_center = length(cross(ro, rd));
-    float outer_halo = exp(-max(dist_center - 1.0, 0.0) * 16.0) * 0.42;
-    float sun_facing = max(dot(u_sun_dir, -rd), 0.0);
-    vec3 sky_glow = vec3(0.18, 0.48, 0.95) * outer_halo * (0.35 + 0.65 * sun_facing);
+    mediump float outer_halo = exp(-max(dist_center - 1.0, 0.0) * 16.0) * 0.42;
+    mediump float sun_facing = max(dot(u_sun_dir, -rd), 0.0);
+    mediump vec3 sky_glow = vec3(0.18, 0.48, 0.95) * outer_halo * (0.35 + 0.65 * sun_facing);
 
-    vec3 col = sky_glow;
-    float alpha = outer_halo;
+    mediump vec3 col = sky_glow;
+    mediump float alpha = outer_halo;
 
     if (hit.x > 0.0) {
         vec3 pos = ro + rd * hit.x;
         vec3 normal = normalize(pos);
         vec3 local_p = u_earth_rot * normal;
 
-        // Conversion coordonnées 3D -> Équirectangulaire (UV)
+        // Conversion coordonnées 3D -> Équirectangulaire (UV) en highp strict
         float u = atan(local_p.z, local_p.x) / PI2.x + 0.5;
         float v = asin(clamp(local_p.y, -1.0, 1.0)) / PI2.y + 0.5;
 
-        // Échantillonnage textures ETC2 Day & Night
-        vec3 day_tex = texture(u_earth_day, vec2(u, v)).rgb;
-        vec3 night_tex = texture(u_earth_night, vec2(u, v)).rgb;
+        // Échantillonnage textures ETC2 Day & Night & ombrage en mediump (FP16 PowerVR)
+        mediump vec3 day_tex = texture(u_earth_day, vec2(u, v)).rgb;
+        mediump vec3 night_tex = texture(u_earth_night, vec2(u, v)).rgb;
 
         // Terminateur jour / nuit selon le Soleil réel
-        float ndotl = dot(normal, u_sun_dir);
-        float day = smoothstep(-0.08, 0.16, ndotl);
+        mediump float ndotl = dot(normal, u_sun_dir);
+        mediump float day = smoothstep(-0.08, 0.16, ndotl);
 
         // Détection Océan vs Terre (sur la texture jour, l'océan a une dominante bleue)
-        float is_ocean = step(day_tex.r + day_tex.g * 0.85, day_tex.b * 1.15);
+        mediump float is_ocean = step(day_tex.r + day_tex.g * 0.85, day_tex.b * 1.15);
 
         // Reflet spéculaire sur les océans (Blinn-Phong sans pow SFU)
-        vec3 half_vec = normalize(u_sun_dir - rd);
-        float nh = max(dot(normal, half_vec), 0.0);
-        float nh2 = nh * nh;
-        float nh4 = nh2 * nh2;
-        float nh8 = nh4 * nh4;
-        float nh16 = nh8 * nh8;
-        float spec = (nh16 * nh16) * is_ocean * day;
-        vec3 spec_glow = vec3(0.85, 0.92, 1.0) * spec * 0.85;
+        mediump vec3 half_vec = normalize(u_sun_dir - rd);
+        mediump float nh = max(dot(normal, half_vec), 0.0);
+        mediump float nh2 = nh * nh;
+        mediump float nh4 = nh2 * nh2;
+        mediump float nh8 = nh4 * nh4;
+        mediump float nh16 = nh8 * nh8;
+        mediump float spec = (nh16 * nh16) * is_ocean * day;
+        mediump vec3 spec_glow = vec3(0.85, 0.92, 1.0) * spec * 0.85;
 
         // Villes éclairées sur la face nocturne
-        vec3 night_glow = night_tex * (1.0 - day) * 1.45;
+        mediump vec3 night_glow = night_tex * (1.0 - day) * 1.45;
 
         // Surface combinée
-        vec3 surface = mix(night_glow, day_tex * (0.15 + 0.95 * max(ndotl, 0.0)), day) + spec_glow;
+        mediump vec3 surface = mix(night_glow, day_tex * (0.15 + 0.95 * max(ndotl, 0.0)), day) + spec_glow;
 
         // Diffusion Rayleigh & halo de bordure atmosphérique (Fresnel)
-        float fresnel = pow(1.0 - max(dot(normal, -rd), 0.0), 3.2);
-        vec3 atmo_rim = vec3(0.25, 0.58, 1.0) * fresnel * (0.30 + 0.70 * day);
+        mediump float fresnel = pow(1.0 - max(dot(normal, -rd), 0.0), 3.2);
+        mediump vec3 atmo_rim = vec3(0.25, 0.58, 1.0) * fresnel * (0.30 + 0.70 * day);
         surface += atmo_rim;
 
         // Balise GPS pulsante (sans acos SFU : theta ~= sqrt(2*(1-cos(theta))))
         vec3 target_vec = gpsToVec3(u_target_gps.x, u_target_gps.y);
-        float dist_target = sqrt(max(0.0, 2.0 * (1.0 - dot(local_p, target_vec))));
-        float pin_core = smoothstep(0.028, 0.010, dist_target);
-        float pulse = fract(u_time * 0.70);
-        float pin_ring = smoothstep(0.012, 0.0, abs(dist_target - pulse * 0.10)) * (1.0 - pulse);
+        mediump float dist_target = sqrt(max(0.0, 2.0 * (1.0 - dot(local_p, target_vec))));
+        mediump float pin_core = smoothstep(0.028, 0.010, dist_target);
+        mediump float pulse = fract(u_time * 0.70);
+        mediump float pin_ring = smoothstep(0.012, 0.0, abs(dist_target - pulse * 0.10)) * (1.0 - pulse);
         surface += vec3(1.0, 0.38, 0.22) * (pin_core * 1.6 + pin_ring * 0.9);
 
         col = surface;

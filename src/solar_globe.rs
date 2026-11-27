@@ -846,13 +846,13 @@ float geological_elevation(vec3 n_dir, float ocean_mask, float land_mask, float 
 vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
     vec2 uv = dir_to_uv(n);
 
-    vec3 day_tex   = texture(u_earth_day, uv).rgb;
-    vec3 night_tex = texture(u_earth_night, uv).rgb;
+    mediump vec3 day_tex   = texture(u_earth_day, uv).rgb;
+    mediump vec3 night_tex = texture(u_earth_night, uv).rgb;
 
     // Détection Océan vs Terre (sur NASA Blue Marble, l'océan a une nette dominante bleue)
-    float ocean_mask = clamp((day_tex.b - max(day_tex.r, day_tex.g) * 1.02) * 5.0, 0.0, 1.0);
-    float land_mask  = 1.0 - ocean_mask;
-    float lum        = dot(day_tex, vec3(0.299, 0.587, 0.114));
+    mediump float ocean_mask = clamp((day_tex.b - max(day_tex.r, day_tex.g) * 1.02) * 5.0, 0.0, 1.0);
+    mediump float land_mask  = 1.0 - ocean_mask;
+    mediump float lum        = dot(day_tex, vec3(0.299, 0.587, 0.114));
 
     // 1. Modèle géologique unifié & Relief dérivé en espace écran cohérent (TBDR & SIMD vectoriel)
     float total_h = geological_elevation(n, ocean_mask, land_mask, lum);
@@ -884,29 +884,29 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
     float cloud_cov = cloud_density_at(above_uv, u_time);
 
     // Éclairage diurne vectorisé + Half-Lambert (Valve) pour un relief doux sans coupure dure
-    float ndotl_raw  = dot(n, sun_dir);
-    float ndotl_bump = dot(bump_normal, sun_dir);
-    float day_factor = smoothstep(-0.14, 0.14, ndotl_raw); // Transition crépusculaire douce
-    float hl_bump    = clamp(ndotl_bump * 0.5 + 0.5, 0.0, 1.0);
-    float diff_relief = mix(clamp(ndotl_bump, 0.0, 1.0), hl_bump * hl_bump, 0.42);
+    mediump float ndotl_raw  = dot(n, sun_dir);
+    mediump float ndotl_bump = dot(bump_normal, sun_dir);
+    mediump float day_factor = smoothstep(-0.14, 0.14, ndotl_raw); // Transition crépusculaire douce
+    mediump float hl_bump    = clamp(ndotl_bump * 0.5 + 0.5, 0.0, 1.0);
+    mediump float diff_relief = mix(clamp(ndotl_bump, 0.0, 1.0), hl_bump * hl_bump, 0.42);
 
     // Lueur crépusculaire dorée/orangée de Mie au terminateur
-    float twilight = clamp(1.0 - abs(ndotl_raw) / 0.14, 0.0, 1.0);
+    mediump float twilight = clamp(1.0 - abs(ndotl_raw) / 0.14, 0.0, 1.0);
 
     // Bathymétrie Beer-Lambert (absorption exponentielle RVB selon la profondeur optique)
-    float coastal_t  = clamp(day_tex.g * 2.2, 0.0, 1.0);
-    float t_depth    = clamp((total_h + 0.30) * 2.5, 0.0, 1.0);
-    float opt_depth  = (1.0 - t_depth) * 4.2 + (1.0 - coastal_t) * 1.4;
-    vec3 beer_absorb = exp(-vec3(0.52, 0.18, 0.065) * opt_depth);
-    vec3 ocean_col   = mix(vec3(0.015, 0.045, 0.095), vec3(0.14, 0.42, 0.52), beer_absorb);
+    mediump float coastal_t  = clamp(day_tex.g * 2.2, 0.0, 1.0);
+    mediump float t_depth    = clamp((total_h + 0.30) * 2.5, 0.0, 1.0);
+    mediump float opt_depth  = (1.0 - t_depth) * 4.2 + (1.0 - coastal_t) * 1.4;
+    mediump vec3 beer_absorb = exp(-vec3(0.52, 0.18, 0.065) * opt_depth);
+    mediump vec3 ocean_col   = mix(vec3(0.015, 0.045, 0.095), vec3(0.14, 0.42, 0.52), beer_absorb);
 
     // Amélioration visuelle des continents : micro-détail géologique 3D continu, contraste végétation/déserts & sommets enneigés
-    float micro_detail = 0.5 + 0.28 * sin(n.x * 110.0 + n.z * 75.0) * cos(n.y * 110.0) + 0.22 * sin(n.z * 175.0 - n.x * 95.0);
-    float ridge_snow = smoothstep(0.32, 0.62, total_h) * land_mask * (1.0 - polar_cap);
-    vec3 land_rich = day_tex * (0.98 + (micro_detail - 0.5) * 0.24);
+    mediump float micro_detail = 0.5 + 0.28 * sin(n.x * 110.0 + n.z * 75.0) * cos(n.y * 110.0) + 0.22 * sin(n.z * 175.0 - n.x * 95.0);
+    mediump float ridge_snow = smoothstep(0.32, 0.62, total_h) * land_mask * (1.0 - polar_cap);
+    mediump vec3 land_rich = day_tex * (0.98 + (micro_detail - 0.5) * 0.24);
     land_rich = mix(land_rich, vec3(0.88, 0.92, 0.97), ridge_snow * 0.55);
-    vec3 surface = mix(land_rich * 1.12, ocean_col, ocean_mask * 0.90);
-    vec3 polar_snow = vec3(0.96, 0.98, 1.0);
+    mediump vec3 surface = mix(land_rich * 1.12, ocean_col, ocean_mask * 0.90);
+    mediump vec3 polar_snow = vec3(0.96, 0.98, 1.0);
     surface = mix(surface, polar_snow, polar_cap * 0.95);
 
     // Spéculaire océanique physique : BRDF Microfacettes GGX + Fresnel de Schlick

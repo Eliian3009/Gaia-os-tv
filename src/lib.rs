@@ -1833,26 +1833,6 @@ unsafe fn build_or_load_cached_program(gl: &glow::Context) -> Option<glow::Progr
 }
 
 #[cfg(target_os = "android")]
-unsafe fn build_landscape_program(gl: &glow::Context) -> Option<glow::Program> {
-    Some(crate::shader_cache::load_or_compile_cached_program(
-        gl,
-        "gaia_landscape",
-        VERTEX_SHADER_SRC,
-        crate::renderer::LIVE_LANDSCAPE_FRAG,
-    ))
-}
-
-#[cfg(target_os = "android")]
-unsafe fn build_glass_program(gl: &glow::Context) -> Option<glow::Program> {
-    Some(crate::shader_cache::load_or_compile_cached_program(
-        gl,
-        "gaia_glass",
-        crate::renderer::GLASS_CARD_VERT,
-        crate::renderer::GLASS_CARD_FRAG,
-    ))
-}
-
-#[cfg(target_os = "android")]
 #[allow(dead_code)]
 impl GaiaApp {
     pub fn toggle_quality_mode(&mut self) {
