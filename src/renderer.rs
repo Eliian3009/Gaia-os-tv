@@ -2554,7 +2554,7 @@ pub unsafe fn render_live_home_ui(
     let sx = vp_w / 1920.0;
     let sy = vp_h / 1080.0;
 
-    let sel = shell.selected_tile.min(6);
+    let sel = shell.selected_tile.min(BENTO_TILES.len() - 1);
 
     // 1. Rendu Bento complet autonome (Fond diurne 26 phases 4K + Météo dynamique Québec + Dual Kawase en cache)
     pipe.bento.render(
