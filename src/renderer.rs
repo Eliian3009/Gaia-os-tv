@@ -2657,13 +2657,16 @@ pub unsafe fn render_live_home_ui(
         );
         batcher.flush_with_current_program(gl);
 
-        pipe.glass_u.upload(gl, t, 0.0, [0.22, 0.28, 0.40], row_w, row_h, 10.0 * sy, vp_w, vp_h);
+        // Cartes Rendez-vous sans reflets météo animés ni boîtes vides superflues
+        pipe.glass_u.upload_weather(gl, t, 0.0, 0.0);
+        pipe.glass_u.upload(gl, t, 0.0, [0.16, 0.22, 0.34], row_w, row_h, 10.0 * sy, vp_w, vp_h);
         batcher.begin();
-        for r in 0..4 {
+        for r in 0..live_cal.count.max(2).min(4) {
             let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
-            batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.03, 0.05, 0.10, 0.84]);
+            batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.02, 0.04, 0.09, 0.92]);
         }
         batcher.flush_with_current_program(gl);
+        pipe.glass_u.upload_weather(gl, t, weather_rain, 0.0);
 
         // Séparateur vertical entre grille mensuelle et liste RDV (sans barres lumineuses)
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
@@ -3000,7 +3003,7 @@ pub unsafe fn render_live_home_ui(
                 let _ = write!(dbuf, "{}", d);
             }
             let is_today = d == cal_today;
-            let is_rdv = d == 22 || d == 24;
+            let is_rdv = false;
             let tx = grid_x + c * cell_w + (if d < 10 { 26.0 } else { 19.0 }) * sx;
             let ty = grid_y + row * cell_h + 2.0 * sy;
             let d_col = if is_today {
