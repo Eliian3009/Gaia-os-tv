@@ -49,9 +49,10 @@ fn intern_pkg(s: &str) -> &'static str {
 
 pub fn get_apps_and_store_items() -> Vec<AppOrStoreItem> {
     let installed = crate::jni_bridge::get_installed_apps_snapshot();
+    let mut seen_pkgs = std::collections::HashSet::with_capacity(installed.len());
     let mut items = Vec::with_capacity(installed.len() + 8);
     for (title, pkg) in &installed {
-        if pkg == "org.gaiatv.gaia" {
+        if pkg == "org.gaiatv.gaia" || !seen_pkgs.insert(pkg.to_ascii_lowercase()) {
             continue;
         }
         items.push(AppOrStoreItem {
@@ -210,7 +211,7 @@ pub const GAIA_MODULES: [GaiaModuleItem; 6] = [
     GaiaModuleItem {
         id: "second_screen",
         title: "Télécommande QR",
-        subtitle: "Sync téléphone port 8080",
+        subtitle: "Second écran & appairage QR",
         action_cmd: "gaia_second_screen",
         accent_rgb: [0.85, 0.35, 0.95],
     },

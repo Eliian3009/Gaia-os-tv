@@ -3338,7 +3338,7 @@ pub unsafe fn render_live_home_ui(
         fonts.queue_text(sub, mx + (mw - sw) * 0.5, my + 58.0 * sy, 14.0 * sy, vp_w, vp_h, [0.78, 0.88, 1.0, 0.90]);
         let uw = fonts.measure_text(&shell.qr_url, 18.0 * sy);
         fonts.queue_text(&shell.qr_url, mx + (mw - uw) * 0.5, qy0 + q_box + 22.0 * sy, 18.0 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 1.0]);
-        let hint = "Serveur HTTP :8080 Actif · [Q / Échap] Fermer";
+        let hint = "Second écran & QR Mobile · [Q / Échap] Fermer";
         let hw = fonts.measure_text(hint, 13.0 * sy);
         fonts.queue_text(hint, mx + (mw - hw) * 0.5, qy0 + q_box + 56.0 * sy, 13.0 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.82]);
         fonts.flush(gl);
@@ -3943,7 +3943,7 @@ pub unsafe fn render_large_glass_folder_modal(
             let grid_x0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
             let grid_y0 = py0 + 88.0 * sy;
 
-            const GAIA_TAGS: [&str; 6] = ["LED", "CRAIE", "QR:8080", "3D", "24H", "ROMS"];
+            const GAIA_TAGS: [&str; 6] = ["LED", "CRAIE", "QR", "3D", "24H", "ROMS"];
 
             // 1. Fonds des modules GAIA en Liquid Glass SDF arrondi
             for (i, m) in GAIA_MODULES.iter().enumerate() {
@@ -4020,7 +4020,7 @@ pub unsafe fn render_large_glass_folder_modal(
                     let status = match i {
                         0 => "UDP 60 Hz · LED",
                         1 => "Carte NASA 2K & Météo",
-                        2 => "HTTP Port 8080",
+                        2 => "Appairage QR",
                         3 => "24 Capitales · J2000",
                         4 => "8 Phases Diurnes",
                         _ => "Quota 11 Go",
@@ -4318,7 +4318,24 @@ pub unsafe fn render_large_glass_folder_modal(
                 let lift = if idx == sel_clamped { 7.0 * sy } else { 0.0 };
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
-                let icon = if item.is_store_dl {
+                let p_low = item.target.to_ascii_lowercase();
+                let icon = if p_low.contains("netflix") {
+                    crate::hud_data::UiIcon::Netflix
+                } else if p_low.contains("youtube") || p_low.contains("smarttube") {
+                    crate::hud_data::UiIcon::YouTube
+                } else if p_low.contains("stremio") || p_low.contains("vlc") || p_low.contains("kodi") {
+                    crate::hud_data::UiIcon::Stremio
+                } else if p_low.contains("jellyfin") || p_low.contains("plex") || p_low.contains("media") {
+                    crate::hud_data::UiIcon::Jellyfin
+                } else if p_low.contains("retroarch") || p_low.contains("moonlight") || p_low.contains("limelight") {
+                    crate::hud_data::UiIcon::Arcade
+                } else if p_low.contains("freedoom") || p_low.contains("doom") {
+                    crate::hud_data::UiIcon::Doom
+                } else if p_low.contains("settings") {
+                    crate::hud_data::UiIcon::Settings
+                } else if p_low.contains("browser") {
+                    crate::hud_data::UiIcon::GlassEarth
+                } else if item.is_store_dl {
                     crate::hud_data::UiIcon::SmartHome
                 } else {
                     crate::hud_data::UiIcon::LogoGaia
@@ -5274,7 +5291,7 @@ pub unsafe fn render_interactive_screensaver<FText>(
         draw_text_fn("HÔTE : Windows Desktop x86_64", col_left_x + 28.0, col_left_y + 375.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("GPU : OpenGL 3.3 Core (Cache FBO 4K)", col_left_x + 28.0, col_left_y + 415.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("MÉTÉO : Open-Meteo Québec Sync Active", col_left_x + 28.0, col_left_y + 455.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
-        draw_text_fn("REMOTE : Serveur HTTP Port 8080 Actif", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("REMOTE : Second Écran QR Prêt", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("ÉCRAN : 1920x1080 Natif · Parallaxe Souris", col_left_x + 28.0, col_left_y + 535.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
     }
 
