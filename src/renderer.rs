@@ -1969,7 +1969,8 @@ void main() {
     // Ombre portée douce orientée à l'opposé du soleil (rendue autour du bord sans discard)
     vec2 sun_vec = normalize(u_sun_pos_uv - vec2(0.5) + vec2(0.001));
     float d_shadow = sd_round_box(v_local_px + sun_vec * 10.0, half_sz, u_radius_px);
-    float shadow_alpha = smoothstep(26.0, -4.0, d_shadow) * (1.0 - card_alpha) * (0.28 + 0.18 * u_focus);
+    float quad_fade = smoothstep(0.0, 5.0, min(half_sz.x - abs(v_local_px.x), half_sz.y - abs(v_local_px.y)));
+    float shadow_alpha = smoothstep(26.0, -4.0, d_shadow) * (1.0 - card_alpha) * (0.28 + 0.18 * u_focus) * quad_fade;
 
     // UV écran pour échantillonner le fond flouté (pipe.blur_fbo.tex_blur)
     vec2 screen_uv = gl_FragCoord.xy / max(u_viewport_px, vec2(1.0));
@@ -2704,42 +2705,42 @@ pub unsafe fn render_live_home_ui(
         gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
 
         // Pilule QR (1588, 17, 72, 50, r=24) — raccourcie de moitié et agrandie +30%
-        let qx = 160.0 * sx;
-        let qy = 17.0 * sy;
-        let qw = 72.0 * sx;
-        let qh = 50.0 * sy;
+        let qx = 152.0 * sx;
+        let qy = 12.0 * sy;
+        let qw = 96.0 * sx;
+        let qh = 60.0 * sy;
         let q_sel = shell.qr_modal_open || shell.header_focus == Some(0);
         let q_focus = if q_sel { 0.96 } else { 0.36 };
         let q_tint = if q_sel { [0.35, 0.88, 1.00] } else { [0.88, 0.94, 1.00] };
         let q_a = if q_sel { 0.48 } else { 0.34 };
-        pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 24.0 * sy, vp_w, vp_h);
+        pipe.glass_u.upload(gl, t, q_focus, q_tint, qw, qh, 22.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(qx, qy, qw, qh, vp_w, vp_h, [0.04, 0.07, 0.14, q_a]);
         batcher.flush_with_current_program(gl);
 
-        // Pilule Cycle Solaire 24h (244, 17, 72, 50, r=24)
-        let bx = 244.0 * sx;
-        let by = 17.0 * sy;
-        let bw = 72.0 * sx;
-        let bh = 50.0 * sy;
+        // Pilule Cycle Solaire 24h (260, 12, 96, 60, r=22)
+        let bx = 260.0 * sx;
+        let by = 12.0 * sy;
+        let bw = 96.0 * sx;
+        let bh = 60.0 * sy;
         let b_sel = shell.solar_tour_active || shell.header_focus == Some(1);
         let focus = if b_sel { 0.96 } else { 0.36 };
         let tint = if b_sel { [1.00, 0.80, 0.32] } else { [0.88, 0.94, 1.00] };
         let bg_a = if b_sel { 0.46 } else { 0.34 };
-        pipe.glass_u.upload(gl, t, focus, tint, bw, bh, 24.0 * sy, vp_w, vp_h);
+        pipe.glass_u.upload(gl, t, focus, tint, bw, bh, 22.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(bx, by, bw, bh, vp_w, vp_h, [0.04, 0.07, 0.14, bg_a]);
         batcher.flush_with_current_program(gl);
 
-        // Pilule Terre 3D (328, 17, 72, 50, r=24)
-        let gx = 328.0 * sx;
-        let gy = 17.0 * sy;
-        let gw = 72.0 * sx;
-        let gh = 50.0 * sy;
+        // Pilule Terre 3D (368, 12, 96, 60, r=22)
+        let gx = 368.0 * sx;
+        let gy = 12.0 * sy;
+        let gw = 96.0 * sx;
+        let gh = 60.0 * sy;
         let g_sel = shell.header_focus == Some(2);
         let g_focus = if g_sel { 0.96 } else { 0.42 };
         let g_a = if g_sel { 0.48 } else { 0.36 };
-        pipe.glass_u.upload(gl, t, g_focus, [0.35, 0.88, 1.00], gw, gh, 24.0 * sy, vp_w, vp_h);
+        pipe.glass_u.upload(gl, t, g_focus, [0.35, 0.88, 1.00], gw, gh, 22.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(gx, gy, gw, gh, vp_w, vp_h, [0.04, 0.08, 0.16, g_a]);
         batcher.flush_with_current_program(gl);
@@ -2885,15 +2886,15 @@ pub unsafe fn render_live_home_ui(
 
     fonts.begin();
 
-    // Libellés compacts (+30% taille) des pilules QR, 24h & 3D en haut à gauche
+    // Libellés agrandis des pilules QR, 24h & 3D en haut à gauche
     {
-        let qx = 160.0 * sx;
-        let qy = 17.0 * sy;
+        let qx = 152.0 * sx;
+        let qy = 12.0 * sy;
         let q_col = if shell.qr_modal_open || shell.header_focus == Some(0) { [0.45, 0.92, 1.0, 1.0] } else { [0.94, 0.97, 1.0, 0.96] };
-        fonts.queue_text("QR", qx + 36.0 * sx, qy + 14.0 * sy, 19.0 * sy, vp_w, vp_h, q_col);
+        fonts.queue_text("QR", qx + 48.0 * sx, qy + 18.0 * sy, 23.0 * sy, vp_w, vp_h, q_col);
 
-        let bx = 244.0 * sx;
-        let by = 17.0 * sy;
+        let bx = 260.0 * sx;
+        let by = 12.0 * sy;
         if shell.solar_tour_active {
             let hh = atmo.hour_f.rem_euclid(24.0);
             let hr = hh.floor() as u32;
@@ -2902,14 +2903,14 @@ pub unsafe fn render_live_home_ui(
                 use core::fmt::Write;
                 let _ = write!(sbuf, "{:02}h", hr);
             }
-            fonts.queue_text(sbuf.as_str(), bx + 34.0 * sx, by + 14.0 * sy, 19.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.99]);
+            fonts.queue_text(sbuf.as_str(), bx + 46.0 * sx, by + 18.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.99]);
         } else {
-            fonts.queue_text("24h", bx + 34.0 * sx, by + 14.0 * sy, 19.0 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
+            fonts.queue_text("24h", bx + 46.0 * sx, by + 18.0 * sy, 23.0 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
         }
 
-        let gx = 328.0 * sx;
-        let gy = 17.0 * sy;
-        fonts.queue_text("3D", gx + 40.0 * sx, gy + 14.0 * sy, 19.0 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.99]);
+        let gx = 368.0 * sx;
+        let gy = 12.0 * sy;
+        fonts.queue_text("3D", gx + 52.0 * sx, gy + 18.0 * sy, 23.0 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.99]);
     }
 
 
@@ -2927,7 +2928,7 @@ pub unsafe fn render_live_home_ui(
     let dot_w = fonts.measure_text(" · ", 48.0 * sy);
     let date_w = fonts.measure_text(date_str, 38.0 * sy);
     let total_hdr_w = clk_w + dot_w + date_w + 8.0 * sx;
-    let start_x = ((vp_w - total_hdr_w) * 0.5).min(1760.0 * sx - total_hdr_w).max(430.0 * sx);
+    let start_x = ((vp_w - total_hdr_w) * 0.5).min(1760.0 * sx - total_hdr_w).max(490.0 * sx);
     let clk_end = fonts.queue_text(clock_str, start_x, 8.0 * sy, 70.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
     let dot_end = fonts.queue_text(" · ", clk_end + 4.0 * sx, 16.0 * sy, 48.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.78]);
     fonts.queue_text(date_str, dot_end + 4.0 * sx, 22.0 * sy, 38.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.98]);
