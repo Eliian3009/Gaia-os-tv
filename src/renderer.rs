@@ -2621,12 +2621,6 @@ pub unsafe fn render_live_home_ui(
         let rdv_x0 = x0 + 754.0 * sx;
         let row_w = (cal_rect.w - 774.0) * sx;
         let row_h = 66.0 * sy;
-        let bar_cols = [
-            [0.38, 0.66, 0.98, 0.95],
-            [0.32, 0.84, 0.52, 0.95],
-            [0.95, 0.42, 0.42, 0.95],
-            [0.82, 0.55, 0.95, 0.95],
-        ];
 
         // Séparateur vertical + surbrillance du jour actuel dans la grille mensuelle
         let cell_w = 96.0 * sx;
@@ -2670,23 +2664,13 @@ pub unsafe fn render_live_home_ui(
         }
         batcher.flush_with_current_program(gl);
 
-        // Séparateur vertical entre grille mensuelle et liste RDV (rendu plat sans shader glass)
+        // Séparateur vertical entre grille mensuelle et liste RDV (sans barres lumineuses)
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
         batcher.push_px_quad(x0 + 732.0 * sx, y0 + 22.0 * sy, 1.5 * sx, (cal_rect.h - 44.0) * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
         batcher.flush(gl);
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
         gl.use_program(Some(pipe.glass_prog));
-
-        let pill_w = 6.0 * sx;
-        let pill_h = row_h - 14.0 * sy;
-        pipe.glass_u.upload(gl, t, 0.0, [1.0, 1.0, 1.0], pill_w, pill_h, 3.0 * sy, vp_w, vp_h);
-        batcher.begin();
-        for r in 0..4 {
-            let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
-            batcher.push_px_quad(rdv_x0 + 7.0 * sx, ry + 7.0 * sy, pill_w, pill_h, vp_w, vp_h, bar_cols[r]);
-        }
-        batcher.flush_with_current_program(gl);
     }
 
     // D. Prisme Liquide (Cadre de focus élastique)
@@ -2787,7 +2771,7 @@ pub unsafe fn render_live_home_ui(
         };
 
         let cur_tint = if weather.ready { wmo_tint(weather.current_wmo) } else { [0, 0, 0, 0] };
-        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, (w_r.x + w_r.w - 64.0) * sx, (w_r.y + 18.0) * sy, 48.0 * sx, 48.0 * sy, cur_tint);
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, (w_r.x + w_r.w - 110.0) * sx, (w_r.y + 42.0) * sy, 88.0 * sx, 88.0 * sx, cur_tint);
     }
 
     // GAIA Modules : Pagode Smart Home 28px, Wi-Fi 26px
@@ -2829,13 +2813,13 @@ pub unsafe fn render_live_home_ui(
             }
         }
 
-        // 1. Jeux (carré 124×124) : 3 icônes équilibrées en triangle/grille
+        // 1. Jeux (carré 152×152) : 3 icônes agrandies en triangle équilibré
         let j_r = &BENTO_TILES[1].rect;
-        let icon_sz_j = 40.0 * sy;
+        let icon_sz_j = 50.0 * sy;
         let game_pos = [
-            (j_r.x + 18.0, j_r.y + 32.0),
-            (j_r.x + 66.0, j_r.y + 32.0),
-            (j_r.x + 42.0, j_r.y + 76.0),
+            (j_r.x + 20.0, j_r.y + 38.0),
+            (j_r.x + 82.0, j_r.y + 38.0),
+            (j_r.x + 51.0, j_r.y + 92.0),
         ];
         let game_icons = [
             crate::hud_data::UiIcon::Doom,
@@ -2853,13 +2837,13 @@ pub unsafe fn render_live_home_ui(
             );
         }
 
-        // 2. Sources TV (carré 124×124) : 3 ports HDMI en triangle équilibré
+        // 2. Sources TV (carré 152×152) : 3 ports HDMI agrandis en triangle équilibré
         let s_r = &BENTO_TILES[2].rect;
-        let icon_sz_s = 38.0 * sy;
+        let icon_sz_s = 48.0 * sy;
         let hdmi_pos = [
-            (s_r.x + 19.0, s_r.y + 33.0),
-            (s_r.x + 67.0, s_r.y + 33.0),
-            (s_r.x + 43.0, s_r.y + 77.0),
+            (s_r.x + 21.0, s_r.y + 39.0),
+            (s_r.x + 83.0, s_r.y + 39.0),
+            (s_r.x + 52.0, s_r.y + 93.0),
         ];
         for (px, py) in hdmi_pos {
             pipe.hud_overlay.push_icon(
@@ -2872,26 +2856,26 @@ pub unsafe fn render_live_home_ui(
             );
         }
 
-        // 6. Paramètres (carré 124×124) : icône Settings 58px centrée
+        // 6. Paramètres (carré 152×152) : icône Settings 74px centrée
         let p_r = &BENTO_TILES[6].rect;
-        let util_sz = 58.0 * sy;
+        let util_sz = 74.0 * sy;
         pipe.hud_overlay.push_icon(
             crate::hud_data::UiIcon::Settings,
-            (p_r.x + (p_r.w - 58.0) * 0.5) * sx,
-            (p_r.y + 34.0) * sy,
+            (p_r.x + (p_r.w - 74.0) * 0.5) * sx,
+            (p_r.y + 39.0) * sy,
             util_sz,
             util_sz,
             [0, 0, 0, 0],
         );
 
-        // 7. Apps & Store (carré 124×124) : icône centrée
+        // 7. Apps & Store (carré 152×152) : icône 70px centrée
         let a_r = &BENTO_TILES[7].rect;
         pipe.hud_overlay.push_icon(
             crate::hud_data::UiIcon::SmartHome,
-            (a_r.x + (a_r.w - 52.0) * 0.5) * sx,
-            (a_r.y + 36.0) * sy,
-            52.0 * sy,
-            52.0 * sy,
+            (a_r.x + (a_r.w - 70.0) * 0.5) * sx,
+            (a_r.y + 40.0) * sy,
+            70.0 * sy,
+            70.0 * sy,
             [0, 0, 0, 0],
         );
     }
@@ -3118,7 +3102,7 @@ pub unsafe fn render_live_home_ui(
         }
     }
 
-    // 4: Météo Québec (haut-droit 300×154) — Scrim sombre local pour contraste sur ciel lumineux
+    // 4: Météo Québec (420×308 sous la date, doublée en hauteur)
     {
         let r = &BENTO_TILES[4].rect;
         let x0 = r.x * sx;
@@ -3128,7 +3112,7 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         batcher.push_px_quad(x0 + 4.0 * sx, y0 + 4.0 * sy, (r.w - 8.0) * sx, (r.h - 8.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.58]);
         batcher.flush(gl);
-        fonts.queue_text("Météo Québec", x0 + 16.0 * sx, y0 + 11.0 * sy, 21.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+        fonts.queue_text("Météo Québec", x0 + 22.0 * sx, y0 + 18.0 * sy, 26.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
 
         let mut b_sub = StackBuf::<64>::new();
         let insolation_pct = (atmo.insolation_factor * 100.0).round() as i32;
@@ -3146,80 +3130,92 @@ pub unsafe fn render_live_home_ui(
                 let _ = write!(b_sub, "Nuit · Lever {:02}:{:02}", sr_h, sr_m);
             }
         }
-        fonts.queue_text(b_sub.as_str(), x0 + 16.0 * sx, y0 + 37.0 * sy, 14.0 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
+        fonts.queue_text(b_sub.as_str(), x0 + 22.0 * sx, y0 + 52.0 * sy, 16.5 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
 
         fonts.queue_text(
             weather.current_temp_text.as_str(),
-            x0 + 16.0 * sx,
-            y0 + 57.0 * sy,
-            42.0 * sy,
+            x0 + 22.0 * sx,
+            y0 + 92.0 * sy,
+            66.0 * sy,
             vp_w,
             vp_h,
             [1.0, 1.0, 1.0, 0.99],
         );
+        let (cur_cond, _, _) = crate::live_weather::wmo_to_label_and_icon(weather.current_wmo);
+        fonts.queue_text(cur_cond, x0 + 24.0 * sx, y0 + 168.0 * sy, 18.0 * sy, vp_w, vp_h, [0.80, 0.90, 1.0, 0.94]);
 
-        let col_w = (r.w - 24.0) / 3.0 * sx;
+        let col_w = (r.w - 32.0) / 3.0 * sx;
         for c in 0..3 {
             let day = &weather.days[c];
-            let (_cond_label, _icon_idx, _icon_col) = crate::live_weather::wmo_to_label_and_icon(day.wmo_code);
-            let col_x = x0 + 12.0 * sx + (c as f32) * col_w;
+            let (cond_label, _icon_idx, _icon_col) = crate::live_weather::wmo_to_label_and_icon(day.wmo_code);
+            let col_x = x0 + 16.0 * sx + (c as f32) * col_w;
             let center_x = col_x + col_w * 0.5;
-            let lbl_w = fonts.measure_text(day.label, 13.5 * sy);
+            let lbl_w = fonts.measure_text(day.label, 15.5 * sy);
             fonts.queue_text(
                 day.label,
                 center_x - lbl_w * 0.5,
-                y0 + 108.0 * sy,
-                13.5 * sy,
+                y0 + 216.0 * sy,
+                15.5 * sy,
                 vp_w,
                 vp_h,
                 [0.86, 0.90, 0.98, 0.95],
             );
-            let tmp_w = fonts.measure_text(day.temp_text.as_str(), 16.0 * sy);
+            let tmp_w = fonts.measure_text(day.temp_text.as_str(), 21.0 * sy);
             fonts.queue_text(
                 day.temp_text.as_str(),
                 center_x - tmp_w * 0.5,
-                y0 + 127.0 * sy,
-                16.0 * sy,
+                y0 + 240.0 * sy,
+                21.0 * sy,
                 vp_w,
                 vp_h,
                 [1.0, 1.0, 1.0, 0.99],
             );
+            let cw_lbl = fonts.measure_text(cond_label, 12.5 * sy);
+            fonts.queue_text(
+                cond_label,
+                center_x - cw_lbl * 0.5,
+                y0 + 269.0 * sy,
+                12.5 * sy,
+                vp_w,
+                vp_h,
+                [0.75, 0.85, 0.96, 0.85],
+            );
         }
     }
-    // 5: GAIA Modules (carré 124×124)
+    // 5: GAIA Modules (carré 152×152)
     {
         let r = &BENTO_TILES[5].rect;
-        fonts.queue_text("Modules", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 17.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("Modules", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 19.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
 
         let sub0 = &MODULE_SUBTILES[0];
-        fonts.queue_text("Maison", (sub0.x + 6.0) * sx, (sub0.y + 4.0) * sy, 13.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
-        fonts.queue_text("21.5°C", (sub0.x + 6.0) * sx, (sub0.y + 19.0) * sy, 14.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("Maison", (sub0.x + 8.0) * sx, (sub0.y + 6.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+        fonts.queue_text("21.5°C", (sub0.x + 8.0) * sx, (sub0.y + 24.0) * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
 
         let sub1 = &MODULE_SUBTILES[1];
-        fonts.queue_text("Wi-Fi 6", (sub1.x + 6.0) * sx, (sub1.y + 4.0) * sy, 13.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text("Actif", (sub1.x + 6.0) * sx, (sub1.y + 19.0) * sy, 13.5 * sy, vp_w, vp_h, [0.45, 0.95, 0.65, 0.98]);
+        fonts.queue_text("Wi-Fi 6", (sub1.x + 8.0) * sx, (sub1.y + 6.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("Actif", (sub1.x + 8.0) * sx, (sub1.y + 24.0) * sy, 15.0 * sy, vp_w, vp_h, [0.45, 0.95, 0.65, 0.98]);
     }
 
-    // 6: Paramètres (carré 124×124)
+    // 6: Paramètres (carré 152×152)
     {
         let r = &BENTO_TILES[6].rect;
-        fonts.queue_text("Paramètres", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 16.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("Paramètres", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         let badge = if cfg!(target_os = "android") { "4K · 60 FPS" } else { "GL 3.3 · 60Hz" };
-        let bw = fonts.measure_text(badge, 13.0 * sy);
-        fonts.queue_text(badge, (r.x + r.w * 0.5) * sx - bw * 0.5, (r.y + 94.0) * sy, 13.0 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
+        let bw = fonts.measure_text(badge, 14.5 * sy);
+        fonts.queue_text(badge, (r.x + r.w * 0.5) * sx - bw * 0.5, (r.y + 120.0) * sy, 14.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
     }
 
-    // 7: Apps & Store (carré 124×124)
+    // 7: Apps & Store (carré 152×152)
     {
         let r = &BENTO_TILES[7].rect;
-        let app_cnt = crate::folders::get_apps_and_store_items().len();
+        let app_cnt = crate::folders::with_apps_and_store_items(|l| l.len());
         let mut abuf = [0u8; 16];
         let atxt = fmt_stack_str(&mut abuf, format_args!("{}", app_cnt));
-        fonts.queue_text("Apps", (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text(atxt, (r.x + r.w - 30.0) * sx, (r.y + 9.0) * sy, 14.0 * sy, vp_w, vp_h, [0.35, 0.88, 1.0, 0.95]);
+        fonts.queue_text("Apps", (r.x + 12.0) * sx, (r.y + 8.0) * sy, 19.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(atxt, (r.x + r.w - 34.0) * sx, (r.y + 10.0) * sy, 15.0 * sy, vp_w, vp_h, [0.35, 0.88, 1.0, 0.95]);
         let sub_lbl = "Store";
-        let sw = fonts.measure_text(sub_lbl, 13.0 * sy);
-        fonts.queue_text(sub_lbl, (r.x + r.w * 0.5) * sx - sw * 0.5, (r.y + 94.0) * sy, 13.0 * sy, vp_w, vp_h, [0.98, 0.78, 0.35, 0.98]);
+        let sw = fonts.measure_text(sub_lbl, 14.5 * sy);
+        fonts.queue_text(sub_lbl, (r.x + r.w * 0.5) * sx - sw * 0.5, (r.y + 120.0) * sy, 14.5 * sy, vp_w, vp_h, [0.98, 0.78, 0.35, 0.98]);
     }
 
     fonts.flush(gl);

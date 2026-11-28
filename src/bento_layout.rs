@@ -37,37 +37,37 @@ pub struct BentoTile {
 }
 
 pub const BENTO_TILES: [BentoTile; 8] = [
-    // Dock haut-gauche sous le logo GAIA-TV OS (rangée 1 : y=104, 124×124)
-    BentoTile { id: TileId::Videos,        title: "Vidéos",       subtitle: "Cinéma & Séries",        rect: Rect::new(36.0,   104.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · Détectés",       rect: Rect::new(174.0,  104.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(312.0,  104.0, 124.0, 124.0), radius: 16.0 },
+    // Dock haut-gauche agrandi sous le logo GAIA-TV OS (rangée 1 : y=104, 152×152)
+    BentoTile { id: TileId::Videos,        title: "Vidéos",       subtitle: "Cinéma & Séries",        rect: Rect::new(36.0,   104.0, 152.0, 152.0), radius: 18.0 },
+    BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · Détectés",       rect: Rect::new(204.0,  104.0, 152.0, 152.0), radius: 18.0 },
+    BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(372.0,  104.0, 152.0, 152.0), radius: 18.0 },
 
     // Bas-gauche : Calendrier doublé en hauteur (1428×368)
     BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "julien.dlh@gmail.com",   rect: Rect::new(36.0,   676.0, 1428.0, 368.0), radius: 18.0 },
 
-    // Haut-droit spacieux (x: 1560..1884, y: 104..258) — Météo Québec Open-Meteo
-    BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(1560.0, 104.0, 324.0, 154.0), radius: 16.0 },
+    // Sous la date (x: 760..1180, y: 104..412) — Météo Québec doublée en hauteur (420×308)
+    BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(760.0,  104.0, 420.0, 308.0), radius: 18.0 },
 
-    // 2e rangée haut-gauche (y=242, 124×124) : GAIA Modules, Paramètres, Apps & Store
-    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(36.0,   242.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(174.0,  242.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Apps,          title: "Apps",         subtitle: "Android & Store",        rect: Rect::new(312.0,  242.0, 124.0, 124.0), radius: 16.0 },
+    // 2e rangée haut-gauche (y=272, 152×152) : GAIA Modules, Paramètres, Apps & Store
+    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(36.0,   272.0, 152.0, 152.0), radius: 18.0 },
+    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(204.0,  272.0, 152.0, 152.0), radius: 18.0 },
+    BentoTile { id: TileId::Apps,          title: "Apps",         subtitle: "Android & Store",        rect: Rect::new(372.0,  272.0, 152.0, 152.0), radius: 18.0 },
 ];
 
 pub const TOP_BANNER_RECT: Rect = Rect::new(0.0, 0.0, 1920.0, 84.0);
 
-/// 2 sous-cartes empilées dans GAIA Modules carré (x: 44..152, y: 270..360)
+/// 2 sous-cartes empilées dans GAIA Modules carré (x: 46..178, y: 304..412)
 pub const MODULE_SUBTILES: [Rect; 2] = [
-    Rect::new(44.0, 270.0, 108.0, 40.0), // Smart Home (haut)
-    Rect::new(44.0, 316.0, 108.0, 40.0), // Wi-Fi 6 (bas)
+    Rect::new(46.0, 304.0, 132.0, 50.0), // Smart Home (haut)
+    Rect::new(46.0, 362.0, 132.0, 50.0), // Wi-Fi 6 (bas)
 ];
 
-/// 4 vignettes vidéo en grille 2×2 dans le carré Vidéos (36, 104, 124×124)
+/// 4 vignettes vidéo en grille 2×2 dans le carré Vidéos (36, 104, 152×152)
 pub const VIDEO_THUMBS: [Rect; 4] = [
-    Rect::new(52.0,  134.0, 42.0, 42.0),
-    Rect::new(102.0, 134.0, 42.0, 42.0),
-    Rect::new(52.0,  180.0, 42.0, 42.0),
-    Rect::new(102.0, 180.0, 42.0, 42.0),
+    Rect::new(54.0,  136.0, 54.0, 54.0),
+    Rect::new(116.0, 136.0, 54.0, 54.0),
+    Rect::new(54.0,  196.0, 54.0, 54.0),
+    Rect::new(116.0, 196.0, 54.0, 54.0),
 ];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -92,6 +92,10 @@ pub fn navigate_bento(current: usize, dir: Dir) -> usize {
         let vy = tile.rect.cy() - cy;
         let along = vx * dx_dir + vy * dy_dir;
         if along <= 20.0 { continue; }
+        // Une tuile de la rangée supérieure (y <= 110) ne doit jamais sauter latéralement sur Haut
+        if matches!(dir, Dir::Up) && cur.y <= 110.0 && tile.rect.y <= 110.0 {
+            continue;
+        }
 
         let perp = (vx * dy_dir - vy * dx_dir).abs();
         let score = along + perp * 2.4;
