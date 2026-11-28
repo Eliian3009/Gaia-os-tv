@@ -3150,7 +3150,7 @@ pub unsafe fn render_live_home_ui(
             {
                 use core::fmt::Write;
                 if let Some(pm25) = weather.air_quality_pm25 {
-                    let _ = write!(aq_buf, "Air : {} (AQI {} · {:.0} µg/m³)", aq_lbl, aqi, pm25);
+                    let _ = write!(aq_buf, "Air : {} (AQI {} · PM2.5 {:.0})", aq_lbl, aqi, pm25);
                 } else {
                     let _ = write!(aq_buf, "Air : {} (AQI {})", aq_lbl, aqi);
                 }
