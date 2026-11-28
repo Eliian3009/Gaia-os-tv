@@ -316,7 +316,12 @@ public class MainActivity extends NativeActivity {
                 + "&current=temperature_2m,weather_code"
                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
                 + "&timezone=America%2FToronto&forecast_days=3";
+            final String aqUrlStr =
+                "https://air-quality-api.open-meteo.com/v1/air-quality"
+                + "?latitude=46.8139&longitude=-71.2080"
+                + "&current=us_aqi,pm2_5";
             final java.io.File outFile = new java.io.File(getFilesDir(), "weather_live.txt");
+            final java.io.File aqFile = new java.io.File(getFilesDir(), "air_quality_live.txt");
             while (bridgeRunning && !isFinishing()) {
                 try {
                     java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
@@ -334,6 +339,23 @@ public class MainActivity extends NativeActivity {
                     conn.disconnect();
                 } catch (Exception e) {
                     android.util.Log.w("GAIA-WEATHER", "Sync météo reportée: " + e.getMessage());
+                }
+                try {
+                    java.net.HttpURLConnection aqConn = (java.net.HttpURLConnection) new java.net.URL(aqUrlStr).openConnection();
+                    aqConn.setConnectTimeout(6000);
+                    aqConn.setReadTimeout(6000);
+                    if (aqConn.getResponseCode() == 200) {
+                        try (java.io.InputStream is = aqConn.getInputStream();
+                             java.io.FileOutputStream fos = new java.io.FileOutputStream(aqFile)) {
+                            byte[] buf = new byte[1024];
+                            int n;
+                            while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                        }
+                        android.util.Log.i("GAIA-WEATHER", "Qualité de l'air Québec mise à jour");
+                    }
+                    aqConn.disconnect();
+                } catch (Exception e) {
+                    android.util.Log.w("GAIA-WEATHER", "Sync qualité air reportée: " + e.getMessage());
                 }
                 try { Thread.sleep(15 * 60 * 1000L); } catch (InterruptedException ignored) { break; }
             }

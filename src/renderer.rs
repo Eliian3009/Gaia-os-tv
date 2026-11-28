@@ -3142,7 +3142,23 @@ pub unsafe fn render_live_home_ui(
             [1.0, 1.0, 1.0, 0.99],
         );
         let (cur_cond, _, _) = crate::live_weather::wmo_to_label_and_icon(weather.current_wmo);
-        fonts.queue_text(cur_cond, x0 + 24.0 * sx, y0 + 168.0 * sy, 18.0 * sy, vp_w, vp_h, [0.80, 0.90, 1.0, 0.94]);
+        fonts.queue_text(cur_cond, x0 + 24.0 * sx, y0 + 162.0 * sy, 18.0 * sy, vp_w, vp_h, [0.80, 0.90, 1.0, 0.94]);
+
+        if let Some(aqi) = weather.air_quality_aqi {
+            let (aq_lbl, aq_col) = crate::live_weather::air_quality_label(aqi);
+            let mut aq_buf = StackBuf::<48>::new();
+            {
+                use core::fmt::Write;
+                if let Some(pm25) = weather.air_quality_pm25 {
+                    let _ = write!(aq_buf, "Air : {} (AQI {} · {:.0} µg/m³)", aq_lbl, aqi, pm25);
+                } else {
+                    let _ = write!(aq_buf, "Air : {} (AQI {})", aq_lbl, aqi);
+                }
+            }
+            fonts.queue_text(aq_buf.as_str(), x0 + 24.0 * sx, y0 + 186.0 * sy, 14.5 * sy, vp_w, vp_h, aq_col);
+        } else {
+            fonts.queue_text("Air : Synchro AQI...", x0 + 24.0 * sx, y0 + 186.0 * sy, 14.5 * sy, vp_w, vp_h, [0.72, 0.82, 0.94, 0.78]);
+        }
 
         let col_w = (r.w - 32.0) / 3.0 * sx;
         for c in 0..3 {

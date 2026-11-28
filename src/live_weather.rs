@@ -70,6 +70,8 @@ pub struct LiveWeatherSnapshot {
     pub current_condition: &'static str,
     pub current_temp_c: f32,
     pub current_wmo: u16,
+    pub air_quality_aqi: Option<u16>,
+    pub air_quality_pm25: Option<f32>,
     pub days: [LiveWeatherDay; 3],
 }
 
@@ -81,12 +83,23 @@ impl Default for LiveWeatherSnapshot {
             current_condition: "SYNCHRO...",
             current_temp_c: 0.0,
             current_wmo: 3,
+            air_quality_aqi: None,
+            air_quality_pm25: None,
             days: [
                 LiveWeatherDay { label: "Aujourd'hui",  temp_text: FixedStr24::from_str("--°C"), condition: "...", wmo_code: 3, wind_kmh: 15.0, precip_mm: 0.0, uv_max: 2.0 },
                 LiveWeatherDay { label: "Demain",       temp_text: FixedStr24::from_str("--°C"), condition: "...", wmo_code: 3, wind_kmh: 12.0, precip_mm: 0.0, uv_max: 2.0 },
                 LiveWeatherDay { label: "Après-demain", temp_text: FixedStr24::from_str("--°C"), condition: "...", wmo_code: 3, wind_kmh: 10.0, precip_mm: 0.0, uv_max: 2.0 },
             ],
         }
+    }
+}
+
+pub fn air_quality_label(aqi: u16) -> (&'static str, [f32; 4]) {
+    match aqi {
+        0..=50 => ("Bonne", [0.42, 0.94, 0.62, 0.98]),
+        51..=100 => ("Modérée", [0.98, 0.84, 0.36, 0.98]),
+        101..=150 => ("Sensible", [0.98, 0.58, 0.28, 0.98]),
+        _ => ("Mauvaise", [0.96, 0.35, 0.35, 0.98]),
     }
 }
 
@@ -178,9 +191,31 @@ pub fn start_live_weather_sync() {
                         .and_then(|o| String::from_utf8(o.stdout).ok())
                 };
 
+                let aq_json: Option<String> = if cfg!(target_os = "android") {
+                    std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/air_quality_live.txt").ok()
+                } else {
+                    std::process::Command::new("curl")
+                        .args(["-sS", "--max-time", "6", "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=46.8139&longitude=-71.2080&current=us_aqi,pm2_5"])
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .and_then(|o| String::from_utf8(o.stdout).ok())
+                };
+                let (aqi_val, pm25_val) = if let Some(ref aq) = aq_json {
+                    let cur = aq.find("\"current\"").map(|i| &aq[i..]).unwrap_or(aq.as_str());
+                    (
+                        extract_f32_after(cur, "\"us_aqi\"").map(|v| v.round().max(0.0) as u16),
+                        extract_f32_after(cur, "\"pm2_5\""),
+                    )
+                } else {
+                    (None, None)
+                };
+
                 if let Some(json) = raw_json {
-                    if let Some(parsed) = parse_open_meteo_json(&json) {
-                        log::info!("GAIA-WEATHER-SYNC : Météo Québec mise à jour -> {} ({})", parsed.current_temp_text.as_str(), parsed.current_condition);
+                    if let Some(mut parsed) = parse_open_meteo_json(&json) {
+                        parsed.air_quality_aqi = aqi_val;
+                        parsed.air_quality_pm25 = pm25_val;
+                        log::info!("GAIA-WEATHER-SYNC : Météo Québec mise à jour -> {} ({}) · AQI={:?}", parsed.current_temp_text.as_str(), parsed.current_condition, aqi_val);
                         if let Ok(mut guard) = store.lock() {
                             *guard = parsed;
                         }
