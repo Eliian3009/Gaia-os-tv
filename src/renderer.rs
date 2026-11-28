@@ -3044,18 +3044,66 @@ pub unsafe fn render_live_home_ui(
             ("Lun 14 Déc", "14:40", "Rendez-vous Médical", "Clinique Médicale Québec"),
         ];
 
-        for row in 0..4 {
-            let ry = y0 + (54.0 + (row as f32) * 74.0) * sy;
-            let (date_str, time_str, title_str, loc_str) = if row < live_cal.count && !live_cal.events[row].title.as_str().is_empty() {
-                let ev = &live_cal.events[row];
-                let d = if !ev.date.as_str().is_empty() { ev.date.as_str() } else { default_events[row].0 };
-                let tm = ev.time.as_str();
-                let tit = ev.title.as_str();
-                let loc = if !ev.loc.as_str().is_empty() { ev.loc.as_str() } else { default_events[row].3 };
-                (d, tm, tit, loc)
+        // Filtrer pour privilégier les événements à venir (>= aujourd'hui)
+        let parse_fr_day_month = |s: &str| -> Option<(u32, u32)> {
+            let mut day = None;
+            let mut month = None;
+            for tok in s.split_whitespace() {
+                if day.is_none() {
+                    if let Ok(d) = tok.parse::<u32>() {
+                        if (1..=31).contains(&d) {
+                            day = Some(d);
+                            continue;
+                        }
+                    }
+                }
+                let tl = tok.to_ascii_lowercase();
+                let m = if tl.starts_with("jan") { Some(1) }
+                    else if tl.starts_with("fév") || tl.starts_with("fev") { Some(2) }
+                    else if tl.starts_with("mar") { Some(3) }
+                    else if tl.starts_with("avr") { Some(4) }
+                    else if tl.starts_with("mai") { Some(5) }
+                    else if tl.starts_with("jun") || tl.starts_with("jui") && tl.contains("n") { Some(6) }
+                    else if tl.starts_with("jul") || tl.starts_with("juil") { Some(7) }
+                    else if tl.starts_with("aoû") || tl.starts_with("aou") { Some(8) }
+                    else if tl.starts_with("sep") { Some(9) }
+                    else if tl.starts_with("oct") { Some(10) }
+                    else if tl.starts_with("nov") { Some(11) }
+                    else if tl.starts_with("déc") || tl.starts_with("dec") { Some(12) }
+                    else { None };
+                if m.is_some() { month = m; }
+            }
+            Some((month?, day?))
+        };
+        let is_upcoming = |date_str: &str| -> bool {
+            if let Some((em, ed)) = parse_fr_day_month(date_str) {
+                if cal_month == 12 && em == 1 { return true; }
+                em > cal_month || (em == cal_month && ed >= cal_today)
             } else {
-                default_events[row]
-            };
+                true
+            }
+        };
+
+        let mut upcoming: Vec<(&str, &str, &str, &str)> = Vec::with_capacity(6);
+        if live_cal.count > 0 {
+            for i in 0..live_cal.count.min(live_cal.events.len()) {
+                let ev = &live_cal.events[i];
+                if ev.title.as_str().is_empty() { continue; }
+                let d = ev.date.as_str();
+                if is_upcoming(d) {
+                    upcoming.push((d, ev.time.as_str(), ev.title.as_str(), ev.loc.as_str()));
+                }
+            }
+        } else {
+            for &(d, tm, tit, loc) in &default_events {
+                if is_upcoming(d) {
+                    upcoming.push((d, tm, tit, loc));
+                }
+            }
+        }
+
+        for (row, &(date_str, time_str, title_str, loc_str)) in upcoming.iter().take(4).enumerate() {
+            let ry = y0 + (54.0 + (row as f32) * 74.0) * sy;
 
             let d_end = fonts.queue_text(date_str, rdv_x0 + 22.0 * sx, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.99]);
             let tm_end = if !time_str.is_empty() {
@@ -4287,8 +4335,8 @@ pub unsafe fn render_large_glass_folder_modal(
         }
 
         ActiveFolderKind::Apps => {
+            crate::folders::with_apps_and_store_items(|items| {
             const PAGE_SIZE: usize = 12;
-            let items = crate::folders::get_apps_and_store_items();
             let total = items.len();
             let total_pages = total.max(1).div_ceil(PAGE_SIZE);
             let sel_clamped = sel.min(total.saturating_sub(1));
@@ -4379,6 +4427,7 @@ pub unsafe fn render_large_glass_folder_modal(
                 fonts.queue_text(&s_short, x + 16.0 * sx, y + 88.0 * sy, 11.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.94, 0.82]);
             }
             fonts.flush(gl);
+            });
         }
 
         ActiveFolderKind::None => {}

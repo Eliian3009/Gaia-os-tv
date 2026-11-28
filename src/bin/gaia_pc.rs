@@ -31,7 +31,6 @@ use gaia::bento_layout::BENTO_TILES;
 use gaia::folders::ActiveFolderKind;
 use gaia::font_renderer::FontRenderer;
 use gaia::renderer::{render_chalkboard_detail_card, ZeroAllocUiBatcher};
-use gaia::web_remote::{RemoteCommand, WebRemoteState};
 
 struct AppDesktop {
     window: Option<Arc<Window>>,
@@ -41,7 +40,6 @@ struct AppDesktop {
     batcher: Option<ZeroAllocUiBatcher>,
     font_renderer: Option<FontRenderer>,
     live_pipe: Option<gaia::renderer::LiveHomePipeline>,
-    web_remote: Arc<WebRemoteState>,
     state: AppShellState,
     cursor_px: [f32; 2],
     start_time: Instant,
@@ -63,7 +61,6 @@ impl Default for AppDesktop {
             batcher: None,
             font_renderer: None,
             live_pipe: None,
-            web_remote: WebRemoteState::new(8080),
             state: AppShellState::default(),
             cursor_px: [0.0, 0.0],
             start_time: Instant::now(),
@@ -157,6 +154,20 @@ fn hit_test_modal_card(folder: ActiveFolderKind, selected: usize, lx: f32, ly: f
                 }
             }
         }
+        ActiveFolderKind::Apps => {
+            let page = selected / 12;
+            let (cw, ch, gx, gy, gy0) = (228.0, 124.0, 16.0, 14.0, py0 + 82.0);
+            let gx0 = px0 + (panel_w - (cw * 4.0 + gx * 3.0)) * 0.5;
+            for idx_in_page in 0..12 {
+                let c = (idx_in_page % 4) as f32;
+                let r = (idx_in_page / 4) as f32;
+                let x = gx0 + c * (cw + gx);
+                let y = gy0 + r * (ch + gy);
+                if lx >= x && lx <= x + cw && ly >= y && ly <= y + ch {
+                    return Some(page * 12 + idx_in_page);
+                }
+            }
+        }
         ActiveFolderKind::None => {}
     }
     None
@@ -175,7 +186,6 @@ impl AppDesktop {
         self.font_renderer = Some(font_renderer);
         self.live_pipe = Some(gaia::renderer::LiveHomePipeline::new(&gl));
         gaia::live_calendar::start_live_calendar_sync();
-        self.web_remote.start_server();
     }
 
     fn handle_confirm(&mut self) {
@@ -729,85 +739,6 @@ impl ApplicationHandler for AppDesktop {
                 self.last_frame = Instant::now();
                 self.state.tick(dt);
                 self.frame_counter += 1;
-
-                match self.web_remote.take_command() {
-                    RemoteCommand::NavUp => {
-                        if self.state.modules90.open { self.state.modules90.move_grid(0, -1); }
-                        else if !self.state.qr_modal_open { self.state.nav_up(); }
-                    }
-                    RemoteCommand::NavDown => {
-                        if self.state.modules90.open { self.state.modules90.move_grid(0, 1); }
-                        else if !self.state.qr_modal_open { self.state.nav_down(); }
-                    }
-                    RemoteCommand::NavLeft | RemoteCommand::NavPrev => {
-                        if self.state.modules90.open { self.state.modules90.move_grid(-1, 0); }
-                        else if !self.state.qr_modal_open { self.state.nav_left(); }
-                    }
-                    RemoteCommand::NavRight | RemoteCommand::NavNext => {
-                        if self.state.modules90.open { self.state.modules90.move_grid(1, 0); }
-                        else if !self.state.qr_modal_open { self.state.nav_right(); }
-                    }
-                    RemoteCommand::NavSelect => {
-                        if self.state.qr_modal_open {
-                            self.state.qr_modal_open = false;
-                        } else if self.state.modules90.open {
-                            let fam = self.state.modules90.selected_family;
-                            let idx = self.state.modules90.selected_idx.min(14);
-                            let spec = gaia::modules_90::family_modules(fam)[idx];
-                            let (title, msg) = self.state.modules90.execute_module(spec.id);
-                            let col = gaia::modules_90::ModuleFamily::ALL[fam % 6].accent_rgb();
-                            self.state.future.notifications.push(title, msg, col, 3.0);
-                        } else {
-                            self.handle_confirm();
-                        }
-                    }
-                    RemoteCommand::NavBack => {
-                        if self.state.qr_modal_open {
-                            self.state.qr_modal_open = false;
-                        } else if self.state.modules90.open {
-                            self.state.modules90.open = false;
-                        } else {
-                            self.state.on_back();
-                        }
-                    }
-                    RemoteCommand::SolarCycle24h => {
-                        self.state.qr_modal_open = false;
-                        self.state.modules90.open = false;
-                        self.state.folders.close();
-                        self.state.detail_view.open = false;
-                        self.state.solar.active = false;
-                        self.state.view_mode = ViewMode::HomeGrid;
-                        self.state.trigger_solar_tour();
-                    }
-                    RemoteCommand::OpenChalkboard => {
-                        self.state.qr_modal_open = false;
-                        self.state.modules90.open = false;
-                        self.state.folders.close();
-                        self.state.view_mode = ViewMode::ChalkboardScreensaver;
-                    }
-                    RemoteCommand::OpenModules90 => {
-                        self.state.qr_modal_open = false;
-                        self.state.folders.close();
-                        self.state.view_mode = ViewMode::HomeGrid;
-                        self.state.modules90.open = true;
-                    }
-                    RemoteCommand::OpenSolarGlobe => {
-                        self.state.qr_modal_open = false;
-                        self.state.modules90.open = false;
-                        self.state.folders.close();
-                        self.state.view_mode = ViewMode::ChalkboardScreensaver;
-                        self.state.selected_note = 6;
-                        self.state.detail_view.open = true;
-                        self.state.solar.active = true;
-                    }
-                    RemoteCommand::OpenGameHub => {
-                        self.state.qr_modal_open = false;
-                        self.state.modules90.open = false;
-                        self.state.view_mode = ViewMode::HomeGrid;
-                        self.state.folders.open(ActiveFolderKind::Games);
-                    }
-                    _ => {}
-                }
 
                 let (fb_w, fb_h) = self
                     .window

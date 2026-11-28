@@ -94,6 +94,26 @@ pub fn get_apps_and_store_items() -> Vec<AppOrStoreItem> {
     items
 }
 
+/// Accès zéro-allocation au catalogue Apps & Store (mis en cache tant que `INSTALLED_APPS_COUNT` ne change pas).
+pub fn with_apps_and_store_items<F, R>(f: F) -> R
+where
+    F: FnOnce(&[AppOrStoreItem]) -> R,
+{
+    use std::sync::{atomic::Ordering, Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<(usize, Vec<AppOrStoreItem>)>> = OnceLock::new();
+    let count_now = crate::jni_bridge::INSTALLED_APPS_COUNT.load(Ordering::Relaxed);
+    let lock = CACHE.get_or_init(|| Mutex::new((usize::MAX, Vec::new())));
+    if let Ok(mut guard) = lock.lock() {
+        if guard.0 != count_now || guard.1.is_empty() {
+            guard.1 = get_apps_and_store_items();
+            guard.0 = count_now;
+        }
+        return f(&guard.1);
+    }
+    let fallback = get_apps_and_store_items();
+    f(&fallback)
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct VideoAppItem {
     pub id: &'static str,
@@ -339,7 +359,7 @@ impl FolderNavigationState {
             ActiveFolderKind::TvInputs => (TV_INPUT_ITEMS.len() as i32, 3),
             ActiveFolderKind::WeatherDetail => (3, 3),
             ActiveFolderKind::CalendarDetail => (6, 2),
-            ActiveFolderKind::Apps => (get_apps_and_store_items().len() as i32, 4),
+            ActiveFolderKind::Apps => (with_apps_and_store_items(|l| l.len()) as i32, 4),
         };
         if len <= 0 { return; }
         if cols == len && drow != 0 && dcol == 0 {
@@ -377,7 +397,7 @@ impl FolderNavigationState {
                 self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(6) as usize;
             }
             ActiveFolderKind::Apps => {
-                let len = get_apps_and_store_items().len() as i32;
+                let len = with_apps_and_store_items(|l| l.len()) as i32;
                 if len > 0 {
                     self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
                 }
@@ -436,17 +456,18 @@ impl FolderNavigationState {
             ActiveFolderKind::WeatherDetail => LaunchTarget::None,
             ActiveFolderKind::CalendarDetail => LaunchTarget::None,
             ActiveFolderKind::Apps => {
-                let list = get_apps_and_store_items();
-                if list.is_empty() {
-                    LaunchTarget::None
-                } else {
-                    let item = &list[self.selected_idx.min(list.len() - 1)];
-                    if item.is_store_dl {
-                        LaunchTarget::SystemAction(item.target)
+                with_apps_and_store_items(|list| {
+                    if list.is_empty() {
+                        LaunchTarget::None
                     } else {
-                        LaunchTarget::AndroidApp(item.target)
+                        let item = &list[self.selected_idx.min(list.len() - 1)];
+                        if item.is_store_dl {
+                            LaunchTarget::SystemAction(item.target)
+                        } else {
+                            LaunchTarget::AndroidApp(item.target)
+                        }
                     }
-                }
+                })
             }
         }
     }
