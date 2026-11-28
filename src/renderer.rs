@@ -2751,9 +2751,9 @@ pub unsafe fn render_live_home_ui(
 
     // Bandeau supérieur
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::LogoGaia, 48.0 * sx, 8.0 * sy, 48.0 * sx, 48.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 166.0 * sx, 28.0 * sy, 28.0 * sx, 28.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 250.0 * sx, 28.0 * sy, 28.0 * sx, 28.0 * sy, [0, 0, 0, 0]);
-    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::GlassEarth, 333.0 * sx, 25.0 * sy, 34.0 * sx, 34.0 * sy, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 162.0 * sx, 25.0 * sy, 34.0 * sx, 34.0 * sx, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, 270.0 * sx, 25.0 * sy, 34.0 * sx, 34.0 * sx, [0, 0, 0, 0]);
+    pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::GlassEarth, 376.0 * sx, 22.0 * sy, 40.0 * sx, 40.0 * sx, [0, 0, 0, 0]);
     pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6, 1842.0 * sx, 20.0 * sy, 42.0 * sx, 42.0 * sy, [0, 0, 0, 0]);
 
     // Météo Québec (Grand médaillon météo 110px à droite + 3 médaillons 54px en bas)
