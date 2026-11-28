@@ -45,8 +45,8 @@ pub const BENTO_TILES: [BentoTile; 8] = [
     // Bas-gauche : Calendrier doublé en hauteur (1428×368)
     BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "julien.dlh@gmail.com",   rect: Rect::new(36.0,   676.0, 1428.0, 368.0), radius: 18.0 },
 
-    // Sous la date (x: 760..1180, y: 104..412) — Météo Québec doublée en hauteur (420×308)
-    BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(760.0,  104.0, 420.0, 308.0), radius: 18.0 },
+    // Sous le "27" de la date (x: 895..1315, y: 104..412) — Météo Québec doublée en hauteur (420×308)
+    BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(895.0,  104.0, 420.0, 308.0), radius: 18.0 },
 
     // 2e rangée haut-gauche (y=272, 152×152) : GAIA Modules, Paramètres, Apps & Store
     BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(36.0,   272.0, 152.0, 152.0), radius: 18.0 },
@@ -64,10 +64,10 @@ pub const MODULE_SUBTILES: [Rect; 2] = [
 
 /// 4 vignettes vidéo en grille 2×2 dans le carré Vidéos (36, 104, 152×152)
 pub const VIDEO_THUMBS: [Rect; 4] = [
-    Rect::new(54.0,  136.0, 54.0, 54.0),
-    Rect::new(116.0, 136.0, 54.0, 54.0),
-    Rect::new(54.0,  196.0, 54.0, 54.0),
-    Rect::new(116.0, 196.0, 54.0, 54.0),
+    Rect::new(48.0,  134.0, 60.0, 60.0),
+    Rect::new(116.0, 134.0, 60.0, 60.0),
+    Rect::new(48.0,  196.0, 60.0, 60.0),
+    Rect::new(116.0, 196.0, 60.0, 60.0),
 ];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

@@ -237,8 +237,8 @@ pub const MAIN_CARDS: [BentoCardSpec; 8] = [
     BentoCardSpec { center: [448.0, 180.0], half: [76.0, 76.0], radius: 18.0, is_subtile: false },
     // 3: Calendrier standard élargi (36, 676, 1428, 368)
     BentoCardSpec { center: [750.0, 860.0], half: [714.0, 184.0], radius: 18.0, is_subtile: false },
-    // 4: Météo Québec sous la date, doublée en hauteur (760, 104, 420, 308)
-    BentoCardSpec { center: [970.0, 258.0], half: [210.0, 154.0], radius: 18.0, is_subtile: false },
+    // 4: Météo Québec centrée sous le "27", doublée en hauteur (895, 104, 420, 308)
+    BentoCardSpec { center: [1105.0, 258.0], half: [210.0, 154.0], radius: 18.0, is_subtile: false },
     // 5: GAIA Modules carré (36, 272, 152, 152)
     BentoCardSpec { center: [112.0, 348.0], half: [76.0, 76.0], radius: 18.0, is_subtile: false },
     // 6: Paramètres carré (204, 272, 152, 152)
@@ -549,23 +549,24 @@ void main() {
     // Occlusion de profondeur pour les particules météo lointaines (passent derrière le Torii/Pagode/Lanterne)
     float w_depth = texture(u_depth_tex, vec2(v_uv.x, 1.0 - v_uv.y)).r;
     float far_weather_occ = 1.0 - smoothstep(0.68, 0.92, w_depth) * 0.65;
+    float cal_clear = (v_uv.x < 0.77 && v_uv.y < 0.385) ? 0.0 : 1.0;
 
     // 2. Chutes de neige réelles texturées depuis l'atlas weather_particles
     if (u_snow_intensity > 0.02) {
         vec2 snow_uv1 = fract(v_uv * vec2(14.0, 7.5) + vec2(u_time * 0.03, u_time * 0.12));
         vec4 snow1 = texture(u_weather_tex, snow_uv1 * 0.5); // Bokeh snowflake (premier plan)
-        col += snow1.rgb * snow1.a * u_snow_intensity * 0.55;
+        col += snow1.rgb * snow1.a * u_snow_intensity * 0.55 * cal_clear;
 
         vec2 snow_uv2 = fract(v_uv * vec2(28.0, 15.0) + vec2(u_time * 0.06, u_time * 0.22) + vec2(0.3, 0.7));
         vec4 snow2 = texture(u_weather_tex, vec2(0.5 + snow_uv2.x * 0.5, snow_uv2.y * 0.5)); // Crystal flake (arrière-plan occlus)
-        col += snow2.rgb * snow2.a * u_snow_intensity * 0.40 * far_weather_occ;
+        col += snow2.rgb * snow2.a * u_snow_intensity * 0.40 * far_weather_occ * cal_clear;
     }
 
     // 3. Chutes de pluie réelles texturées depuis l'atlas weather_particles
     if (u_rain_intensity > 0.02) {
         vec2 rain_uv = fract(v_uv * vec2(36.0, 9.0) + vec2(u_time * 0.10, u_time * 2.2));
         vec4 rain = texture(u_weather_tex, vec2(rain_uv.x * 0.5, 0.5 + rain_uv.y * 0.5)); // Rain streak
-        col += rain.rgb * rain.a * u_rain_intensity * 0.45 * far_weather_occ;
+        col += rain.rgb * rain.a * u_rain_intensity * 0.45 * far_weather_occ * cal_clear;
     }
 
     // Tone-Mapping ACES Filmic + Accentuation Couleurs (Vibrance / Saturation / Contraste) + Micro-dithering IGN

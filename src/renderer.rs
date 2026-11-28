@@ -2815,11 +2815,11 @@ pub unsafe fn render_live_home_ui(
 
         // 1. Jeux (carré 152×152) : 3 icônes agrandies en triangle équilibré
         let j_r = &BENTO_TILES[1].rect;
-        let icon_sz_j = 50.0 * sy;
+        let icon_sz_j = 58.0 * sy;
         let game_pos = [
-            (j_r.x + 20.0, j_r.y + 38.0),
-            (j_r.x + 82.0, j_r.y + 38.0),
-            (j_r.x + 51.0, j_r.y + 92.0),
+            (j_r.x + 15.0, j_r.y + 34.0),
+            (j_r.x + 79.0, j_r.y + 34.0),
+            (j_r.x + 47.0, j_r.y + 92.0),
         ];
         let game_icons = [
             crate::hud_data::UiIcon::Doom,
@@ -2839,11 +2839,11 @@ pub unsafe fn render_live_home_ui(
 
         // 2. Sources TV (carré 152×152) : 3 ports HDMI agrandis en triangle équilibré
         let s_r = &BENTO_TILES[2].rect;
-        let icon_sz_s = 48.0 * sy;
+        let icon_sz_s = 56.0 * sy;
         let hdmi_pos = [
-            (s_r.x + 21.0, s_r.y + 39.0),
-            (s_r.x + 83.0, s_r.y + 39.0),
-            (s_r.x + 52.0, s_r.y + 93.0),
+            (s_r.x + 16.0, s_r.y + 35.0),
+            (s_r.x + 80.0, s_r.y + 35.0),
+            (s_r.x + 48.0, s_r.y + 93.0),
         ];
         for (px, py) in hdmi_pos {
             pipe.hud_overlay.push_icon(
@@ -2856,26 +2856,26 @@ pub unsafe fn render_live_home_ui(
             );
         }
 
-        // 6. Paramètres (carré 152×152) : icône Settings 74px centrée
+        // 6. Paramètres (carré 152×152) : icône Settings 84px centrée
         let p_r = &BENTO_TILES[6].rect;
-        let util_sz = 74.0 * sy;
+        let util_sz = 84.0 * sy;
         pipe.hud_overlay.push_icon(
             crate::hud_data::UiIcon::Settings,
-            (p_r.x + (p_r.w - 74.0) * 0.5) * sx,
-            (p_r.y + 39.0) * sy,
+            (p_r.x + (p_r.w - 84.0) * 0.5) * sx,
+            (p_r.y + 33.0) * sy,
             util_sz,
             util_sz,
             [0, 0, 0, 0],
         );
 
-        // 7. Apps & Store (carré 152×152) : icône 70px centrée
+        // 7. Apps & Store (carré 152×152) : icône 82px centrée
         let a_r = &BENTO_TILES[7].rect;
         pipe.hud_overlay.push_icon(
             crate::hud_data::UiIcon::SmartHome,
-            (a_r.x + (a_r.w - 70.0) * 0.5) * sx,
-            (a_r.y + 40.0) * sy,
-            70.0 * sy,
-            70.0 * sy,
+            (a_r.x + (a_r.w - 82.0) * 0.5) * sx,
+            (a_r.y + 34.0) * sy,
+            82.0 * sy,
+            82.0 * sy,
             [0, 0, 0, 0],
         );
     }
