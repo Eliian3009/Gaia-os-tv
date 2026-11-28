@@ -492,11 +492,14 @@ void main() {
         vec3 e_b = texture(u_bg_b, uv + vec2(tx.x, 0.0)).rgb;
         vec3 w_b = texture(u_bg_b, uv - vec2(tx.x, 0.0)).rgb;
 
-        vec3 c = sqrt(mix(c_a * c_a, c_b * c_b, u_weight));
-        vec3 n = sqrt(mix(n_a * n_a, n_b * n_b, u_weight));
-        vec3 s = sqrt(mix(s_a * s_a, s_b * s_b, u_weight));
-        vec3 e = sqrt(mix(e_a * e_a, e_b * e_b, u_weight));
-        vec3 w = sqrt(mix(w_a * w_a, w_b * w_b, u_weight));
+        // Éviter le dédoublement (ghosting) entre deux phases diurnes non alignées au pixel près :
+        // transition concentrée sur [0.47..0.53] au lieu d'un fondu permanent à 50/50
+        float w_sharp = smoothstep(0.47, 0.53, u_weight);
+        vec3 c = sqrt(mix(c_a * c_a, c_b * c_b, w_sharp));
+        vec3 n = sqrt(mix(n_a * n_a, n_b * n_b, w_sharp));
+        vec3 s = sqrt(mix(s_a * s_a, s_b * s_b, w_sharp));
+        vec3 e = sqrt(mix(e_a * e_a, e_b * e_b, w_sharp));
+        vec3 w = sqrt(mix(w_a * w_a, w_b * w_b, w_sharp));
 
         vec3 mn = min(c, min(min(n, s), min(e, w)));
         vec3 mx = max(c, max(max(n, s), max(e, w)));
