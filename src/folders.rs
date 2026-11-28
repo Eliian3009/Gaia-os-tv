@@ -63,6 +63,7 @@ pub fn get_apps_and_store_items() -> Vec<AppOrStoreItem> {
             installed: true,
         });
     }
+    items.sort_by(|a, b| a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()));
 
     let store_catalog = [
         ("store_dl:smarttube", "SmartTube (Store)",    "YouTube sans pub · Open Source", "smarttube"),

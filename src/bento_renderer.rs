@@ -239,17 +239,17 @@ pub const MAIN_CARDS: [BentoCardSpec; 8] = [
     BentoCardSpec { center: [750.0, 860.0], half: [714.0, 184.0], radius: 18.0, is_subtile: false },
     // 4: Météo Québec (1560, 104, 324, 154)
     BentoCardSpec { center: [1722.0, 181.0], half: [162.0, 77.0], radius: 16.0, is_subtile: false },
-    // 5: GAIA Modules carré (174, 242, 124, 124)
-    BentoCardSpec { center: [236.0, 304.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
-    // 6: Paramètres carré (312, 242, 124, 124)
-    BentoCardSpec { center: [374.0, 304.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
-    // 7: Apps & Store carré (36, 242, 124, 124)
+    // 5: GAIA Modules carré (36, 242, 124, 124)
     BentoCardSpec { center: [98.0, 304.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 6: Paramètres carré (174, 242, 124, 124)
+    BentoCardSpec { center: [236.0, 304.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
+    // 7: Apps & Store carré (312, 242, 124, 124)
+    BentoCardSpec { center: [374.0, 304.0], half: [62.0, 62.0], radius: 16.0, is_subtile: false },
 ];
 
 pub const SUB_CARDS: [BentoCardSpec; 2] = [
-    BentoCardSpec { center: [236.0, 290.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
-    BentoCardSpec { center: [236.0, 336.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
+    BentoCardSpec { center: [98.0, 290.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
+    BentoCardSpec { center: [98.0, 336.0], half: [54.0, 20.0], radius: 8.0, is_subtile: true },
 ];
 
 // ─── Shaders GLSL 300 es ──────────────────────────────────────────────────────
@@ -1156,9 +1156,7 @@ impl BentoRenderer {
             || (weight - self.last_blur_weight).abs() > 0.005
             || (exposure - self.last_blur_exposure).abs() > 0.01
             || (cam[0] - self.last_blur_cam[0]).abs() > 0.005
-            || (cam[1] - self.last_blur_cam[1]).abs() > 0.005
-            || snow > 0.02
-            || rain > 0.02;
+            || (cam[1] - self.last_blur_cam[1]).abs() > 0.005;
 
         gl.disable(glow::DEPTH_TEST);
         gl.disable(glow::CULL_FACE);

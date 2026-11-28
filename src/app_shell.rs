@@ -655,9 +655,9 @@ impl AppShellState {
                 if next == self.selected_tile {
                     // Rangée 1 (0,1,2) → header ; rangée 2 (5,6,7) → rangée 1
                     match self.selected_tile {
-                        7 => self.selected_tile = 0, // Apps → Vidéos
-                        5 => self.selected_tile = 1, // GAIA Modules → Jeux
-                        6 => self.selected_tile = 2, // Paramètres → Sources TV
+                        5 => self.selected_tile = 0, // GAIA Modules → Vidéos
+                        6 => self.selected_tile = 1, // Paramètres → Jeux
+                        7 => self.selected_tile = 2, // Apps → Sources TV
                         0 => self.header_focus = Some(0),
                         1 => self.header_focus = Some(1),
                         _ => self.header_focus = Some(2),

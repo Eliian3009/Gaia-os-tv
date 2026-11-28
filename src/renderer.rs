@@ -2668,9 +2668,15 @@ pub unsafe fn render_live_home_ui(
             let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
             batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.03, 0.05, 0.10, 0.84]);
         }
-        // Séparateur vertical entre grille mensuelle et liste RDV
-        batcher.push_px_quad(x0 + 732.0 * sx, y0 + 22.0 * sy, 1.5 * sx, (cal_rect.h - 44.0) * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
         batcher.flush_with_current_program(gl);
+
+        // Séparateur vertical entre grille mensuelle et liste RDV (rendu plat sans shader glass)
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(x0 + 732.0 * sx, y0 + 22.0 * sy, 1.5 * sx, (cal_rect.h - 44.0) * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
+        batcher.flush(gl);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
 
         let pill_w = 6.0 * sx;
         let pill_h = row_h - 14.0 * sy;
@@ -3230,6 +3236,10 @@ pub unsafe fn render_live_home_ui(
         for p in &shell.sumie_particles.particles {
             let x = p.x * vp_w;
             let y = p.y * vp_h;
+            // Éviter les carrés lumineux sur la carte Calendrier & Rendez-vous
+            if x < 1474.0 * sx && y > 666.0 * sy {
+                continue;
+            }
             let s = p.size_px * sx;
             batcher.push_px_quad(x, y, s, s, vp_w, vp_h, col);
         }

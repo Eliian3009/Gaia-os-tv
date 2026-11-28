@@ -48,18 +48,18 @@ pub const BENTO_TILES: [BentoTile; 8] = [
     // Haut-droit spacieux (x: 1560..1884, y: 104..258) — Météo Québec Open-Meteo
     BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(1560.0, 104.0, 324.0, 154.0), radius: 16.0 },
 
-    // 2e rangée haut-gauche (y=242, 124×124) : Apps & Store, GAIA Modules, Paramètres
-    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(174.0,  242.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(312.0,  242.0, 124.0, 124.0), radius: 16.0 },
-    BentoTile { id: TileId::Apps,          title: "Apps",         subtitle: "Android & Store",        rect: Rect::new(36.0,   242.0, 124.0, 124.0), radius: 16.0 },
+    // 2e rangée haut-gauche (y=242, 124×124) : GAIA Modules, Paramètres, Apps & Store
+    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(36.0,   242.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(174.0,  242.0, 124.0, 124.0), radius: 16.0 },
+    BentoTile { id: TileId::Apps,          title: "Apps",         subtitle: "Android & Store",        rect: Rect::new(312.0,  242.0, 124.0, 124.0), radius: 16.0 },
 ];
 
 pub const TOP_BANNER_RECT: Rect = Rect::new(0.0, 0.0, 1920.0, 84.0);
 
-/// 2 sous-cartes empilées dans GAIA Modules carré (x: 182..290, y: 270..360)
+/// 2 sous-cartes empilées dans GAIA Modules carré (x: 44..152, y: 270..360)
 pub const MODULE_SUBTILES: [Rect; 2] = [
-    Rect::new(182.0, 270.0, 108.0, 40.0), // Smart Home (haut)
-    Rect::new(182.0, 316.0, 108.0, 40.0), // Wi-Fi 6 (bas)
+    Rect::new(44.0, 270.0, 108.0, 40.0), // Smart Home (haut)
+    Rect::new(44.0, 316.0, 108.0, 40.0), // Wi-Fi 6 (bas)
 ];
 
 /// 4 vignettes vidéo en grille 2×2 dans le carré Vidéos (36, 104, 124×124)
@@ -122,11 +122,12 @@ mod tests {
         // Navigation D-Pad cohérente en haut-gauche
         assert_eq!(navigate_bento(0, Dir::Right), 1); // Vidéos -> Jeux
         assert_eq!(navigate_bento(1, Dir::Right), 2); // Jeux -> Sources TV
-        assert_eq!(navigate_bento(0, Dir::Down), 7);  // Vidéos -> Apps
-        assert_eq!(navigate_bento(1, Dir::Down), 5);  // Jeux -> GAIA Modules
-        assert_eq!(navigate_bento(2, Dir::Down), 6);  // Sources TV -> Paramètres
-        assert_eq!(navigate_bento(7, Dir::Right), 5); // Apps -> GAIA Modules
+        assert_eq!(navigate_bento(0, Dir::Down), 5);  // Vidéos -> GAIA Modules
+        assert_eq!(navigate_bento(1, Dir::Down), 6);  // Jeux -> Paramètres
+        assert_eq!(navigate_bento(2, Dir::Down), 7);  // Sources TV -> Apps
+        assert_eq!(navigate_bento(5, Dir::Right), 6); // GAIA Modules -> Paramètres
+        assert_eq!(navigate_bento(6, Dir::Right), 7); // Paramètres -> Apps
         assert_eq!(navigate_bento(2, Dir::Right), 4); // Sources TV -> Météo Québec
-        assert_eq!(navigate_bento(7, Dir::Down), 3);  // Apps -> Calendrier
+        assert_eq!(navigate_bento(5, Dir::Down), 3);  // GAIA Modules -> Calendrier
     }
 }
