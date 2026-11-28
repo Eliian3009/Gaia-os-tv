@@ -131,6 +131,7 @@ public class MainActivity extends NativeActivity {
             Log.i(TAG, "GAIA-BOOT-STABLE : Stabilite confirmee (compteur remis a 0)");
         }, 10000);
 
+        extractBundledAssetsIfNeeded();
         startRustCommandWatcher();
         startTvStatusPoller();
         startLiveWeatherWorker();
@@ -142,6 +143,34 @@ public class MainActivity extends NativeActivity {
         syncWatchNextPrograms();
         initAudioFocusManager();
         detectAndPushAvCapabilities();
+    }
+
+    private void extractBundledAssetsIfNeeded() {
+        try {
+            java.io.File outDir = new java.io.File(getFilesDir(), "assets");
+            if (!outDir.exists()) outDir.mkdirs();
+            String[] bundled = {
+                "manga_brush_icons.etc2_rgba",
+                "video_posters.etc2_rgba"
+            };
+            byte[] buf = new byte[16384];
+            for (String name : bundled) {
+                java.io.File dst = new java.io.File(outDir, name);
+                if (dst.exists() && dst.length() > 0) continue;
+                try (java.io.InputStream in = getAssets().open(name);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(dst)) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    Log.i(TAG, "GAIA-ASSETS : Extrait " + name + " (" + dst.length() + " o)");
+                } catch (Exception e) {
+                    Log.w(TAG, "GAIA-ASSETS : Echec extraction " + name + ": " + e.getMessage());
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "GAIA-ASSETS : Erreur extractBundledAssetsIfNeeded: " + e.getMessage());
+        }
     }
 
     private void detectAndPushAvCapabilities() {
