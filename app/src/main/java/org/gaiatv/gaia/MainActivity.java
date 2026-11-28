@@ -82,6 +82,8 @@ public class MainActivity extends NativeActivity {
 
     private android.media.tv.TvView hdmiPreviewView;
 
+    private static volatile boolean sProcessBootEvaluated = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -98,10 +100,9 @@ public class MainActivity extends NativeActivity {
         int crashCount = failsafePrefs.getInt("boot_crash_count", 0);
         long lastBootEpochS = failsafePrefs.getLong("last_boot_epoch_s", 0);
         long nowS = System.currentTimeMillis() / 1000L;
-        boolean isFirstLaunch = (savedInstanceState == null);
-        // Ne compter que si c'est un vrai démarrage (pas un retour depuis une app) :
-        // - savedInstanceState == null : Android a créé une nouvelle instance (pas onRestart)
-        // - Intervalle depuis dernier boot > 2s (évite les doubles onCreate Android)
+        boolean isFirstLaunch = (savedInstanceState == null) && !sProcessBootEvaluated;
+        sProcessBootEvaluated = true;
+        // Ne compter que si c'est un vrai démarrage de processus Linux (pas un retour/recréation d'Activity)
         boolean isTrueCrashBoot = isFirstLaunch && (nowS - lastBootEpochS > 2L);
         if (isTrueCrashBoot) {
             int recoveryMode = NativeBridge.nativeEvaluateBoot(crashCount, lastBootEpochS);

@@ -1477,8 +1477,8 @@ fn android_main(app: AndroidApp) {
     {
         Ok(el) => el,
         Err(e) => {
-            log::error!("GAIA-EVENTLOOP-ERR (recreation ignorée): {:?}", e);
-            return;
+            log::error!("GAIA-EVENTLOOP-ERR (recreation -> redémarrage propre du processus): {:?}", e);
+            std::process::exit(0);
         }
     };
     event_loop.set_control_flow(ControlFlow::Poll);

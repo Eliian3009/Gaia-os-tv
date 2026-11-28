@@ -41,7 +41,7 @@
             android:name=".MainActivity"
             android:label="GAIA-TV OS"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard|uiMode|navigation|locale|layoutDirection|fontScale"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
             android:exported="true">
