@@ -38,7 +38,26 @@ $pidRaw = adb -s $Tv shell pidof $Pkg
 $pidVal = if ($pidRaw) { $pidRaw.Trim() } else { "" }
 if ($pidVal) {
     Write-Host "[SUCCÈS] GAIA-TV OS actif sur TV — PID : $pidVal" -ForegroundColor Green
+    $bootLogs = adb -s $Tv logcat -d --pid=$pidVal
+    $hudOk = ($bootLogs | Select-String "GAIA-HUD-ETC2" | Measure-Object).Count -ge 2
+    if ($hudOk) {
+        Write-Host "[OK] Atlas HUD ETC2 chargés en VRAM" -ForegroundColor Green
+    } else {
+        Write-Host "[ATTENTION] Atlas HUD ETC2 non détectés dans les logs !" -ForegroundColor Yellow
+    }
+    $safeMode = $bootLogs | Select-String "GAIA-SAFE-MODE|GAIA-FAILSAFE-TRIGGERED"
+    if ($safeMode) {
+        Write-Host "[ALERTE] Watchdog Safe Mode déclenché :" -ForegroundColor Red
+        $safeMode | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+    }
+    $fatalLogs = $bootLogs | Select-String "panic|GLSL|FATAL|AndroidRuntime|UnsatisfiedLinkError"
+    if ($fatalLogs) {
+        Write-Host "[ERREUR] Erreurs critiques détectées :" -ForegroundColor Red
+        $fatalLogs | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+        throw "Déploiement instable : erreurs détectées dans logcat."
+    }
 } else {
     Write-Host "[ERREUR] L'application a planté — logs :" -ForegroundColor Red
     adb -s $Tv logcat -d | Select-String "panic|GLSL|FATAL|AndroidRuntime|UnsatisfiedLinkError" | Select-Object -Last 25
+    throw "Échec lancement GAIA-TV OS sur TV."
 }
