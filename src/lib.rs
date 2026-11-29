@@ -625,7 +625,14 @@ fn spawn_second_screen_server(tv_ip: String) {
                 return;
             }
 
-            if req_str.contains("GET /nav/left")        { REMOTE_PENDING_CMD.store(1, Ordering::Relaxed); }
+            if req_str.contains("GET /resume") {
+                REMOTE_PENDING_CMD.store(36, Ordering::Relaxed);
+                let body = "{\"ok\":true,\"msg\":\"Reprise demandee\"}";
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /nav/left") { REMOTE_PENDING_CMD.store(1, Ordering::Relaxed); }
             else if req_str.contains("GET /nav/right")  { REMOTE_PENDING_CMD.store(2, Ordering::Relaxed); }
             else if req_str.contains("GET /nav/up")     { REMOTE_PENDING_CMD.store(3, Ordering::Relaxed); }
             else if req_str.contains("GET /nav/down")   { REMOTE_PENDING_CMD.store(4, Ordering::Relaxed); }
@@ -2439,6 +2446,35 @@ impl GaiaApp {
         self.refresh_hud_buffers();
     }
 
+    /// S2.1b : reprise en un clic de la derniere cible persitee.
+    pub fn resume_last_target(&mut self) {
+        let Some((kind, value)) = crate::gaia_persist::load_last_target() else {
+            log::warn!("GAIA-RESUME: aucune cible persitee");
+            return;
+        };
+        log::info!("GAIA-RESUME: reprise {} -> {}", kind, value);
+        match kind.as_str() {
+            "wad" => {
+                let leaked: &'static str = Box::leak(value.into_boxed_str());
+                self.active_wad_path = Some(leaked);
+                if doom_fps::launch_wad(leaked) {
+                    self.in_doom_fps = true;
+                    self.audio.set_zone(2);
+                }
+            }
+            "app" => {
+                let leaked: &'static str = Box::leak(value.into_boxed_str());
+                self.handle_launch_target(crate::spatial_os::LaunchTarget::AndroidApp(leaked));
+            }
+            "hdmi" => {
+                let leaked: &'static str = Box::leak(value.into_boxed_str());
+                self.handle_launch_target(crate::spatial_os::LaunchTarget::TvSource(leaked));
+            }
+            _ => log::warn!("GAIA-RESUME: type inconnu '{}'", kind),
+        }
+        self.audio.trigger_chime();
+    }
+
     pub fn on_key_event(&mut self, key_code: i32, pressed: bool) {
         // Axe 5 : log universel en DEBUG seulement (release = pas de bruit logcat ni de surcout I/O).
         // La latence a ete mesuree avec ce log actif (pire cas) : 45 ms en moyenne.
@@ -2848,6 +2884,7 @@ impl GaiaApp {
                     self.audio.trigger_chime();
                     self.refresh_hud_buffers();
                 }
+                36 => self.resume_last_target(),
                 19 => self.toggle_night_mode(),
                 14 => {
                     self.game_hub.open = true;
