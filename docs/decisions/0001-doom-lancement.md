@@ -1,4 +1,4 @@
-# Décision 0001 — Lancement DOOM sur GAIA-TV OS
+# Décision 0001 — Lancement DOOM sur GAIA-TV OS (HISTORIQUE — remplacée par 0002)
 
 Date : 2026-11-18 · Décideur : persona « La Bosse » (option B retenue par l'utilisateur)
 Statut : **à ratifier par Guye** (architecte sécurité, injoignable au moment de la décision : erreur de connexion, 3 tentatives, pas renvoyé aveuglément).
