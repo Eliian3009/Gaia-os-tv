@@ -1426,12 +1426,14 @@ impl BentoRenderer {
                 format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
             ]
         } else {
+            // DanDaDan : memes replis que MontFuji (base_dir + stockage prive).
+            // Sans base_dir, un dossier KTX absent met le fond en HS silencieux.
             [
                 format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
+                format!("{}/{}", self.base_dir, filename),
                 format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, filename),
                 format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
-                format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
-                format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
+                format!("{}/{}", self.base_dir, fallback_name),
                 format!("/data/data/org.gaiatv.gaia/files/{}/{}", adir, fallback_name),
             ]
         };
