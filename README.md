@@ -1,6 +1,6 @@
 # 🌳 GAIA-TV OS
 
-> **Environnement TV natif Rust + OpenGL ES 3.0 + Android JNI** conçu pour Google TV / Android TV (calibré sur **TCL Realtek RTD2875P ARMv7 · PowerVR BXE-4-32**), alliant esthétique **VisionOS Liquid Glass / Washi Sumi-e**, télécommande Web `:8080`, planétarium J2000 temps réel, console rétro unifiée et **GAIA Open Store**.
+> **Environnement TV natif Rust + OpenGL ES 3.0 + Android JNI** conçu pour Google TV / Android TV (TV réelle : **Android 14 · build G10 UTT2.250416.001 · ARMv7** ; historique TCL Realtek RTD2875P · PowerVR BXE-4-32), alliant esthétique **VisionOS Liquid Glass / Washi Sumi-e**, télécommande Web `:8080`, planétarium J2000 temps réel, console rétro unifiée et **GAIA Open Store**.
 
 ---
 

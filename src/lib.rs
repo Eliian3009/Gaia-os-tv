@@ -1410,6 +1410,10 @@ fn android_main(app: AndroidApp) {
             .with_max_level(log::LevelFilter::Info)
             .with_tag("GAIA"),
     );
+    // S0 : avec panic="abort", un unwrap fait taire le process. On loggue au moins la cause.
+    std::panic::set_hook(Box::new(|info| {
+        log::error!("GAIA PANIC FFI: {}", info);
+    }));
     crate::live_weather::start_live_weather_sync();
     crate::live_calendar::start_live_calendar_sync();
 

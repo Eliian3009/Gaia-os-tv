@@ -76,7 +76,8 @@ pub const KTX_ETC2_4K_BYTES: usize = ((BG_W / 4) * (BG_H / 4) * 8) as usize; // 
 #[inline]
 const fn bg_cache_dims() -> (i32, i32) {
     if cfg!(target_os = "android") {
-        (SCREEN_W, SCREEN_H)
+        // M0.2 : 1280x720 au lieu de 1920x1080 — gain ~4,4 Mo de FBO RGBA8.
+        (1280, 720)
     } else {
         (PC_BG_W, PC_BG_H)
     }
