@@ -5,6 +5,12 @@ ADB="${ADB:-adb}"
 PKG="org.gaiatv.gaia"
 LIMIT_KB=128000  # 125 Mo — plafond recalibre pour Android 14 / Bento 4K
 PSS=$("$ADB" exec-out "timeout 25 dumpsys meminfo $PKG" 2>/dev/null | awk '/TOTAL PSS/ {print $3; exit}')
+# La mesure n'est fiable que si GAIA est au premier plan (sinon GL mtrack s'effondre).
+TOP=$("$ADB" shell dumpsys activity activities 2>/dev/null | grep -i topResumedActivity | head -1)
+if [[ "$TOP" != *"org.gaiatv.gaia"* ]]; then
+  echo "PSS non mesurable: GAIA n'est pas au premier plan (${TOP:-inconnu})"
+  exit 2
+fi
 if [[ -z "${PSS:-}" ]]; then echo "PSS indisponible"; exit 2; fi
 BASELINE_KB=118124  # mesure stable du 29/11 (PID 3378)
 DRIFT_PCT=5
