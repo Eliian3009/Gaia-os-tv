@@ -7,6 +7,7 @@ src/bin/
 *.so
 app/build/
 .cargo/
+!.cargo/config.toml
 baseline_s0_*.txt
 check_*.txt
 deploy.ps1
