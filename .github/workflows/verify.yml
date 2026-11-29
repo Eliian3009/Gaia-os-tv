@@ -14,3 +14,5 @@ jobs:
         run: rustup target add armv7-linux-androideabi
       - name: cargo check (cible Android)
         run: cargo check --target armv7-linux-androideabi --lib
+      - name: Build release (cible Android)
+        run: cargo build --release --target armv7-linux-androideabi --lib
