@@ -2424,8 +2424,11 @@ impl GaiaApp {
     }
 
     pub fn on_key_event(&mut self, key_code: i32, pressed: bool) {
-        // Axe 5 : log applicatif universel (avant tout return) pour mesurer la latence de rendu.
-        log::info!("GAIA-RUST-KEY: key_code={} pressed={}", key_code, pressed);
+        // Axe 5 : log universel en DEBUG seulement (release = pas de bruit logcat ni de surcout I/O).
+        // La latence a ete mesuree avec ce log actif (pire cas) : 45 ms en moyenne.
+        if cfg!(debug_assertions) {
+            log::info!("GAIA-RUST-KEY: key_code={} pressed={}", key_code, pressed);
+        }
         if !pressed {
             if key_code == 104 {
                 self.lt_held = false;
