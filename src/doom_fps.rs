@@ -125,6 +125,11 @@ pub fn launch_wad(wad_path: &str) -> bool {
         return false;
     };
 
+    // S2.1 : unique point de passage de tous les appels launch_wad — persister la cible
+    // seulement si le WAD est reellement lisible (evite de memoriser un clic mort).
+    let _ = crate::gaia_persist::save_last_target("wad", &real_path);
+    log::info!("GAIA-RESUME: dernière cible persistée (wad -> {})", real_path);
+
     let requested_name = Path::new(&real_path)
         .file_name()
         .and_then(|s| s.to_str())

@@ -263,3 +263,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&usb_dir);
     }
 }
+
+
+// ─── S2.1 : derniere cible de lancement (fichier SEPARE, format 32 octets intact) ───
+pub fn last_target_path() -> &'static str {
+    #[cfg(target_os = "android")]
+    { "/data/data/org.gaiatv.gaia/files/last_target.txt" }
+    #[cfg(not(target_os = "android"))]
+    { "last_target.txt" }
+}
+
+/// Sauvegarde `kind|value` (ex: `wad|DOOM.WAD:E1M1`, `app|com.netflix.ninja`).
+pub fn save_last_target(kind: &str, value: &str) -> bool {
+    if kind.is_empty() || kind.contains('|') || kind.contains('\n') || value.contains('\n') {
+        return false;
+    }
+    // FNV-1a sur la ligne SANS le '\n' — doit correspondre au decodage (lines()).
+    let line = format!("{}|{}", kind, value);
+    let mut h = 0x811C_9DC5u32;
+    for &b in line.as_bytes() { h ^= b as u32; h = h.wrapping_mul(16777619); }
+    let mut data = line.into_bytes();
+    data.push(b'\n');
+    data.extend_from_slice(format!("{:08x}\n", h).as_bytes());
+    std::fs::write(last_target_path(), data).is_ok()
+}
+
+pub fn load_last_target() -> Option<(String, String)> {
+    let data = std::fs::read(last_target_path()).ok()?;
+    let text = String::from_utf8(data).ok()?;
+    let mut lines = text.lines();
+    let line = lines.next()?;
+    let expected = lines.next()?;
+    let mut h = 0x811C_9DC5u32;
+    for &b in line.as_bytes() { h ^= b as u32; h = h.wrapping_mul(16777619); }
+    if format!("{:08x}", h) != expected { return None; }
+    let (kind, value) = line.split_once('|')?;
+    Some((kind.to_string(), value.to_string()))
+}

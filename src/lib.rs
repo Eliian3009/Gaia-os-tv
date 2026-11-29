@@ -785,9 +785,12 @@ fn spawn_second_screen_server(tv_ip: String) {
                     .and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:"))
                         .and_then(|l| l.split_whitespace().nth(1).map(|v| v.to_string())))
                     .unwrap_or_else(|| "?".to_string());
+                let last = crate::gaia_persist::load_last_target()
+                    .map(|(k, v)| format!("{}:{}", k, v).replace('"', "'"))
+                    .unwrap_or_else(|| "aucune".to_string());
                 let json = format!(
-                    "{{\"ok\":true,\"pid\":{},\"vmrss_kb\":\"{}\",\"theme_code\":{},\"theme\":\"{}\",\"ktx_dir\":{}}}",
-                    std::process::id(), vmrss, theme as u32, theme.label(), ktx_dir
+                    "{{\"ok\":true,\"pid\":{},\"vmrss_kb\":\"{}\",\"theme_code\":{},\"theme\":\"{}\",\"ktx_dir\":{},\"last_target\":\"{}\"}}",
+                    std::process::id(), vmrss, theme as u32, theme.label(), ktx_dir, last
                 );
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -2313,6 +2316,19 @@ impl GaiaApp {
     }
 
     fn handle_launch_target(&mut self, target: crate::spatial_os::LaunchTarget) {
+        // S2.1 : persister la derniere cible dans un fichier SEPARE (format 32 octets intact).
+        let last = match &target {
+            crate::spatial_os::LaunchTarget::AndroidApp(p) => Some(("app", p.to_string())),
+            crate::spatial_os::LaunchTarget::DoomWad(w, m) => Some(("wad", format!("{}:{}", w, m))),
+            crate::spatial_os::LaunchTarget::RetroGame(id, sys, core, _) => Some(("game", format!("{}:{}:{}", id, sys, core))),
+            crate::spatial_os::LaunchTarget::TvSource(s) => Some(("hdmi", s.to_string())),
+            crate::spatial_os::LaunchTarget::SystemAction(s) => Some(("sys", s.to_string())),
+            crate::spatial_os::LaunchTarget::None => None,
+        };
+        if let Some((k, v)) = last {
+            let _ = crate::gaia_persist::save_last_target(k, &v);
+            log::info!("GAIA-RESUME: dernière cible persistée ({} -> {})", k, v);
+        }
         match target {
             crate::spatial_os::LaunchTarget::None => {}
             crate::spatial_os::LaunchTarget::AndroidApp(pkg) => {
