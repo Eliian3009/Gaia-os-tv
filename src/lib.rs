@@ -775,6 +775,27 @@ fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/health") {
+                // Axe 3 : etat de la TV lisible depuis le telephone, sans adb.
+                let theme = crate::bento_renderer::get_diurnal_theme();
+                let ktx_dir = std::path::Path::new(
+                    "/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_dandadan"
+                ).exists();
+                let vmrss = std::fs::read_to_string("/proc/self/status").ok()
+                    .and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:"))
+                        .and_then(|l| l.split_whitespace().nth(1).map(|v| v.to_string())))
+                    .unwrap_or_else(|| "?".to_string());
+                let json = format!(
+                    "{{\"ok\":true,\"pid\":{},\"vmrss_kb\":\"{}\",\"theme_code\":{},\"theme\":\"{}\",\"ktx_dir\":{}}}",
+                    std::process::id(), vmrss, theme as u32, theme.label(), ktx_dir
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/convars") {
                 let json = crate::convars::convars_json();
                 let resp = format!(
