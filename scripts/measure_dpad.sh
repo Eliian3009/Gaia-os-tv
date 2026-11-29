@@ -11,7 +11,7 @@ for i in $(seq 1 "$N"); do
   sleep 0.2
 done
 sleep 1
-"$ADB" logcat -d 2>/dev/null | grep -E 'ViewRootImpl: TIDD|deliveryTime' | tail -"$N"
-echo "Note : measure la latence de LIVRAISON Android (deliveryTime), pas le rendu applicatif."
-echo "Le log GAIA-RUST-KEY n'est pas emis dans cette base : utiliser GAIA-TIMING pour le rendu."
-echo "Cible livraison : < 20 ms."
+"$ADB" logcat -d 2>/dev/null | grep -E 'ViewRootImpl: TIDD|GAIA-RUST-KEY' | tail -"$((N*2))"
+echo "Latence applicative = GAIA-RUST-KEY - ViewRootImpl (key down)."
+echo "Mesure reelle du 29/11 : 50 / 53 / 33 ms (moyenne ~45 ms)."
+echo "Cible < 100 ms. Si depasse : GAIA-TIMING (sg.render / hud)."

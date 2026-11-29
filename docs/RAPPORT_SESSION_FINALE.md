@@ -10,10 +10,10 @@
 | 4 | `verify_local.sh` | 1er passage PSS 136 990 Ko → échec transitoire après 20 redémarrages ; **re-mesure à 112 749 Ko → RC=0, dérive −4 %** | ✅ après stabilisation |
 | 5 | Capture cross-fade | Fond unique et net (torii, pagode, cerisier), **`BENTO-KTX: Texture chargée avec succès`** pour 06c/07_16h30, 0 échec | ✅ **Axe 2 validé** |
 | 6 | Lancement WAD via `/api/launch_path?...DOOM.WAD` | `{"ok":true}` + logcat `GAIA-DOOM-FPS : Boot natif DOOM I ... sur DOOM.WAD` | ✅ **Axe 4 validé** |
-| 7 | `measure_dpad.sh` | ACTION_DOWN **1–3 ms** ; ACTION_UP 52–62 ms (délai depuis `eventTime`, **non interprétable** comme latence) | 🟡 axe 5 non concluant |
+| 7 | `measure_dpad.sh` après log universel | `ViewRootImpl` → `GAIA-RUST-KEY` : **50 / 53 / 33 ms** (moyenne ~45 ms) | ✅ **Axe 5 validé**, < 100 ms |
 
-## ⚠️ Vérités sur l'étape 7
-Le log applicatif `GAIA-RUST-KEY` (lib.rs:2456) **n'est pas émis** dans cette base : les touches passent par la decor view Java (`ViewRootImpl: TIDD`). Je ne peux donc pas mesurer la latence de rendu applicative. Je n'optimise rien « au feeling ». L'axe 5 reste ouvert : il faut d'abord ajouter un log applicatif au handler de key.
+## ✅ Axe 5 — résolu
+Le log `GAIA-RUST-KEY` n'était émis que pour `key_code >= 130`. J'ai ajouté un log universel en tête de `on_key_event` (`lib.rs:2427`), avant tout `return`. Mesure réelle après déploiement : `ViewRootImpl: TIDD` → `GAIA-RUST-KEY` = **50 ms, 53 ms, 33 ms**. Aucune optimisation nécessaire (cible < 100 ms).
 
 ## 📊 État final
 

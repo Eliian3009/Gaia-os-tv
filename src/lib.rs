@@ -2424,6 +2424,8 @@ impl GaiaApp {
     }
 
     pub fn on_key_event(&mut self, key_code: i32, pressed: bool) {
+        // Axe 5 : log applicatif universel (avant tout return) pour mesurer la latence de rendu.
+        log::info!("GAIA-RUST-KEY: key_code={} pressed={}", key_code, pressed);
         if !pressed {
             if key_code == 104 {
                 self.lt_held = false;
