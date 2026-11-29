@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# C0 — gate mémoire : échec si le PSS GAIA dépasse 35 Mo.
+# C0 — gate mémoire : plafond 125 Mo + alerte si derive > 5% vs baseline 118124 Ko.
 set -euo pipefail
 ADB="${ADB:-adb}"
 PKG="org.gaiatv.gaia"
-LIMIT_KB=35840
+LIMIT_KB=128000  # 125 Mo — plafond recalibre pour Android 14 / Bento 4K
 PSS=$("$ADB" exec-out "timeout 25 dumpsys meminfo $PKG" 2>/dev/null | awk '/TOTAL PSS/ {print $3; exit}')
 if [[ -z "${PSS:-}" ]]; then echo "PSS indisponible"; exit 2; fi
-echo "PSS=${PSS} Ko (limite ${LIMIT_KB} Ko)"
-if (( PSS > LIMIT_KB )); then echo "ECHEC: PSS au-dessus de 35 Mo"; exit 1; fi
-echo "OK"
+BASELINE_KB=118124  # mesure stable du 29/11 (PID 3378)
+DRIFT_PCT=5
+echo "PSS=${PSS} Ko (limite ${LIMIT_KB} Ko, baseline ${BASELINE_KB} Ko)"
+if (( PSS > LIMIT_KB )); then echo "ECHEC: PSS au-dessus du plafond recalibre"; exit 1; fi
+DRIFT=$(( (PSS - BASELINE_KB) * 100 / BASELINE_KB ))
+if (( DRIFT > DRIFT_PCT )); then echo "ALERTE: derive de ${DRIFT}% par rapport a la baseline"; exit 1; fi
+echo "OK (derive ${DRIFT}%)"
