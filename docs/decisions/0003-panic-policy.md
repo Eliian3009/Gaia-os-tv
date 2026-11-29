@@ -1,6 +1,6 @@
 # Décision 0003 — Politique de panic (EN ATTENTE DE TEST TV)
 
-Date : 29 novembre 2026 · Statut : **non appliquée**
+Date : 29 novembre 2026 · Statut : **code appliqué, test TV reporté**
 
 ## État actuel (vérifié)
 - `Cargo.toml` : `panic = "abort"` dans `[profile.release]`.
@@ -20,7 +20,11 @@ Passer à `panic = "unwind"` fait dérouler la pile à travers les frontières `
    - PID changeant à chaque cycle.
 5. Si un cycle échoue : revenir à `panic = "abort"` (git checkout `27d275c`).
 
-## Blocage actuel
-La TV est sur `org.smarttube.stable` (choix de l'utilisateur, skill §40). Aucun déploiement ni capture n'est fait sans accord.
+## État du code (29/11)
+- `lib.rs` : `android_main` est devenu un wrapper `catch_unwind(AssertUnwindSafe(|| android_main_impl(app)))` ; logger et hook sont dans le wrapper.
+- `Cargo.toml` : `panic = "unwind"`.
+- `cargo check --target armv7... --lib` = EXIT 0, 0 erreur ; build release RC=0 ; APK `BUILD SUCCESSFUL`, `.so` copié (hash `99c7ccfa...`).
+- ** NON déployé** : la TV est sur `org.smarttube.stable` (choix de l'utilisateur, skill §40). Ne pas interrompre la lecture.
+- Test à rejouer quand GAIA est au premier plan : 20 cycles `am force-stop` + `am start`, 0 `GAIA PANIC FFI` non attrapé, PID changeant. Revenir à `panic="abort"` si échec.
 
 > Ne pas appliquer ce changement « au feeling » : la stabilité actuelle est vérifiée (check ARM 0 erreur, gate mémoire RC=0 avec GAIA au premier plan).

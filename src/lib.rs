@@ -1410,10 +1410,20 @@ fn android_main(app: AndroidApp) {
             .with_max_level(log::LevelFilter::Info)
             .with_tag("GAIA"),
     );
-    // S0 : avec panic="abort", un unwrap fait taire le process. On loggue au moins la cause.
+    // Axe 1 : le hook loggue, catch_unwind evite la mort brutale a la frontiere FFI.
     std::panic::set_hook(Box::new(|info| {
         log::error!("GAIA PANIC FFI: {}", info);
     }));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        android_main_impl(app)
+    }));
+    if result.is_err() {
+        log::error!("GAIA PANIC FFI: panic intercepte a la frontiere — sortie propre");
+    }
+}
+
+#[cfg(target_os = "android")]
+fn android_main_impl(app: AndroidApp) {
     crate::live_weather::start_live_weather_sync();
     crate::live_calendar::start_live_calendar_sync();
 
