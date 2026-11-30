@@ -178,13 +178,13 @@ pub fn start_live_weather_sync() {
     std::thread::Builder::new()
         .name("gaia-weather-reader".into())
         .spawn(move || {
-            const URL: &str = "https://api.open-meteo.com/v1/forecast?latitude=46.8139&longitude=-71.2080&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max,precipitation_sum,uv_index_max&timezone=America%2FToronto&forecast_days=3";
+            let url = crate::city_config::url_forecast();
             loop {
                 let raw_json: Option<String> = if cfg!(target_os = "android") {
                     std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/weather_live.txt").ok()
                 } else {
                     std::process::Command::new("curl")
-                        .args(["-sS", "--max-time", "6", URL])
+                        .args(["-sS", "--max-time", "6", &url])
                         .output()
                         .ok()
                         .filter(|o| o.status.success())
@@ -195,7 +195,7 @@ pub fn start_live_weather_sync() {
                     std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/air_quality_live.txt").ok()
                 } else {
                     std::process::Command::new("curl")
-                        .args(["-sS", "--max-time", "6", "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=46.8139&longitude=-71.2080&current=us_aqi,pm2_5"])
+                        .args(["-sS", "--max-time", "6", &crate::city_config::url_air_quality()])
                         .output()
                         .ok()
                         .filter(|o| o.status.success())
@@ -215,7 +215,7 @@ pub fn start_live_weather_sync() {
                     if let Some(mut parsed) = parse_open_meteo_json(&json) {
                         parsed.air_quality_aqi = aqi_val;
                         parsed.air_quality_pm25 = pm25_val;
-                        log::info!("GAIA-WEATHER-SYNC : Météo Québec mise à jour -> {} ({}) · AQI={:?}", parsed.current_temp_text.as_str(), parsed.current_condition, aqi_val);
+                        log::info!("GAIA-WEATHER-SYNC : Météo {} mise à jour -> {} ({}) · AQI={:?}", crate::city_config::get().name(), parsed.current_temp_text.as_str(), parsed.current_condition, aqi_val);
                         if let Ok(mut guard) = store.lock() {
                             *guard = parsed;
                         }

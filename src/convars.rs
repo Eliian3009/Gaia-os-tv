@@ -39,6 +39,19 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         _ => None,
     };
 
+    // Configuration ville / courriel (format "gaia_city_set=nom,lat,lon,tz,email")
+    if name.trim() == "gaia_city_set" {
+        let parts: Vec<&str> = val_str.split(',').collect();
+        if parts.len() >= 3 {
+            if let (Ok(lat), Ok(lon)) = (parts[1].trim().parse::<f32>(), parts[2].trim().parse::<f32>()) {
+                let tz = parts.get(3).copied().unwrap_or("");
+                let em = parts.get(4).copied().unwrap_or("");
+                return crate::city_config::apply_city(parts[0], lat, lon, tz, em);
+            }
+        }
+        return " ville invalide (nom,lat,lon[,tz,email])";
+    }
+
     match name.trim() {
         "gaia_exposure" => {
             if let Some(v) = v_f32 {

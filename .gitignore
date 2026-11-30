@@ -32,3 +32,5 @@ replay_*
 *credential*
 *token*
 id_rsa*
+
+test_*.txt

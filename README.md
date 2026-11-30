@@ -174,6 +174,8 @@ C:\GAIA-TV\gaia-native/
 |---|---|
 | `/` | Interface Liquid Glass complète |
 | `/api/health` | `pid`, `vmrss_kb`, `theme_code`, `theme`, `ktx_dir`, `last_target` |
+| `/api/city` | Ville courante : `name`, `lat`, `lon`, `tz`, `email` |
+| `/city/set?name=&lat=&lon=&tz=&email=` | Choisir la ville (météo + fuseau + courriel affiché) |
 | `/resume` | **Reprise en un clic** de la dernière cible (`{"ok":true}`) |
 | `/api/status`, `/api/toolbox/diag` | Température SoC, RAM, IP |
 | `/api/convars`, `/convar?set=&val=` | Lecture/bascule des ConVars (`gaia_theme`, profils…) |
@@ -191,6 +193,22 @@ C:\GAIA-TV\gaia-native/
 
 - `gaia_state.bin` : **32 octets**, magic `GAIA`, checksum FNV-1a, anti-bootloop (safe mode si ≥ 2 échecs), modules + thème + profils.
 - `last_target.txt` : **fichier séparé** (format `kind|value` + FNV-1a), ne touche pas au format 32 octets. Écrit à l'unique point de passage `doom_fps::launch_wad`. Relu par `/api/health` et utilisé par `/resume`.
+- `city_config.txt` : **fichier séparé** (`nom|lat|lon|tz|email|checksum hexadécimal`), modifiable depuis la télécommande web. Rechargé au démarrage (`GAIA-CITY : configuration chargee`).
+
+## 📍 Choix de la ville (météo · courriels · agenda)
+
+La ville n'est plus figée sur Québec. Le module `city_config.rs` expose une structure `Copy` à buffers fixes (**0 allocation** dans la boucle 60 FPS).
+
+| Action | Effet |
+|---|---|
+| Télécommande web `:8080` → « 📍 Ville, météo & agenda » | 7 villes prédéfinies (Québec, Paris, Montréal, Lyon, Londres, Tokyo, New York) + champ courriel |
+| `GET /city/set?name=…&lat=…&lon=…&tz=…&email=…` | Applique et persiste (décodage percent-encoding UTF-8) |
+| `GET /convar?set=gaia_city_set&val=nom,lat,lon,tz,email` | Même action via ConVar |
+| `GET /api/city` | Lecture de la configuration active |
+
+**Branché sur** : URL Open-Meteo (forecast + qualité de l'air) reconstruite dynamiquement, log `GAIA-WEATHER-SYNC`, et courriel affiché dans la tuile « Rendez-vous » (vérifié par capture TV). Le fichier de données agenda (`calendar_live.txt`) reste lu tel quel : changer le courriel change **le libellé affiché**, pas la source de données.
+
+> ⚠️ Le cycle solaire (`day_cycle.rs`), les éphémérides (`astro_events.rs`) et le calcul J2000 de `lib.rs` restent calibrés sur Québec : le changement de ville ne modifie **pas** encore ces calculs.
 
 ---
 

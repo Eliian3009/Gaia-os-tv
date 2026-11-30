@@ -3022,8 +3022,10 @@ pub unsafe fn render_live_home_ui(
         // En-tête droite : Rendez-vous & compte aligné à droite
         let rdv_x0 = x0 + 754.0 * sx;
         fonts.queue_text("Rendez-vous", rdv_x0, y0 + 14.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
-        let email_w = fonts.measure_text("julien.dlh@gmail.com", 15.0 * sy);
-        fonts.queue_text("julien.dlh@gmail.com", x0 + (r.w - 20.0) * sx - email_w, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
+        let email_cfg = crate::city_config::get();
+        let email_txt = email_cfg.email();
+        let email_w = fonts.measure_text(email_txt, 15.0 * sy);
+        fonts.queue_text(email_txt, x0 + (r.w - 20.0) * sx - email_w, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
 
         let default_events = [
             ("Dim 22 Nov", "20:00", "Nettoyage offre emploi", "Automatisme Gmail"),
