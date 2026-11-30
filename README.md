@@ -114,6 +114,8 @@ flowchart LR
 
 ## 🗂️ Arborescence
 
+> 📋 Liste détaillée des **76 modules et de leurs fonctionnalités** : [docs/MODULES.md](docs/MODULES.md).
+
 ```text
 C:\GAIA-TV\gaia-native/
 ├── Cargo.toml / Cargo.lock          # ARMv7 + LTO fat + panic=unwind
