@@ -1,6 +1,8 @@
 # 🌳 GAIA-TV OS
 
-> **Environnement TV natif Rust + OpenGL ES 3.0 + Android JNI** pour Google TV / Android TV. TV de référence : **Android 14** (build `G10 UTT2.250416.001`, ARMv7, historique TCL Realtek RTD2875P · PowerVR BXE-4-32). Esthétique **Bento Liquid Glass / Washi Sumi-e**, télécommande Web `:8080`, planétarium J2000, console rétro unifiée et **GAIA Open Store**.
+> **Environnement TV natif Rust + OpenGL ES 3.0 + Android JNI** pour Google TV / Android TV. TV de référence : **TCL Smart TV · Android 14 · build `G10-user 14 UTT2.250416.001` · plateforme `rtd6748` · ARMv7 · PowerVR SGX (OpenGL ES 3.2)**. Esthétique **Bento Liquid Glass / Washi Sumi-e**, télécommande Web `:8080`, planétarium J2000, console rétro unifiée et **GAIA Open Store**.
+
+> ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
 `S1-stable` · `cargo check --target armv7-linux-androideabi --lib` : **0 erreur / 0 warning** · tests unitaires : **69/69 passés** · PSS stable : **~112 Mo** (gate recalibré à 125 Mo).
 
@@ -15,6 +17,44 @@
 | Télécommande `:8080` (D-Pad, Volume/HDMI, Cast) | Toolbox, Open Store & 90 modules (`ON`/`OFF` vs `▶`) |
 | :---: | :---: |
 | ![WebRemote Haut](docs/screenshots/webremote_top_dpad_cast.png) | ![WebRemote Store et Modules](docs/screenshots/webremote_store_modules90.png) |
+
+
+---
+
+## 📺 Compatibilité TV
+
+### ✅ Modèle validé (un seul — toutes les mesures de ce README viennent de celui-ci)
+
+| Champ | Valeur réelle (`getprop`) |
+|---|---|
+| Marque / modèle | **TCL · Smart TV** (`ro.product.brand=TCL`, `ro.product.model=Smart TV`) |
+| Android | **14** (`ro.build.version.release=14`) |
+| Build | `G10-user 14 UTT2.250416.001 AU12 release-keys` |
+| Plateforme SoC | **`rtd6748`** (`ro.board.platform` / `ro.hardware`) |
+| ABI | **armeabi-v7a** (32 bits) |
+| GPU | **Imagination Technologies PowerVR SGX · OpenGL ES 3.2 build 23.2@6491706** |
+
+Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) ont été faites sur **cette TV uniquement**. Aucun autre modèle n'a été testé.
+
+### 🧩 Critères techniques requis (déduits du code, pas validés sur d'autres TV)
+
+| Exigence | Source dans le projet |
+|---|---|
+| Android TV / Google TV, **API ≥ 31** | `AndroidManifest.xml` : `minSdk 31`, `targetSdk 34`, `LEANBACK_LAUNCHER` |
+| ABI **ARM 32 bits** (`armeabi-v7a`) | `app/build.gradle` : `abiFilters 'armeabi-v7a'` |
+| **OpenGL ES 3.0+** | `AndroidManifest.xml` : `glEsVersion 0x00030002` ; shaders GLSL ES 3.0 |
+| Télécommande D-Pad / manette | `MainActivity.java` : `handleKey`, axes joystick |
+| Stockage externe accessible | `/sdcard/Android/data/org.gaiatv.gaia/files/` (KTX, WAD) |
+| ~125 Mo de PSS disponibles | Gate recalibré `scripts/check_memory_gate.sh` |
+
+### ❌ Non validé / à ne pas supposer
+
+- **Android 12, TCL RTD2875P, PowerVR BXE-4-32** : références historiques, **plus présentes sur la TV testée**. Le code ARMv7 reste compilable mais le rendu n'a pas été revérifié sur ce matériel.
+- **Android 10/11, ARM64 (arm64-v8a), x86** : aucun build ni test — les ABI et le NDK sont configurés pour ARMv7 uniquement.
+- **Autres marques (Samsung, LG, Philips…)** : non testées. Le pont JNI et le lanceur HDMI utilisent des chemins propres à TCL (`com.tcl.tvinput`) dans `MainActivity.java` : sur une autre marque, les entrées HDMI devront être adaptées.
+- **TV sans stockage externe accessible ni ADB** : les 52 KTX du fond évolutif doivent être poussés manuellement ; sans eux, le fond retombe en mode dégradé (d'où le fallback `base_dir` corrigé).
+
+> Règle : un modèle n'est « compatible » que s'il a été réellement déployé et mesuré. Ici, **un seul l'est**.
 
 ---
 
