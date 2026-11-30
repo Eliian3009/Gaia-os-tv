@@ -1,0 +1,83 @@
+   Compiling khronos_api v3.1.0
+   Compiling gaia v0.1.0 (/mnt/c/GAIA-TV/gaia-native)
+   Compiling gl_generator v0.14.0
+   Compiling glutin_egl_sys v0.7.1
+   Compiling glutin_glx_sys v0.6.1
+   Compiling glutin v0.32.3
+   Compiling glutin-winit v0.5.0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.91s
+     Running unittests src/lib.rs (target/debug/deps/gaia-5cbfecd09db4e320)
+
+running 69 tests
+test binaural_engine::tests::test_mode_cycling ... ok
+test astro_events::tests::test_doy_distance ... ok
+test breathing_zen::tests::test_coherence_cycle_and_audio_mod ... ok
+test astro_events::tests::test_lunar_phase_cyclic ... ok
+test bento_layout::tests::test_bento_tiles_non_overlapping_and_navigable ... ok
+test audio::tests::test_ambient_pink_noise_and_zen_chime_zero_alloc ... ok
+test binaural_engine::tests::test_binaural_produces_bounded_signal ... ok
+test astro_events::tests::test_moon_illumination ... ok
+test color_grading::tests::color_blind_mode_atomic_roundtrip ... ok
+test color_grading::tests::apply_color_blind_rgb_identity_and_clamping ... ok
+test color_grading::tests::apply_color_blind_rgb_transforms_differ ... ok
+test astro_events::tests::test_next_major_event ... ok
+test audio_spectrum::tests::test_spectrum_bands_update_and_bounds ... ok
+test color_grading::tests::apply_color_blind_rgb_white_black_preserved ... ok
+test astro_events::tests::test_predict_events_non_empty ... ok
+test chalkboard_news::daily_news_tests::test_parse_live_news_text ... ok
+test app_grid::tests::test_rom_scanner_and_classification ... ok
+test binaural_engine::tests::test_all_modes_produce_different_patterns ... ok
+test binaural_engine::tests::test_binaural_silent_when_inactive ... ok
+test color_grading::tests::drs_scaler_bounds_and_hysteresis ... ok
+test color_grading::tests::glsl_snippets_have_zero_discard_and_expected_symbols ... ok
+test convars::tests::test_convar_apply_and_clamp ... ok
+test frame_profiler::tests::test_profiler_p99_and_stutters ... ok
+test gaia_future::tests::test_cec_earc_clamp_and_toggle_mute ... ok
+test gaia_future::tests::test_color_profile_next_and_exposure_bias ... ok
+test gaia_future::tests::test_notification_queue_fifo_and_ttl ... ok
+test gaia_future::tests::test_phases_7_to_20_state_machine ... ok
+test gaia_future::tests::test_tick_jeu_allm_and_fps_smoothing ... ok
+test gaia_persist::tests::test_safe_mode_trigger_and_reset ... ok
+test gaia_persist::tests::test_zero_copy_roundtrip ... ok
+test generative_music::tests::test_generative_music_produces_varied_output ... ok
+test gaia_persist::tests::test_usb_backup_and_restore ... ok
+test jni_bridge::tests::test_av_capabilities_bitmask ... ok
+test generative_music::tests::test_night_vs_day_character ... ok
+test libretro_bridge::tests::test_libretro_abi_and_safe_probe ... ok
+test mdns_responder::tests::test_mdns_packet_and_query_match ... ok
+test media_oes::tests::test_m3u_zero_alloc_parse_and_oes_shader ... ok
+test mod_tracker::tests::test_mod_tracker_zero_alloc_and_bounds ... ok
+test mqtt_lite::tests::test_mqtt_encode_connect_and_publish ... ok
+test pomodoro_focus::tests::test_long_break_after_4_sessions ... ok
+test pomodoro_focus::tests::test_pomodoro_full_cycle ... ok
+test modules_90::tests::test_all_90_modules_unique_and_executable ... ok
+test pomodoro_focus::tests::test_progress_monotonic ... ok
+test pomodoro_focus::tests::test_time_display ... ok
+test presence_habits::tests::test_dim_factor_coherence ... ok
+test presence_habits::tests::test_hourly_profile_learning ... ok
+test presence_habits::tests::test_presence_idle_transitions ... ok
+test procedural_art::tests::test_auto_select_seasonal ... ok
+test procedural_art::tests::test_preset_cycling ... ok
+test procedural_art::tests::test_shader_source_valid ... ok
+test profiles::tests::test_profile_limits_and_curfew ... ok
+test pvs_culling::tests::test_pvs_bitmask_and_rect_culling ... ok
+test render_advanced::tests::test_ktx2_ubo_tbdr_and_glsl ... ok
+test ring_log::tests::test_ring_log_json_export ... ok
+test ring_log::tests::test_ring_log_pii_sanitization ... ok
+test ring_log::tests::test_ring_log_wrap_around ... ok
+test ring_log::tests::test_utf8_truncation_and_global_api ... ok
+test room_acoustics::tests::test_audio_ducking_ramp_and_recovery ... ok
+test room_acoustics::tests::test_biquad_boost_and_cut ... ok
+test room_acoustics::tests::test_eq_and_drc_limit_peaks ... ok
+test room_acoustics::tests::test_profile_cycling ... ok
+test room_acoustics::tests::test_virtual_bass_and_foley_synthesis ... ok
+test solar_globe::tests::test_kepler_planets_and_quebec_sky_json ... ok
+test sumie_physics::tests::test_particles_wrap_and_impulse ... ok
+test sumie_physics::tests::test_seasonal_kind_mapping ... ok
+test thermal_governor::tests::test_frame_skip ... ok
+test thermal_governor::tests::test_quality_factors_monotonic ... ok
+test app_shell::tests::test_deterministic_soak_10k_frames ... ok
+test thermal_governor::tests::test_thermal_tiers_and_hysteresis ... ok
+
+test result: ok. 69 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
