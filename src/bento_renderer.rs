@@ -264,26 +264,26 @@ void main() {
 "#;
 
 const DIURNAL_BG_FRAG: &str = r#"#version 300 es
-precision highp float;
+precision mediump float;
 in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_bg_a;
 uniform sampler2D u_bg_b;
-uniform float     u_weight;
-uniform vec2      u_cam;
-uniform float     u_time;
-uniform float     u_snow_intensity;
-uniform float     u_rain_intensity;
-uniform float     u_cloud_cover;
-uniform float     u_insolation;
-uniform float     u_exposure;
-uniform float     u_star_alpha;
-uniform float     u_has_tex;
-uniform vec3      u_sky_top;
-uniform vec3      u_sky_horizon;
-uniform vec3      u_sun_color;
-uniform vec2      u_sun_pos;
+uniform highp float     u_weight;
+uniform highp vec2      u_cam;
+uniform highp float u_time;
+uniform highp float     u_snow_intensity;
+uniform highp float     u_rain_intensity;
+uniform highp float     u_cloud_cover;
+uniform highp float     u_insolation;
+uniform highp float     u_exposure;
+uniform highp float     u_star_alpha;
+uniform highp float     u_has_tex;
+uniform highp vec3      u_sky_top;
+uniform highp vec3      u_sky_horizon;
+uniform highp vec3      u_sun_color;
+uniform highp vec2      u_sun_pos;
 uniform sampler2D u_torii_tex;
 uniform sampler2D u_weather_tex;
 uniform sampler2D u_depth_tex;
@@ -493,14 +493,12 @@ void main() {
         vec3 e_b = texture(u_bg_b, uv + vec2(tx.x, 0.0)).rgb;
         vec3 w_b = texture(u_bg_b, uv - vec2(tx.x, 0.0)).rgb;
 
-        // Éviter le dédoublement (ghosting) entre deux phases diurnes non alignées au pixel près :
-        // transition concentrée sur [0.47..0.53] au lieu d'un fondu permanent à 50/50
-        float w_sharp = smoothstep(0.47, 0.53, u_weight);
-        vec3 c = sqrt(mix(c_a * c_a, c_b * c_b, w_sharp));
-        vec3 n = sqrt(mix(n_a * n_a, n_b * n_b, w_sharp));
-        vec3 s = sqrt(mix(s_a * s_a, s_b * s_b, w_sharp));
-        vec3 e = sqrt(mix(e_a * e_a, e_b * e_b, w_sharp));
-        vec3 w = sqrt(mix(w_a * w_a, w_b * w_b, w_sharp));
+        // Transition continue et invisible entre les 52 phases morphées par flux optique
+        vec3 c = sqrt(mix(c_a * c_a, c_b * c_b, u_weight));
+        vec3 n = sqrt(mix(n_a * n_a, n_b * n_b, u_weight));
+        vec3 s = sqrt(mix(s_a * s_a, s_b * s_b, u_weight));
+        vec3 e = sqrt(mix(e_a * e_a, e_b * e_b, u_weight));
+        vec3 w = sqrt(mix(w_a * w_a, w_b * w_b, u_weight));
 
         vec3 mn = min(c, min(min(n, s), min(e, w)));
         vec3 mx = max(c, max(max(n, s), max(e, w)));
@@ -674,18 +672,18 @@ void main() {
 "#;
 
 const GLASS_CARD_FRAG: &str = r#"#version 300 es
-precision highp float;
+precision mediump float;
 in vec2 v_local_px;
 out vec4 fragColor;
 
 uniform sampler2D u_blur_tex;
-uniform vec2      u_inv_screen;
-uniform vec2      u_card_half;
-uniform float     u_radius;
-uniform vec2      u_sun_pos;
-uniform vec3      u_tint_rgb;
-uniform float     u_tint_alpha;
-uniform float     u_focus;
+uniform highp vec2      u_inv_screen;
+uniform highp vec2      u_card_half;
+uniform highp float     u_radius;
+uniform highp vec2      u_sun_pos;
+uniform highp vec3      u_tint_rgb;
+uniform highp float     u_tint_alpha;
+uniform highp float     u_focus;
 
 float sdRoundedBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
