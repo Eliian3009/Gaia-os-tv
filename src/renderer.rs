@@ -3356,8 +3356,8 @@ pub unsafe fn render_live_home_ui(
         // En-tête droite : Rendez-vous & compte aligné à droite
         let rdv_x0 = x0 + 754.0 * sx;
         fonts.queue_text("Rendez-vous", rdv_x0, y0 + 14.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
-        let email_cfg = crate::city_config::get();
-        let email_txt = email_cfg.email();
+        let email_cfg = crate::accounts::summary_label();
+        let email_txt = email_cfg.as_str();
         let email_w = fonts.measure_text(email_txt, 15.0 * sy);
         fonts.queue_text(email_txt, x0 + (r.w - 20.0) * sx - email_w, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
 
@@ -4634,7 +4634,7 @@ pub unsafe fn render_large_glass_folder_modal(
                     };
                     let d = if !ev.date.as_str().is_empty() { ev.date.as_str() } else { default_d };
                     let tm = if !ev.time.as_str().is_empty() { ev.time.as_str() } else { "20:00" };
-                    let loc = if !ev.loc.as_str().is_empty() { ev.loc.as_str() } else { "Google Calendar · julien.dlh@gmail.com" };
+                    let loc = if !ev.loc.as_str().is_empty() { ev.loc.as_str() } else { "Agenda" };
                     (tm, ev.title.as_str(), d, loc)
                 } else {
                     let ev = &CALENDAR_EVENTS[i % CALENDAR_EVENTS.len()];
@@ -5833,7 +5833,7 @@ pub unsafe fn render_interactive_screensaver<FText>(
         draw_text_fn("SOC : Realtek 4-Core A55 @ 1.5 GHz", col_left_x + 28.0, col_left_y + 375.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("GPU : PowerVR BXE-4-32 (60 FPS Stable)", col_left_x + 28.0, col_left_y + 415.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("RAM : 31.4 Mo PSS / 1.5 Go (98% Libre)", col_left_x + 28.0, col_left_y + 455.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
-        draw_text_fn("RÉSEAU : Wi-Fi 6 · IP 192.168.2.16:5555", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
+        draw_text_fn("RÉSEAU : LAN / Wi-Fi · WebRemote :8080", col_left_x + 28.0, col_left_y + 495.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
         draw_text_fn("ÉCRAN : 1920x1080 60Hz · Calibrage TCL 4K", col_left_x + 28.0, col_left_y + 535.0, 0.82, [0.85, 0.85, 0.85, 0.92]);
     } else {
         draw_text_fn("HÔTE : Windows Desktop x86_64", col_left_x + 28.0, col_left_y + 375.0, 0.82, [0.85, 0.85, 0.85, 0.92]);

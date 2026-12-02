@@ -42,7 +42,7 @@ pub const HOME_TILES: [TileDef; 8] = [
     TileDef {
         kind: TileKind::Calendar,
         title: "AGENDA",
-        subtitle: "julien.dlh@gmail.com",
+        subtitle: "Agenda Multi-Comptes",
         uv_center: [0.5000, 0.6750],
         uv_size: [0.4875, 0.4315],
         launch: LaunchTarget::SystemAction("toggle_calendar_detail"),

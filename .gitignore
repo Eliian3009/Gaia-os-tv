@@ -32,5 +32,21 @@ replay_*
 *credential*
 *token*
 id_rsa*
+calendar_live.txt
+accounts.txt
+gaia_pin.txt
+vpn_*.conf
+tile_prefs.txt
+recent_targets.txt
+boot_target.txt
+city_config.txt
+last_target.txt
+backup_*/
+archive_*/
+src.bak_*/
+*.py
+*.ps1
+!build_and_deploy.ps1
+!deploy_and_verify.ps1
 
 test_*.txt

@@ -83,7 +83,7 @@ impl Default for CalendarWeatherState {
         Self {
             current_temp: 6,
             current_condition: "Ciel Dégagé",
-            account_email: "julien.dlh@gmail.com",
+            account_email: "utilisateur@exemple.com",
             selected_event_idx: 0,
             events_count: CALENDAR_EVENTS.len(),
         }

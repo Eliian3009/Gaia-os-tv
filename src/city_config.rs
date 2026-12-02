@@ -16,7 +16,7 @@ pub const DEFAULT_LAT: f32 = 46.8139;
 pub const DEFAULT_LON: f32 = -71.2080;
 pub const DEFAULT_NAME: &str = "Québec";
 pub const DEFAULT_TZ: &str = "America/Toronto";
-pub const DEFAULT_EMAIL: &str = "julien.dlh@gmail.com";
+pub const DEFAULT_EMAIL: &str = "utilisateur@exemple.com";
 
 #[derive(Clone, Copy)]
 pub struct CityConfig {

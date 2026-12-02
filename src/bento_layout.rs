@@ -43,7 +43,7 @@ pub const BENTO_TILES: [BentoTile; 8] = [
     BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(372.0,  104.0, 152.0, 152.0), radius: 18.0 },
 
     // Bas-gauche : Calendrier doublé en hauteur (1428×368)
-    BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "julien.dlh@gmail.com",   rect: Rect::new(36.0,   676.0, 1428.0, 368.0), radius: 18.0 },
+    BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "Agenda Multi-Comptes",   rect: Rect::new(36.0,   676.0, 1428.0, 368.0), radius: 18.0 },
 
     // Sous le "27" de la date (x: 895..1315, y: 104..412) — Météo Québec doublée en hauteur (420×308)
     BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(895.0,  104.0, 420.0, 308.0), radius: 18.0 },
