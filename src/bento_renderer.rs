@@ -287,6 +287,34 @@ uniform highp vec2      u_sun_pos;
 uniform sampler2D u_torii_tex;
 uniform sampler2D u_weather_tex;
 uniform sampler2D u_depth_tex;
+uniform float u_diffuse_nits;
+uniform float u_peak_nits;
+uniform float u_hdr_threshold;
+uniform float u_is_hdr;
+
+const mat3 REC709_TO_REC2020 = mat3(
+    0.6274040, 0.0690970, 0.0163916,
+    0.3292820, 0.9195400, 0.0880132,
+    0.0433136, 0.0113612, 0.8955950
+);
+
+vec3 linearToPQ(vec3 linearNits) {
+    const float m1 = 0.1593017578125;
+    const float m2 = 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    vec3 Y = clamp(linearNits / 10000.0, 0.0, 1.0);
+    vec3 Ym1 = pow(Y, vec3(m1));
+    return pow((c1 + c2 * Ym1) / (1.0 + c3 * Ym1), vec3(m2));
+}
+
+vec3 applyDither10Bit(vec3 color, vec2 fragCoord) {
+    vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+    float n1 = fract(magic.z * fract(dot(fragCoord, magic.xy)));
+    float n2 = fract(magic.z * fract(dot(fragCoord + vec2(1.0, 1.0), magic.xy)));
+    return clamp(color + vec3((n1 - n2) / 1023.0), 0.0, 1.0);
+}
 
 float hash21(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -581,6 +609,16 @@ void main() {
     float vibrance = 1.24 + (1.0 - clamp(sat * 1.5, 0.0, 1.0)) * 0.24;
     col = clamp(mix(vec3(bg_luma), col, vibrance), 0.0, 1.0);
     col = clamp((col - 0.5) * 1.08 + 0.5, 0.0, 1.0);
+    if (u_is_hdr > 0.5) {
+        vec3 lin709 = pow(max(col, vec3(0.0)), vec3(2.2));
+        float luma = dot(lin709, vec3(0.2126, 0.7152, 0.0722));
+        float highlightMask = smoothstep(u_hdr_threshold, 1.0, luma);
+        float targetNits = mix(u_diffuse_nits, u_peak_nits, highlightMask * highlightMask);
+        vec3 linNits2020 = max(REC709_TO_REC2020 * (lin709 * targetNits), vec3(0.0));
+        vec3 pqColor = applyDither10Bit(linearToPQ(linNits2020), gl_FragCoord.xy);
+        fragColor = vec4(pqColor, 1.0);
+        return;
+    }
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(fract(u_time) * 17.0, 0.0), vec2(0.06711056, 0.00583715))));
     col += (ign - 0.5) / 255.0;
     fragColor = vec4(col, 1.0);
@@ -772,6 +810,10 @@ pub struct BgUniforms {
     pub u_torii_tex: Option<glow::UniformLocation>,
     pub u_weather_tex: Option<glow::UniformLocation>,
     pub u_depth_tex: Option<glow::UniformLocation>,
+    pub u_diffuse_nits: Option<glow::UniformLocation>,
+    pub u_peak_nits: Option<glow::UniformLocation>,
+    pub u_hdr_threshold: Option<glow::UniformLocation>,
+    pub u_is_hdr: Option<glow::UniformLocation>,
 }
 
 pub struct KawaseUniforms {
@@ -940,6 +982,10 @@ impl BentoRenderer {
             u_torii_tex: gl.get_uniform_location(prog_bg, "u_torii_tex"),
             u_weather_tex: gl.get_uniform_location(prog_bg, "u_weather_tex"),
             u_depth_tex: gl.get_uniform_location(prog_bg, "u_depth_tex"),
+            u_diffuse_nits: gl.get_uniform_location(prog_bg, "u_diffuse_nits"),
+            u_peak_nits: gl.get_uniform_location(prog_bg, "u_peak_nits"),
+            u_hdr_threshold: gl.get_uniform_location(prog_bg, "u_hdr_threshold"),
+            u_is_hdr: gl.get_uniform_location(prog_bg, "u_is_hdr"),
         };
         let u_down = KawaseUniforms {
             u_src: gl.get_uniform_location(prog_down, "u_src"),
@@ -1095,6 +1141,13 @@ impl BentoRenderer {
         if let Some(l) = self.u_bg.u_torii_tex.as_ref() { gl.uniform_1_i32(Some(l), 2); }
         if let Some(l) = self.u_bg.u_weather_tex.as_ref() { gl.uniform_1_i32(Some(l), 3); }
         if let Some(l) = self.u_bg.u_depth_tex.as_ref() { gl.uniform_1_i32(Some(l), 4); }
+        let hdr_on = if crate::convars::is_hdr10_enabled() { 1.0 } else { 0.0 };
+        let diff_nits = 15.0 + atmo.insolation_factor.clamp(0.0, 1.0) * 185.0;
+        let peak_nits = 350.0 + (1.0 - atmo.insolation_factor.clamp(0.0, 1.0)) * 450.0;
+        if let Some(l) = self.u_bg.u_diffuse_nits.as_ref() { gl.uniform_1_f32(Some(l), diff_nits); }
+        if let Some(l) = self.u_bg.u_peak_nits.as_ref() { gl.uniform_1_f32(Some(l), peak_nits); }
+        if let Some(l) = self.u_bg.u_hdr_threshold.as_ref() { gl.uniform_1_f32(Some(l), 0.70); }
+        if let Some(l) = self.u_bg.u_is_hdr.as_ref() { gl.uniform_1_f32(Some(l), hdr_on); }
     }
 
     pub unsafe fn render(

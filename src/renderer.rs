@@ -2825,7 +2825,8 @@ pub unsafe fn render_live_home_ui(
         shell.future.settings.color_profile as u8,
         crate::tile_config::version()
             ^ ((crate::vpn_tunnel::get_status().region as u64) << 48)
-            ^ ((crate::vpn_tunnel::get_status().state as u64) << 52),
+            ^ ((crate::vpn_tunnel::get_status().state as u64) << 52)
+            ^ ((crate::convars::is_hdr10_enabled() as u64) << 56),
     );
 
     if cacheable && pipe.ui_cache_key == Some(cache_key) {

@@ -16,6 +16,11 @@ pub static CVAR_TARGET_FPS: AtomicU32 = AtomicU32::new(60);
 
 static AUTO_NIGHT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static AUTO_NIGHT_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HDR10_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn is_hdr10_enabled() -> bool {
+    HDR10_ENABLED.load(Ordering::Relaxed)
+}
 
 pub fn is_auto_night_enabled() -> bool {
     AUTO_NIGHT_ENABLED.load(Ordering::Relaxed)
@@ -200,6 +205,13 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             }
             "valeur invalide (0..2)"
         }
+        "gaia_hdr10" => {
+            if let Some(b) = v_bool {
+                HDR10_ENABLED.store(b, Ordering::Relaxed);
+                return if b { "gaia_hdr10 ON (Rec.2020 PQ)" } else { "gaia_hdr10 OFF (SDR)" };
+            }
+            "valeur invalide (0|1)"
+        }
         "gaia_auto_night" => {
             if let Some(b) = v_bool {
                 AUTO_NIGHT_ENABLED.store(b, Ordering::Relaxed);
@@ -228,7 +240,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
 /// Sérialise l'état courant des ConVars en JSON pour l'endpoint `:8080/api/convars`.
 pub fn convars_json() -> String {
     format!(
-        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{}}}",
+        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{},\"gaia_hdr10\":{}}}",
         get_exposure_scale(),
         get_halflambert_weight(),
         CVAR_TARGET_FPS.load(Ordering::Relaxed),
@@ -246,6 +258,7 @@ pub fn convars_json() -> String {
         crate::profiles::ACTIVE_PROFILE.load(Ordering::Relaxed),
         is_auto_night_enabled(),
         is_auto_night_active(),
+        is_hdr10_enabled(),
     )
 }
 
