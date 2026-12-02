@@ -285,7 +285,53 @@ pub fn save_last_target(kind: &str, value: &str) -> bool {
     let mut data = line.into_bytes();
     data.push(b'\n');
     data.extend_from_slice(format!("{:08x}\n", h).as_bytes());
-    std::fs::write(last_target_path(), data).is_ok()
+    let ok = std::fs::write(last_target_path(), data).is_ok();
+    if ok {
+        push_recent_target(kind, value);
+    }
+    ok
+}
+
+fn recent_targets_path() -> &'static str {
+    if cfg!(target_os = "android") {
+        "/data/data/org.gaiatv.gaia/files/recent_targets.txt"
+    } else {
+        "recent_targets.txt"
+    }
+}
+
+pub fn push_recent_target(kind: &str, value: &str) {
+    if kind.is_empty() || value.is_empty() { return; }
+    let entry = format!("{}|{}", kind, value);
+    let mut items: Vec<String> = std::fs::read_to_string(recent_targets_path())
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty() && l != &entry)
+        .take(4)
+        .collect();
+    items.insert(0, entry);
+    let _ = std::fs::write(recent_targets_path(), items.join("\n"));
+}
+
+pub fn load_recent_targets() -> Vec<(String, String)> {
+    std::fs::read_to_string(recent_targets_path())
+        .unwrap_or_default()
+        .lines()
+        .take(5)
+        .filter_map(|l| {
+            let (k, v) = l.split_once('|')?;
+            Some((k.trim().to_string(), v.trim().to_string()))
+        })
+        .collect()
+}
+
+pub fn recent_targets_json() -> String {
+    let items: Vec<String> = load_recent_targets()
+        .into_iter()
+        .map(|(k, v)| format!("{{\"kind\":\"{}\",\"value\":\"{}\"}}", k.replace('"', "'"), v.replace('"', "'")))
+        .collect();
+    format!("[{}]", items.join(","))
 }
 
 pub fn load_last_target() -> Option<(String, String)> {

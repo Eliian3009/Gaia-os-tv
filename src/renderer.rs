@@ -2613,6 +2613,18 @@ fn read_watch_next_cached(t: f32) -> Option<String> {
 
 static NOW_PLAYING_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+fn read_hud_telemetry_cached(t: f32) -> (f32, u64) {
+    static TELEM_CACHE: std::sync::Mutex<(f32, f32, u64)> = std::sync::Mutex::new((-99.0, 42.0, 512));
+    let Ok(mut g) = TELEM_CACHE.try_lock() else { return (42.0, 512); };
+    if (t - g.0).abs() >= 5.0 {
+        g.0 = t;
+        let (temp, ram) = crate::powervr_cache::read_tv_vitals();
+        g.1 = temp;
+        g.2 = ram as u64;
+    }
+    (g.1, g.2)
+}
+
 pub fn has_now_playing() -> bool {
     NOW_PLAYING_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -2750,6 +2762,11 @@ pub unsafe fn render_live_home_ui(
         ];
     }
     atmo.exposure = (atmo.exposure * shell.future.settings.color_profile.exposure_bias() * shell.presence.dim_factor()).clamp(0.25, 1.35);
+    let auto_night_now = crate::convars::is_auto_night_enabled() && atmo.solar_elevation_deg < -2.0;
+    crate::convars::set_auto_night_active(auto_night_now);
+    if auto_night_now {
+        atmo.exposure = (atmo.exposure * 0.84).clamp(0.25, 1.35);
+    }
     let weather = crate::live_weather::read_live_weather_snapshot();
     let (weather_rain, weather_snow, weather_cloud) = if weather.ready {
         crate::renderer::wmo_to_weather_fx(weather.current_wmo)
@@ -3197,6 +3214,23 @@ pub unsafe fn render_live_home_ui(
     let clk_end = fonts.queue_text(clock_str, start_x, 8.0 * sy, 70.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
     let dot_end = fonts.queue_text(" · ", clk_end + 4.0 * sx, 16.0 * sy, 48.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.78]);
     fonts.queue_text(date_str, dot_end + 4.0 * sx, 22.0 * sy, 38.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.98]);
+
+    // S2.5 : Télémétrie discrète SoC / RAM dans le bandeau supérieur droit (rafraîchie toutes les 5s, 0 alloc/frame)
+    {
+        let (temp_c, free_ram) = read_hud_telemetry_cached(t);
+        let mut tbuf = StackBuf::<32>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(tbuf, "{:.0}°C · {} Mo", temp_c, free_ram);
+        }
+        let t_col = if temp_c >= 72.0 {
+            [0.98, 0.72, 0.30, 0.95]
+        } else {
+            [0.74, 0.84, 0.96, 0.76]
+        };
+        let tw = fonts.measure_text(tbuf.as_str(), 15.0 * sy);
+        fonts.queue_text(tbuf.as_str(), (1896.0 * sx - tw).max(1765.0 * sx), 32.0 * sy, 15.0 * sy, vp_w, vp_h, t_col);
+    }
 
     // 2. Textes des 9 Tuiles Bento
 

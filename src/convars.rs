@@ -14,6 +14,21 @@ pub static CVAR_HALFLAMBERT_MILLI: AtomicU32 = AtomicU32::new(450);
 /// Budget cible PowerVR FPS (60 ou 30)
 pub static CVAR_TARGET_FPS: AtomicU32 = AtomicU32::new(60);
 
+static AUTO_NIGHT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static AUTO_NIGHT_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn is_auto_night_enabled() -> bool {
+    AUTO_NIGHT_ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn set_auto_night_active(active: bool) {
+    AUTO_NIGHT_ACTIVE.store(active, Ordering::Relaxed);
+}
+
+pub fn is_auto_night_active() -> bool {
+    AUTO_NIGHT_ACTIVE.load(Ordering::Relaxed)
+}
+
 #[inline]
 pub fn get_exposure_scale() -> f32 {
     (CVAR_EXPOSURE_MILLI.load(Ordering::Relaxed) as f32 / 1000.0).clamp(0.4, 1.6)
@@ -185,6 +200,14 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             }
             "valeur invalide (0..2)"
         }
+        "gaia_auto_night" => {
+            if let Some(b) = v_bool {
+                AUTO_NIGHT_ENABLED.store(b, Ordering::Relaxed);
+                if !b { AUTO_NIGHT_ACTIVE.store(false, Ordering::Relaxed); }
+                return if b { "gaia_auto_night ON" } else { "gaia_auto_night OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
         "gaia_theme" => {
             if let Some(v) = v_f32 {
                 let t = match v as u32 {
@@ -205,7 +228,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
 /// Sérialise l'état courant des ConVars en JSON pour l'endpoint `:8080/api/convars`.
 pub fn convars_json() -> String {
     format!(
-        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{}}}",
+        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{}}}",
         get_exposure_scale(),
         get_halflambert_weight(),
         CVAR_TARGET_FPS.load(Ordering::Relaxed),
@@ -221,6 +244,8 @@ pub fn convars_json() -> String {
         crate::room_acoustics::DUCKING_ACTIVE.load(Ordering::Relaxed),
         crate::mod_tracker::MOD_TRACKER_ACTIVE.load(Ordering::Relaxed),
         crate::profiles::ACTIVE_PROFILE.load(Ordering::Relaxed),
+        is_auto_night_enabled(),
+        is_auto_night_active(),
     )
 }
 

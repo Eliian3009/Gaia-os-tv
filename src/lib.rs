@@ -921,6 +921,18 @@ fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/recent") {
+                let json = crate::gaia_persist::recent_targets_json();
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/apps/installed") {
+                let json = crate::app_grid::installed_apps_json();
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/boot_status") {
                 let bt_path = if cfg!(target_os = "android") {
                     "/data/data/org.gaiatv.gaia/files/boot_target.txt"
@@ -1496,6 +1508,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='pill mod p-gold' data-cvar='gaia_pomo' data-on='1' data-off='0' onclick=\"toggleMod(this,'Pomodoro')\"><span>⏱️ Pomodoro</span><span class='st'>OFF</span></button>\
                   <button class='pill mod' data-cvar='gaia_colorblind' data-on='1' data-off='0' onclick=\"toggleMod(this,'Daltonisme')\"><span>👁️ Daltonisme</span><span class='st'>OFF</span></button>\
                   <button class='pill mod' data-cvar='gaia_mod' data-on='1' data-off='0' onclick=\"toggleMod(this,'Tracker MOD')\"><span>🎼 Tracker MOD</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod p-purp' data-cvar='gaia_auto_night' data-on='1' data-off='0' onclick=\"toggleMod(this,'Nuit Auto')\"><span>🌙 Nuit Auto</span><span class='st'>ON</span></button>\
                 </div>\
                 <div class='sec-title'>🌌 Ciel Québec (Temps Réel · Carte Polaire)</div>\
                 <div class='glass' id='skycard'>\

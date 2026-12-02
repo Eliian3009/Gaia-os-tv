@@ -560,6 +560,36 @@ pub fn roms_json() -> String {
     out
 }
 
+pub fn is_app_installed(pkg: &str) -> bool {
+    let p = pkg.trim();
+    if p.is_empty() { return false; }
+    let path = if cfg!(target_os = "android") {
+        "/data/data/org.gaiatv.gaia/files/installed_apps.txt"
+    } else {
+        "installed_apps.txt"
+    };
+    std::fs::read_to_string(path)
+        .map(|raw| raw.lines().any(|l| l.split('|').next().map(|k| k.trim() == p).unwrap_or(false)))
+        .unwrap_or(false)
+}
+
+pub fn installed_apps_json() -> String {
+    let path = if cfg!(target_os = "android") {
+        "/data/data/org.gaiatv.gaia/files/installed_apps.txt"
+    } else {
+        "installed_apps.txt"
+    };
+    let entries: Vec<String> = std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let (pkg, lbl) = l.split_once('|')?;
+            Some(format!("{{\"pkg\":\"{}\",\"label\":\"{}\"}}", pkg.trim().replace('"', "'"), lbl.trim().replace('"', "'")))
+        })
+        .collect();
+    format!("[{}]", entries.join(","))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
