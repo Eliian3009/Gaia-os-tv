@@ -352,6 +352,9 @@ impl Modules90State {
                     );
                 } else if id == 79 {
                     crate::pomodoro_focus::POMODORO_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 80 {
+                    crate::convars::CVAR_TARGET_FPS.store(if self.active_flags[idx] { 30 } else { 60 }, std::sync::atomic::Ordering::Relaxed);
+                    crate::convars::CVAR_EXPOSURE_MILLI.store(if self.active_flags[idx] { 780 } else { 1000 }, std::sync::atomic::Ordering::Relaxed);
                 }
                 let msg = if self.active_flags[idx] { "Module ACTIVÉ" } else { "Module DÉSACTIVÉ" };
                 self.last_status = msg;
@@ -473,6 +476,11 @@ impl Modules90State {
                     if id == 10 {
                         let (tc, ram) = crate::powervr_cache::read_tv_vitals();
                         crate::notif_toast::push(&format!("SoC {:.0}°C · {} Mo libres", tc, ram), crate::notif_toast::NotifKind::Info);
+                    } else if id == 83 {
+                        let free_gb = free_storage_gb();
+                        crate::notif_toast::push(&format!("Stockage libre : {:.1} Go", free_gb), crate::notif_toast::NotifKind::Info);
+                    } else if id == 85 {
+                        crate::notif_toast::push("Ports actifs : HTTP :8080 · ADB :5555 · mDNS :5353", crate::notif_toast::NotifKind::Info);
                     } else {
                         crate::notif_toast::push(&format!("{} : {}", spec.name, msg), crate::notif_toast::NotifKind::Success);
                     }
@@ -593,6 +601,22 @@ pub fn modules_90_json() -> String {
     }
     out.push(']');
     out
+}
+
+#[cfg(target_os = "android")]
+fn free_storage_gb() -> f64 {
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    let path = b"/sdcard\0";
+    if unsafe { libc::statvfs(path.as_ptr() as *const libc::c_char, &mut stat) } == 0 {
+        (stat.f_bavail as f64 * stat.f_frsize as f64) / (1024.0 * 1024.0 * 1024.0)
+    } else {
+        0.0
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn free_storage_gb() -> f64 {
+    0.0
 }
 
 pub fn send_wol_magic_packet(mac: [u8; 6]) -> bool {

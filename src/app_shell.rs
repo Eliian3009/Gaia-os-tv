@@ -527,6 +527,8 @@ impl AppShellState {
 
         if let Some((title, msg)) = self.modules90.tick(dt_c) {
             self.future.notifications.push(title, msg, [0.35, 0.88, 0.98], 3.5);
+            crate::notif_toast::push(&format!("{} : {}", title, msg), crate::notif_toast::NotifKind::Success);
+            crate::audio::trigger_zen_chime();
         }
         self.folders.tick(dt_c);
         self.focus_energy = (self.focus_energy + (1.0 - self.focus_energy) * 8.0 * dt).clamp(0.0, 1.0);

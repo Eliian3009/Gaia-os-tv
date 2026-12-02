@@ -2801,8 +2801,10 @@ pub unsafe fn render_live_home_ui(
         && !shell.folders.is_open()
         && !shell.qr_modal_open
         && !shell.context_menu_open
+        && !shell.modules90.is_active(18)
         && !shell.modules90.is_active(36)
         && !shell.modules90.is_active(47)
+        && shell.modules90.kitchen_timer_secs <= 0.0
         && !modal_tf.should_draw
         && weather_rain <= 0.05
         && shell.pomodoro.phase == crate::pomodoro_focus::PomodoroPhase::Idle
@@ -2869,6 +2871,43 @@ pub unsafe fn render_live_home_ui(
             y += step;
         }
         batcher.flush(gl);
+    }
+
+    // Horloge Mondiale Live (#18) : panneau verre dépoli en haut à droite
+    if shell.modules90.is_active(18) {
+        let wx = 1484.0 * sx;
+        let wy = 104.0 * sy;
+        let ww = 400.0 * sx;
+        let wh = 166.0 * sy;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+        pipe.glass_u.upload_weather(gl, t, 0.0, 0.0);
+        pipe.glass_u.upload(gl, t, 0.7, [0.35, 0.84, 0.98], ww, wh, 18.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(wx, wy, ww, wh, vp_w, vp_h, [0.03, 0.05, 0.11, 0.78]);
+        batcher.flush_with_current_program(gl);
+
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        fonts.queue_text("Horloge Mondiale", wx + 18.0 * sx, wy + 14.0 * sy, 18.0 * sy, vp_w, vp_h, [0.45, 0.88, 1.0, 0.98]);
+        let zones: [(&str, i64); 4] = [("Paris", 1), ("Tokyo", 9), ("New York", -5), ("Londres", 0)];
+        for (zi, &(city, off_h)) in zones.iter().enumerate() {
+            let secs = (now_secs + off_h * 3600).rem_euclid(86400);
+            let hh = secs / 3600;
+            let mm = (secs % 3600) / 60;
+            let row_y = wy + (48.0 + zi as f32 * 27.0) * sy;
+            fonts.queue_text(city, wx + 20.0 * sx, row_y, 16.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.92]);
+            let mut hbuf = StackBuf::<16>::new();
+            {
+                use core::fmt::Write;
+                let _ = write!(hbuf, "{:02}:{:02}", hh, mm);
+            }
+            let hw = fonts.measure_text(hbuf.as_str(), 17.0 * sy);
+            fonts.queue_text(hbuf.as_str(), wx + ww - 20.0 * sx - hw, row_y, 17.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.62, 0.98]);
+        }
+        fonts.flush(gl);
     }
 
     // Menu Contextuel Rapide (touche Menu / :8080 /nav/ctx)
@@ -3316,6 +3355,11 @@ pub unsafe fn render_live_home_ui(
             use core::fmt::Write;
             if let Some(rem) = crate::sleep_timer::remaining_secs() {
                 let _ = write!(vbuf, "⏲ {:02}:{:02} · {}", rem / 60, rem % 60, vst.region.badge());
+            } else if shell.modules90.kitchen_timer_secs > 0.0 {
+                let ksec = shell.modules90.kitchen_timer_secs.ceil() as u32;
+                let _ = write!(vbuf, "🍳 {:02}:{:02} · {}", ksec / 60, ksec % 60, vst.region.badge());
+            } else if crate::profiles::get_user_profile() == crate::profiles::UserProfile::Kid {
+                let _ = write!(vbuf, "👶 ENFANT · {}", vst.region.badge());
             } else if !vst.exit_ip.is_empty() {
                 let _ = write!(vbuf, "{} · {}", vst.region.badge(), vst.exit_ip);
             } else if vst.state == crate::vpn_tunnel::VpnConnState::Connecting {
@@ -4132,6 +4176,43 @@ pub unsafe fn render_live_home_ui(
             y += step;
         }
         batcher.flush(gl);
+    }
+
+    // Horloge Mondiale Live (#18) : panneau verre dépoli en haut à droite
+    if shell.modules90.is_active(18) {
+        let wx = 1484.0 * sx;
+        let wy = 104.0 * sy;
+        let ww = 400.0 * sx;
+        let wh = 166.0 * sy;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+        pipe.glass_u.upload_weather(gl, t, 0.0, 0.0);
+        pipe.glass_u.upload(gl, t, 0.7, [0.35, 0.84, 0.98], ww, wh, 18.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(wx, wy, ww, wh, vp_w, vp_h, [0.03, 0.05, 0.11, 0.78]);
+        batcher.flush_with_current_program(gl);
+
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        fonts.queue_text("Horloge Mondiale", wx + 18.0 * sx, wy + 14.0 * sy, 18.0 * sy, vp_w, vp_h, [0.45, 0.88, 1.0, 0.98]);
+        let zones: [(&str, i64); 4] = [("Paris", 1), ("Tokyo", 9), ("New York", -5), ("Londres", 0)];
+        for (zi, &(city, off_h)) in zones.iter().enumerate() {
+            let secs = (now_secs + off_h * 3600).rem_euclid(86400);
+            let hh = secs / 3600;
+            let mm = (secs % 3600) / 60;
+            let row_y = wy + (48.0 + zi as f32 * 27.0) * sy;
+            fonts.queue_text(city, wx + 20.0 * sx, row_y, 16.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.92]);
+            let mut hbuf = StackBuf::<16>::new();
+            {
+                use core::fmt::Write;
+                let _ = write!(hbuf, "{:02}:{:02}", hh, mm);
+            }
+            let hw = fonts.measure_text(hbuf.as_str(), 17.0 * sy);
+            fonts.queue_text(hbuf.as_str(), wx + ww - 20.0 * sx - hw, row_y, 17.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.62, 0.98]);
+        }
+        fonts.flush(gl);
     }
 
     // Menu Contextuel Rapide (touche Menu / :8080 /nav/ctx)
