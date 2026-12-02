@@ -323,6 +323,49 @@ pub extern "system" fn Java_org_gaiatv_gaia_MainActivity_nativeRegisterWatchNext
     log::info!("GAIA-WATCHNEXT : {} ({})", title_str, uri_str);
 }
 
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_gaiatv_gaia_MainActivity_nativeStartVpn(
+    mut env: JNIEnv,
+    _class: JClass,
+    tun_fd: jni::sys::jint,
+    j_region: JString,
+) {
+    let reg_str = env
+        .get_string(&j_region)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "qc".to_string());
+    let region = crate::vpn_tunnel::VpnRegion::from_code(&reg_str);
+    let mut env_opt = Some(env);
+    let res = crate::vpn_tunnel::start_tunnel_with_fd(tun_fd, region, move |udp_fd| {
+        if let Some(ref mut e) = env_opt {
+            e.call_static_method(
+                "org/gaiatv/gaia/GaiaVpnService",
+                "protectSocketFd",
+                "(I)Z",
+                &[jni::objects::JValue::Int(udp_fd)],
+            )
+            .and_then(|v| v.z())
+            .unwrap_or(false)
+        } else {
+            false
+        }
+    });
+    if let Err(err) = res {
+        log::error!("GAIA-VPN start failed: {}", err);
+        crate::vpn_tunnel::set_status(region, crate::vpn_tunnel::VpnConnState::Error, err);
+    }
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_gaiatv_gaia_MainActivity_nativeStopVpn(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    crate::vpn_tunnel::stop_tunnel();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

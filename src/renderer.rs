@@ -2811,7 +2811,9 @@ pub unsafe fn render_live_home_ui(
         pipe.now_playing.as_str().len(),
         crate::bento_renderer::get_diurnal_theme() as u32,
         shell.future.settings.color_profile as u8,
-        crate::tile_config::version(),
+        crate::tile_config::version()
+            ^ ((crate::vpn_tunnel::get_status().region as u64) << 48)
+            ^ ((crate::vpn_tunnel::get_status().state as u64) << 52),
     );
 
     if cacheable && pipe.ui_cache_key == Some(cache_key) {
@@ -3229,7 +3231,31 @@ pub unsafe fn render_live_home_ui(
             [0.74, 0.84, 0.96, 0.76]
         };
         let tw = fonts.measure_text(tbuf.as_str(), 15.0 * sy);
-        fonts.queue_text(tbuf.as_str(), (1896.0 * sx - tw).max(1765.0 * sx), 32.0 * sy, 15.0 * sy, vp_w, vp_h, t_col);
+        fonts.queue_text(tbuf.as_str(), (1896.0 * sx - tw).max(1765.0 * sx), 22.0 * sy, 15.0 * sy, vp_w, vp_h, t_col);
+
+        // Badge VPN live sous la télémétrie
+        let vst = crate::vpn_tunnel::get_status();
+        let mut vbuf = StackBuf::<40>::new();
+        {
+            use core::fmt::Write;
+            if vst.state == crate::vpn_tunnel::VpnConnState::Connected && !vst.exit_ip.is_empty() {
+                let _ = write!(vbuf, "{} · {}", vst.region.badge(), vst.exit_ip);
+            } else if vst.state == crate::vpn_tunnel::VpnConnState::Connecting {
+                let _ = write!(vbuf, "{}...", vst.region.badge());
+            } else if vst.state == crate::vpn_tunnel::VpnConnState::NeedsConfig {
+                let _ = write!(vbuf, "{} (CFG)", vst.region.badge());
+            } else {
+                let _ = write!(vbuf, "{}", vst.region.badge());
+            }
+        }
+        let v_col = match vst.state {
+            crate::vpn_tunnel::VpnConnState::Connected => [0.35, 0.94, 0.72, 0.96],
+            crate::vpn_tunnel::VpnConnState::Connecting => [0.98, 0.78, 0.30, 0.95],
+            crate::vpn_tunnel::VpnConnState::NeedsConfig | crate::vpn_tunnel::VpnConnState::Error => [0.98, 0.52, 0.35, 0.92],
+            crate::vpn_tunnel::VpnConnState::Disconnected => [0.68, 0.78, 0.90, 0.72],
+        };
+        let vw = fonts.measure_text(vbuf.as_str(), 13.5 * sy);
+        fonts.queue_text(vbuf.as_str(), (1896.0 * sx - vw).max(1720.0 * sx), 46.0 * sy, 13.5 * sy, vp_w, vp_h, v_col);
     }
 
     // 2. Textes des 9 Tuiles Bento

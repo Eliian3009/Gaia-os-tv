@@ -74,6 +74,9 @@ public class MainActivity extends NativeActivity {
     public static native String nativePollTtsText();
     public static native void nativeRegisterInstalledApp(String label, String pkg);
     public static native void nativeRegisterWatchNext(String title, String uri);
+    public static native void nativeStartVpn(int tunFd, String region);
+    public static native void nativeStopVpn();
+    private String pendingVpnRegion = "qc", pendingVpnAddress = "10.66.66.2/32", pendingVpnDns = "1.1.1.1";
     public static native void nativeClearInstalledApps();
     public static native void nativeClearWatchNext();
 
@@ -1075,6 +1078,15 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 7743 && resultCode == RESULT_OK) {
+            Intent vi = new Intent(this, GaiaVpnService.class);
+            vi.setAction(GaiaVpnService.ACTION_START);
+            vi.putExtra("region", pendingVpnRegion);
+            vi.putExtra("address", pendingVpnAddress);
+            vi.putExtra("dns", pendingVpnDns);
+            startService(vi);
+            return;
+        }
         if (requestCode == 7742 && resultCode == RESULT_OK && data != null) {
             java.util.ArrayList<String> res = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
             if (res != null && !res.isEmpty()) {
@@ -1396,6 +1408,30 @@ public class MainActivity extends NativeActivity {
                     am.dispatchMediaKeyEvent(new KeyEvent(nowMs, nowMs, KeyEvent.ACTION_DOWN, kc, 0));
                     am.dispatchMediaKeyEvent(new KeyEvent(nowMs, nowMs, KeyEvent.ACTION_UP, kc, 0));
                 }
+            } else if (rawCmd.equals("VPN:OFF")) {
+                Intent vi = new Intent(this, GaiaVpnService.class);
+                vi.setAction(GaiaVpnService.ACTION_STOP);
+                startService(vi);
+            } else if (rawCmd.startsWith("VPN:QC:") || rawCmd.startsWith("VPN:FR:")) {
+                final String reg = rawCmd.startsWith("VPN:FR:") ? "fr" : "qc";
+                final String payload = rawCmd.substring(7);
+                final String[] parts = payload.split("\\|", 2);
+                pendingVpnRegion = reg;
+                pendingVpnAddress = parts.length > 0 && !parts[0].isEmpty() ? parts[0].trim() : "10.66.66.2/32";
+                pendingVpnDns = parts.length > 1 && !parts[1].isEmpty() ? parts[1].trim() : "1.1.1.1";
+                runOnUiThread(() -> {
+                    Intent prep = android.net.VpnService.prepare(this);
+                    if (prep != null) {
+                        startActivityForResult(prep, 7743);
+                    } else {
+                        Intent vi = new Intent(this, GaiaVpnService.class);
+                        vi.setAction(GaiaVpnService.ACTION_START);
+                        vi.putExtra("region", pendingVpnRegion);
+                        vi.putExtra("address", pendingVpnAddress);
+                        vi.putExtra("dns", pendingVpnDns);
+                        startService(vi);
+                    }
+                });
             } else if (rawCmd.startsWith("STORE_DL:")) {
                 handleStoreDownload(rawCmd.substring(9));
             } else if (rawCmd.equals("SETTINGS:WIFI") || rawCmd.equals("SETTINGS:NETWORK") || rawCmd.equals("SETTINGS:ETHERNET")) {

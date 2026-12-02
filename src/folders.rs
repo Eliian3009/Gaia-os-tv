@@ -214,7 +214,7 @@ pub struct GaiaModuleItem {
     pub accent_rgb: [f32; 3],
 }
 
-pub const GAIA_MODULES: [GaiaModuleItem; 6] = [
+pub const GAIA_MODULES: [GaiaModuleItem; 7] = [
     GaiaModuleItem {
         id: "ambilight",
         title: "Ambilight TV UDP",
@@ -249,6 +249,13 @@ pub const GAIA_MODULES: [GaiaModuleItem; 6] = [
         subtitle: "Cycle diurne Québec (8 phases)",
         action_cmd: "gaia_solar_tour",
         accent_rgb: [0.98, 0.78, 0.25],
+    },
+    GaiaModuleItem {
+        id: "vpn_switch",
+        title: "VPN Natif (QC ↔ Paris)",
+        subtitle: "Switch WireGuard Pur Rust",
+        action_cmd: "vpn_cycle",
+        accent_rgb: [0.30, 0.90, 0.72],
     },
     GaiaModuleItem {
         id: "vault",
