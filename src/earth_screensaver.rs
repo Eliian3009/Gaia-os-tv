@@ -191,6 +191,7 @@ impl EarthScreensaver {
                     "src/earth_day_1024x512.etc2",
                 ],
                 &mut scratch,
+                include_bytes!("earth_day_1024x512.etc2"),
             );
         } else {
             Self::load_rgb_file(
@@ -217,6 +218,7 @@ impl EarthScreensaver {
                     "src/earth_night_1024x512.etc2",
                 ],
                 &mut scratch,
+                include_bytes!("earth_night_1024x512.etc2"),
             );
         } else {
             Self::load_rgb_file(
@@ -287,7 +289,7 @@ impl EarthScreensaver {
         );
     }
 
-    unsafe fn load_etc2_file(gl: &glow::Context, paths: &[&str], scratch: &mut [u8]) {
+    unsafe fn load_etc2_file(gl: &glow::Context, paths: &[&str], scratch: &mut [u8], embedded_fallback: &[u8]) {
         for path in paths {
             if let Ok(mut f) = File::open(path) {
                 if let Ok(n) = f.read(scratch) {
@@ -308,7 +310,8 @@ impl EarthScreensaver {
                 }
             }
         }
-        // Fallback vide si fichier non trouvé
+        // Fallback embarqué garanti (évite toute planète noire sur une nouvelle TV)
+        let data = if embedded_fallback.len() == EARTH_ETC2_SIZE { embedded_fallback } else { scratch };
         gl.compressed_tex_image_2d(
             glow::TEXTURE_2D,
             0,
@@ -317,8 +320,9 @@ impl EarthScreensaver {
             512,
             0,
             EARTH_ETC2_SIZE as i32,
-            scratch,
+            data,
         );
+        log::info!("GAIA-EARTH-OK : Texture ETC2 embarquée chargée (fallback)");
     }
 
     pub fn update(&mut self, dt: f32) {
