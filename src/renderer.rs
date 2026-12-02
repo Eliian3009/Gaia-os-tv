@@ -3017,15 +3017,15 @@ pub unsafe fn render_live_home_ui(
         let cal_rect = &BENTO_TILES[3].rect;
         let x0 = cal_rect.x * sx;
         let y0 = cal_rect.y * sy;
-        let rdv_x0 = x0 + 754.0 * sx;
-        let row_w = (cal_rect.w - 774.0) * sx;
-        let row_h = 66.0 * sy;
+        let rdv_x0 = x0 + 18.0 * sx;
+        let row_w = (cal_rect.w - 36.0) * sx;
+        let row_h = 56.0 * sy;
 
-        // Séparateur vertical + surbrillance du jour actuel dans la grille mensuelle
-        let cell_w = 96.0 * sx;
-        let cell_h = 40.0 * sy;
-        let grid_x = x0 + 28.0 * sx;
-        let grid_y = y0 + 96.0 * sy;
+        // Séparateur horizontal + surbrillance du jour actuel dans la grille mensuelle (colonne droite)
+        let cell_w = 64.0 * sx;
+        let cell_h = 34.0 * sy;
+        let grid_x = x0 + 26.0 * sx;
+        let grid_y = y0 + 84.0 * sy;
         let today_idx = cal_first_wd + cal_today - 1;
         let t_col = (today_idx % 7) as f32;
         let t_row = (today_idx / 7) as f32;
@@ -3034,7 +3034,7 @@ pub unsafe fn render_live_home_ui(
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
         if !crate::tile_config::is_hidden(3) {
-            batcher.push_px_quad(x0 + 16.0 * sx, y0 + 14.0 * sy, 704.0 * sx, (cal_rect.h - 28.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.09, 0.62]);
+            batcher.push_px_quad(x0 + 14.0 * sx, y0 + 12.0 * sy, (cal_rect.w - 28.0) * sx, 286.0 * sy, vp_w, vp_h, [0.02, 0.04, 0.09, 0.62]);
         }
         for dock_idx in [0usize, 1, 2, 5, 6, 7] {
             if crate::tile_config::is_hidden(dock_idx) { continue; }
@@ -3045,13 +3045,13 @@ pub unsafe fn render_live_home_ui(
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
         gl.use_program(Some(pipe.glass_prog));
 
-        pipe.glass_u.upload(gl, t, 0.6, [0.35, 0.72, 0.98], 48.0 * sx, 36.0 * sy, 10.0 * sy, vp_w, vp_h);
+        pipe.glass_u.upload(gl, t, 0.6, [0.35, 0.72, 0.98], 44.0 * sx, 30.0 * sy, 10.0 * sy, vp_w, vp_h);
         batcher.begin();
         batcher.push_px_quad(
-            grid_x + t_col * cell_w + (cell_w - 48.0 * sx) * 0.5 - 12.0 * sx,
-            grid_y + t_row * cell_h - 4.0 * sy,
-            48.0 * sx,
-            36.0 * sy,
+            grid_x + t_col * cell_w + (cell_w - 44.0 * sx) * 0.5,
+            grid_y + t_row * cell_h - 3.0 * sy,
+            44.0 * sx,
+            30.0 * sy,
             vp_w,
             vp_h,
             [0.24, 0.56, 0.96, 0.85],
@@ -3065,17 +3065,17 @@ pub unsafe fn render_live_home_ui(
             pipe.glass_u.upload(gl, t, 0.0, [0.16, 0.22, 0.34], row_w, row_h, 10.0 * sy, vp_w, vp_h);
             batcher.begin();
             for r in 0..upcoming_count {
-                let ry = y0 + (54.0 + (r as f32) * 74.0) * sy;
+                let ry = y0 + (354.0 + (r as f32) * 62.0) * sy;
                 batcher.push_px_quad(rdv_x0, ry, row_w, row_h, vp_w, vp_h, [0.02, 0.04, 0.09, 0.92]);
             }
             batcher.flush_with_current_program(gl);
             pipe.glass_u.upload_weather(gl, t, weather_rain, 0.0);
         }
 
-        // Séparateur vertical entre grille mensuelle et liste RDV (sans barres lumineuses)
+        // Séparateur horizontal entre grille mensuelle et liste RDV
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         batcher.begin();
-        batcher.push_px_quad(x0 + 732.0 * sx, y0 + 22.0 * sy, 1.5 * sx, (cal_rect.h - 44.0) * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
+        batcher.push_px_quad(x0 + 20.0 * sx, y0 + 306.0 * sy, (cal_rect.w - 40.0) * sx, 1.5 * sy, vp_w, vp_h, [0.75, 0.84, 0.96, 0.22]);
         batcher.flush(gl);
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
         gl.use_program(Some(pipe.glass_prog));
@@ -3429,15 +3429,15 @@ pub unsafe fn render_live_home_ui(
         }
         fonts.queue_text(cal_hdr.as_str(), x0 + 28.0 * sx, y0 + 14.0 * sy, 27.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
 
-        // Jours de la semaine
+        // Jours de la semaine (colonne droite 500px)
         const WEEKDAYS: [&str; 7] = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
-        let cell_w = 96.0 * sx;
-        let cell_h = 40.0 * sy;
-        let grid_x = x0 + 28.0 * sx;
-        let grid_y = y0 + 96.0 * sy;
+        let cell_w = 64.0 * sx;
+        let cell_h = 34.0 * sy;
+        let grid_x = x0 + 26.0 * sx;
+        let grid_y = y0 + 84.0 * sy;
         for (c, wd) in WEEKDAYS.iter().enumerate() {
             let wd_col = if c == 0 || c == 6 { [0.80, 0.88, 1.0, 0.95] } else { [0.94, 0.97, 1.00, 0.98] };
-            fonts.queue_text(wd, grid_x + (c as f32) * cell_w + 15.0 * sx, y0 + 56.0 * sy, 17.5 * sy, vp_w, vp_h, wd_col);
+            fonts.queue_text(wd, grid_x + (c as f32) * cell_w + 14.0 * sx, y0 + 52.0 * sy, 16.0 * sy, vp_w, vp_h, wd_col);
         }
 
         // Grille des jours 1..cal_days_in_month
@@ -3452,7 +3452,7 @@ pub unsafe fn render_live_home_ui(
             }
             let is_today = d == cal_today;
             let is_rdv = false;
-            let tx = grid_x + c * cell_w + (if d < 10 { 26.0 } else { 19.0 }) * sx;
+            let tx = grid_x + c * cell_w + (if d < 10 { 25.0 } else { 18.0 }) * sx;
             let ty = grid_y + row * cell_h + 2.0 * sy;
             let d_col = if is_today {
                 [1.0, 1.0, 1.0, 1.0]
@@ -3461,35 +3461,35 @@ pub unsafe fn render_live_home_ui(
             } else {
                 [0.98, 0.99, 1.00, 0.98]
             };
-            fonts.queue_text(dbuf.as_str(), tx, ty, 22.0 * sy, vp_w, vp_h, d_col);
+            fonts.queue_text(dbuf.as_str(), tx, ty, 20.0 * sy, vp_w, vp_h, d_col);
             if is_rdv && !is_today {
-                fonts.queue_text("·", tx + 9.0 * sx, ty + 19.0 * sy, 20.0 * sy, vp_w, vp_h, [0.40, 0.85, 1.0, 0.98]);
+                fonts.queue_text("·", tx + 8.0 * sx, ty + 17.0 * sy, 18.0 * sy, vp_w, vp_h, [0.40, 0.85, 1.0, 0.98]);
             }
         }
 
-        // En-tête droite : Rendez-vous & compte aligné à droite
-        let rdv_x0 = x0 + 754.0 * sx;
-        fonts.queue_text("Rendez-vous", rdv_x0, y0 + 14.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+        // En-tête bas : Rendez-vous & compte aligné à droite
+        let rdv_x0 = x0 + 22.0 * sx;
+        fonts.queue_text("Rendez-vous", rdv_x0, y0 + 318.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
         let email_cfg = crate::accounts::summary_label();
         let email_txt = email_cfg.as_str();
-        let email_w = fonts.measure_text(email_txt, 15.0 * sy);
-        fonts.queue_text(email_txt, x0 + (r.w - 20.0) * sx - email_w, y0 + 20.0 * sy, 15.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
+        let email_w = fonts.measure_text(email_txt, 14.0 * sy);
+        fonts.queue_text(email_txt, x0 + (r.w - 20.0) * sx - email_w, y0 + 323.0 * sy, 14.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
 
         let upcoming = collect_upcoming_cal_events(&live_cal, cal_month, cal_today);
 
         for (row, &(date_str, time_str, title_str, loc_str)) in upcoming.iter().take(4).enumerate() {
-            let ry = y0 + (54.0 + (row as f32) * 74.0) * sy;
+            let ry = y0 + (354.0 + (row as f32) * 62.0) * sy;
 
-            let d_end = fonts.queue_text(date_str, rdv_x0 + 22.0 * sx, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.99]);
+            let d_end = fonts.queue_text(date_str, rdv_x0 + 10.0 * sx, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.99]);
             let tm_end = if !time_str.is_empty() {
-                let p_end = fonts.queue_text(" · ", d_end, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [0.84, 0.88, 0.96, 0.85]);
-                fonts.queue_text(time_str, p_end, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.99])
+                let p_end = fonts.queue_text(" · ", d_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [0.84, 0.88, 0.96, 0.85]);
+                fonts.queue_text(time_str, p_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.99])
             } else {
                 d_end
             };
-            let sep_end = fonts.queue_text(" — ", tm_end, ry + 8.0 * sy, 17.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.90]);
-            fonts.queue_text(title_str, sep_end, ry + 8.0 * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
-            fonts.queue_text(loc_str, rdv_x0 + 22.0 * sx, ry + 36.0 * sy, 14.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.95]);
+            let sep_end = fonts.queue_text(" — ", tm_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.90]);
+            fonts.queue_text(title_str, sep_end, ry + 6.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+            fonts.queue_text(loc_str, rdv_x0 + 10.0 * sx, ry + 31.0 * sy, 13.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.95]);
         }
     }
 
@@ -3655,12 +3655,12 @@ pub unsafe fn render_live_home_ui(
         fonts.flush(gl);
     }
 
-    // Pilule Pomodoro Focus (#79) dégagée à gauche de Météo Québec (y=96..128)
+    // Pilule Pomodoro Focus (#79) sous le dock gauche (y=440..472)
     if shell.pomodoro.phase != crate::pomodoro_focus::PomodoroPhase::Idle {
         let (mm, ss) = shell.pomodoro.time_display();
         let acc = shell.pomodoro.phase.accent_rgb();
-        let px = 1280.0 * sx;
-        let py = 96.0 * sy;
+        let px = 36.0 * sx;
+        let py = 440.0 * sy;
         let pw = 276.0 * sx;
         let ph = 32.0 * sy;
         gl.enable(glow::BLEND);
@@ -3688,8 +3688,8 @@ pub unsafe fn render_live_home_ui(
         for p in &shell.sumie_particles.particles {
             let x = p.x * vp_w;
             let y = p.y * vp_h;
-            // Éviter les carrés lumineux sur la carte Calendrier & Rendez-vous
-            if x < 1474.0 * sx && y > 666.0 * sy {
+            // Éviter les carrés lumineux sur la carte Calendrier & Rendez-vous (colonne droite)
+            if x > 1374.0 * sx && y > 418.0 * sy {
                 continue;
             }
             let s = p.size_px * sx;

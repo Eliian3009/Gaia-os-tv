@@ -42,11 +42,11 @@ pub const BENTO_TILES: [BentoTile; 8] = [
     BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · Détectés",       rect: Rect::new(204.0,  104.0, 152.0, 152.0), radius: 18.0 },
     BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(372.0,  104.0, 152.0, 152.0), radius: 18.0 },
 
-    // Bas-gauche : Calendrier doublé en hauteur (1428×368)
-    BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "Agenda Multi-Comptes",   rect: Rect::new(36.0,   676.0, 1428.0, 368.0), radius: 18.0 },
+    // Droite-bas : Calendrier & Rendez-vous (500×616) — libère l'escalier central
+    BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "Agenda Multi-Comptes",   rect: Rect::new(1384.0, 428.0, 500.0, 616.0), radius: 18.0 },
 
-    // Sous le "27" de la date (x: 895..1315, y: 104..412) — Météo Québec doublée en hauteur (420×308)
-    BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(895.0,  104.0, 420.0, 308.0), radius: 18.0 },
+    // Droite-haut : Météo Québec (500×308)
+    BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(1384.0, 104.0, 500.0, 308.0), radius: 18.0 },
 
     // 2e rangée haut-gauche (y=272, 152×152) : GAIA Modules, Paramètres, Apps & Store
     BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(36.0,   272.0, 152.0, 152.0), radius: 18.0 },

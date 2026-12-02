@@ -242,10 +242,10 @@ pub const MAIN_CARDS: [BentoCardSpec; 8] = [
     BentoCardSpec { center: [280.0, 180.0], half: [76.0, 76.0], radius: 18.0, is_subtile: false },
     // 2: Sources TV carré (372, 104, 152, 152)
     BentoCardSpec { center: [448.0, 180.0], half: [76.0, 76.0], radius: 18.0, is_subtile: false },
-    // 3: Calendrier standard élargi (36, 676, 1428, 368)
-    BentoCardSpec { center: [750.0, 860.0], half: [714.0, 184.0], radius: 18.0, is_subtile: false },
-    // 4: Météo Québec centrée sous le "27", doublée en hauteur (895, 104, 420, 308)
-    BentoCardSpec { center: [1105.0, 258.0], half: [210.0, 154.0], radius: 18.0, is_subtile: false },
+    // 3: Calendrier & Rendez-vous droite-bas (1384, 428, 500, 616)
+    BentoCardSpec { center: [1634.0, 736.0], half: [250.0, 308.0], radius: 18.0, is_subtile: false },
+    // 4: Météo Québec droite-haut (1384, 104, 500, 308)
+    BentoCardSpec { center: [1634.0, 258.0], half: [250.0, 154.0], radius: 18.0, is_subtile: false },
     // 5: GAIA Modules carré (36, 272, 152, 152)
     BentoCardSpec { center: [112.0, 348.0], half: [76.0, 76.0], radius: 18.0, is_subtile: false },
     // 6: Paramètres carré (204, 272, 152, 152)
