@@ -62,12 +62,12 @@ pub const MODULE_SUBTILES: [Rect; 2] = [
     Rect::new(46.0, 362.0, 132.0, 50.0), // Wi-Fi 6 (bas)
 ];
 
-/// 4 vignettes vidéo en grille 2×2 dans le carré Vidéos (36, 104, 152×152)
+/// 4 vignettes vidéo en grille 2×2 centrées dans le carré Vidéos (36, 104, 152×152) avec marge >= 12px
 pub const VIDEO_THUMBS: [Rect; 4] = [
-    Rect::new(48.0,  134.0, 60.0, 60.0),
-    Rect::new(116.0, 134.0, 60.0, 60.0),
-    Rect::new(48.0,  196.0, 60.0, 60.0),
-    Rect::new(116.0, 196.0, 60.0, 60.0),
+    Rect::new(60.0,  142.0, 48.0, 48.0),
+    Rect::new(116.0, 142.0, 48.0, 48.0),
+    Rect::new(60.0,  196.0, 48.0, 48.0),
+    Rect::new(116.0, 196.0, 48.0, 48.0),
 ];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

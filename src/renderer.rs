@@ -2716,7 +2716,7 @@ pub unsafe fn render_live_home_ui(
 
     use glow::HasContext;
 
-    use crate::bento_layout::{BENTO_TILES, MODULE_SUBTILES, VIDEO_THUMBS};
+    use crate::bento_layout::{BENTO_TILES, VIDEO_THUMBS};
 
     shell.left_header.sync_datetime_if_changed();
 
@@ -3184,12 +3184,11 @@ pub unsafe fn render_live_home_ui(
         pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, (w_r.x + w_r.w - 110.0) * sx, (w_r.y + 42.0) * sy, 88.0 * sx, 88.0 * sx, cur_tint);
     }
 
-    // GAIA Modules : Pagode Smart Home 28px, Wi-Fi 26px
-    {
-        let sub0 = &MODULE_SUBTILES[0];
-        let sub1 = &MODULE_SUBTILES[1];
-        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::SmartHome, (sub0.x + sub0.w - 30.0) * sx, (sub0.y + 8.0) * sy, 26.0 * sx, 26.0 * sy, [0, 0, 0, 0]);
-        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6,     (sub1.x + sub1.w - 28.0) * sx, (sub1.y + 8.0) * sy, 24.0 * sx, 24.0 * sy, [0, 0, 0, 0]);
+    // GAIA Modules : Pagode Smart Home 22px, Wi-Fi 22px (centrées dans les sous-tuiles avec marge)
+    if !crate::tile_config::is_hidden(5) {
+        let mod_r = crate::tile_config::effective_rect(5);
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::SmartHome, (mod_r.x + mod_r.w - 38.0) * sx, (mod_r.y + 46.0) * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6,     (mod_r.x + mod_r.w - 38.0) * sx, (mod_r.y + 104.0) * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
     }
 
     // Icônes Médaillons Verre Fumé SSAA 4x dans les Tuiles Bento (Ratio 1:1 parfait)
@@ -3220,14 +3219,14 @@ pub unsafe fn render_live_home_ui(
             }
         }
 
-        // 1. Jeux (carré 152×152) : 3 icônes agrandies en triangle équilibré
+        // 1. Jeux (carré 152×152) : 3 icônes 48px en triangle équilibré (marge >= 12px)
         if !crate::tile_config::is_hidden(1) {
             let j_r = crate::tile_config::effective_rect(1);
-            let icon_sz_j = 58.0 * sy;
+            let icon_sz_j = 48.0 * sy;
             let game_pos = [
-                (j_r.x + 15.0, j_r.y + 34.0),
-                (j_r.x + 79.0, j_r.y + 34.0),
-                (j_r.x + 47.0, j_r.y + 92.0),
+                (j_r.x + 22.0, j_r.y + 38.0),
+                (j_r.x + 82.0, j_r.y + 38.0),
+                (j_r.x + 52.0, j_r.y + 92.0),
             ];
             let game_icons = [
                 crate::hud_data::UiIcon::Doom,
@@ -3239,43 +3238,43 @@ pub unsafe fn render_live_home_ui(
             }
         }
 
-        // 2. Sources TV (carré 152×152) : 3 ports HDMI agrandis en triangle équilibré
+        // 2. Sources TV (carré 152×152) : 3 ports HDMI 48px en triangle équilibré (marge >= 12px)
         if !crate::tile_config::is_hidden(2) {
             let s_r = crate::tile_config::effective_rect(2);
-            let icon_sz_s = 56.0 * sy;
+            let icon_sz_s = 48.0 * sy;
             let hdmi_pos = [
-                (s_r.x + 16.0, s_r.y + 35.0),
-                (s_r.x + 80.0, s_r.y + 35.0),
-                (s_r.x + 48.0, s_r.y + 93.0),
+                (s_r.x + 22.0, s_r.y + 38.0),
+                (s_r.x + 82.0, s_r.y + 38.0),
+                (s_r.x + 52.0, s_r.y + 92.0),
             ];
             for (px, py) in hdmi_pos {
                 pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Hdmi, px * sx, py * sy, icon_sz_s, icon_sz_s, [0, 0, 0, 0]);
             }
         }
 
-        // 6. Paramètres (carré 152×152) : icône Settings 84px centrée
+        // 6. Paramètres (carré 152×152) : icône Settings 72px centrée
         if !crate::tile_config::is_hidden(6) {
             let p_r = crate::tile_config::effective_rect(6);
-            let util_sz = 84.0 * sy;
+            let util_sz = 72.0 * sy;
             pipe.hud_overlay.push_icon(
                 crate::hud_data::UiIcon::Settings,
-                (p_r.x + (p_r.w - 84.0) * 0.5) * sx,
-                (p_r.y + 33.0) * sy,
+                (p_r.x + (p_r.w - 72.0) * 0.5) * sx,
+                (p_r.y + 38.0) * sy,
                 util_sz,
                 util_sz,
                 [0, 0, 0, 0],
             );
         }
 
-        // 7. Apps & Store (carré 152×152) : icône 82px centrée
+        // 7. Apps & Store (carré 152×152) : icône 72px centrée
         if !crate::tile_config::is_hidden(7) {
             let a_r = crate::tile_config::effective_rect(7);
             pipe.hud_overlay.push_icon(
                 crate::hud_data::UiIcon::SmartHome,
-                (a_r.x + (a_r.w - 82.0) * 0.5) * sx,
-                (a_r.y + 34.0) * sy,
-                82.0 * sy,
-                82.0 * sy,
+                (a_r.x + (a_r.w - 72.0) * 0.5) * sx,
+                (a_r.y + 38.0) * sy,
+                72.0 * sy,
+                72.0 * sy,
                 [0, 0, 0, 0],
             );
         }
