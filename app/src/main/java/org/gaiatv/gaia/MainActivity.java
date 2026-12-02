@@ -1696,6 +1696,32 @@ public class MainActivity extends NativeActivity {
     }
 
     private void launchTclTvInput(String port) {
+        try {
+            android.media.tv.TvInputManager tim = (android.media.tv.TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
+            if (tim != null) {
+                String num = port.replaceAll("[^0-9]", "");
+                for (android.media.tv.TvInputInfo info : tim.getTvInputList()) {
+                    if (info.getType() == android.media.tv.TvInputInfo.TYPE_HDMI) {
+                        CharSequence cl = info.loadCustomLabel(this);
+                        CharSequence lb = info.loadLabel(this);
+                        String idUp = info.getId().toUpperCase();
+                        String lblUp = ((cl != null ? cl.toString() : "") + " " + (lb != null ? lb.toString() : "")).toUpperCase();
+                        boolean match = (!num.isEmpty() && (lblUp.contains("HDMI " + num) || lblUp.contains("HDMI" + num) || idUp.contains("HDMI" + num)))
+                            || ("HDMI1".equals(port) && (idUp.endsWith("HW15") || idUp.endsWith("4128")))
+                            || ("HDMI2".equals(port) && (idUp.endsWith("HW16") || idUp.endsWith("4384")))
+                            || ("HDMI3".equals(port) && (idUp.endsWith("HW17") || idUp.endsWith("4640")));
+                        if (match) {
+                            Uri passthrough = android.media.tv.TvContract.buildChannelUriForPassthroughInput(info.getId());
+                            startActivity(new Intent(Intent.ACTION_VIEW, passthrough).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                            Log.i(TAG, "GAIA-HDMI-OK [TvInputManager] -> " + port + " (" + info.getId() + ")");
+                            return;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "TvInputManager fallback: " + e.getMessage());
+        }
         String uriStr = "HDMI1".equals(port)
             ? "content://android.media.tv/passthrough/com.tcl.tvinput%2F.hdmi.HdmiInputService%2FHW1413744128"
             : "HDMI2".equals(port)

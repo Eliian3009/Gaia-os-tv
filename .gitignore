@@ -48,5 +48,8 @@ src.bak_*/
 *.ps1
 !build_and_deploy.ps1
 !deploy_and_verify.ps1
+!scripts/package_ktx_release.ps1
+assets/diurnal_ktx_4k/*.ktx
+assets/diurnal_dandadan_ktx_4k/*.ktx
 
 test_*.txt

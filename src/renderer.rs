@@ -2845,7 +2845,21 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [sc[0] * 0.16, sc[1] * 0.16, sc[2] * 0.16, 0.30]);
         batcher.flush_with_current_program(gl);
-        render_floating_toast(gl, pipe, batcher, fonts, vp_w, vp_h, sx, sy, t);
+        // Viseur Réticule matériel léger (Module #42)
+    if shell.modules90.is_active(42) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        let cx = vp_w * 0.5;
+        let cy = vp_h * 0.5;
+        batcher.push_px_quad(cx - 14.0 * sx, cy - 1.0 * sy, 10.0 * sx, 2.0 * sy, vp_w, vp_h, [0.25, 0.95, 0.72, 0.90]);
+        batcher.push_px_quad(cx + 4.0 * sx, cy - 1.0 * sy, 10.0 * sx, 2.0 * sy, vp_w, vp_h, [0.25, 0.95, 0.72, 0.90]);
+        batcher.push_px_quad(cx - 1.0 * sx, cy - 14.0 * sy, 2.0 * sx, 10.0 * sy, vp_w, vp_h, [0.25, 0.95, 0.72, 0.90]);
+        batcher.push_px_quad(cx - 1.0 * sx, cy + 4.0 * sy, 2.0 * sx, 10.0 * sy, vp_w, vp_h, [0.25, 0.95, 0.72, 0.90]);
+        batcher.flush(gl);
+    }
+
+    render_floating_toast(gl, pipe, batcher, fonts, vp_w, vp_h, sx, sy, t);
         return;
     }
 
@@ -4040,6 +4054,20 @@ pub unsafe fn render_live_home_ui(
         batcher.flush_with_current_program(gl);
     } else {
         pipe.ui_cache_key = None;
+    }
+
+    // Viseur Réticule matériel léger (Module #42)
+    if shell.modules90.is_active(42) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        let cx = vp_w * 0.5;
+        let cy = vp_h * 0.5;
+        batcher.push_px_quad(cx - 14.0 * sx, cy - 1.0 * sy, 10.0 * sx, 2.0 * sy, vp_w, vp_h, [0.25, 0.95, 0.72, 0.90]);
+        batcher.push_px_quad(cx + 4.0 * sx, cy - 1.0 * sy, 10.0 * sx, 2.0 * sy, vp_w, vp_h, [0.25, 0.95, 0.72, 0.90]);
+        batcher.push_px_quad(cx - 1.0 * sx, cy - 14.0 * sy, 2.0 * sx, 10.0 * sy, vp_w, vp_h, [0.25, 0.95, 0.72, 0.90]);
+        batcher.push_px_quad(cx - 1.0 * sx, cy + 4.0 * sy, 2.0 * sx, 10.0 * sy, vp_w, vp_h, [0.25, 0.95, 0.72, 0.90]);
+        batcher.flush(gl);
     }
 
     render_floating_toast(gl, pipe, batcher, fonts, vp_w, vp_h, sx, sy, t);

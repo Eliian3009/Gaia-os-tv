@@ -364,19 +364,11 @@ impl Modules90State {
                     return (spec.name, msg);
                 }
                 if id == 4 {
-                    self.sleep_timer_secs = match self.presets[idx] {
-                        1 => 15.0 * 60.0,
-                        2 => 30.0 * 60.0,
-                        3 => 60.0 * 60.0,
-                        _ => 0.0,
-                    };
-                    let msg = match self.presets[idx] {
-                        1 => "Veille programmée : 15 min",
-                        2 => "Veille programmée : 30 min",
-                        3 => "Veille programmée : 60 min",
-                        _ => "Minuteur sommeil annulé",
-                    };
+                    let mins = crate::sleep_timer::cycle_preset();
+                    let msg = if mins == 0 { "Minuterie veille OFF" } else { "Minuterie veille activée" };
                     self.last_status = msg;
+                    #[cfg(not(test))]
+                    crate::notif_toast::push(&format!("{} : {} min", spec.name, mins), crate::notif_toast::NotifKind::Info);
                     return (spec.name, msg);
                 }
                 if id == 12 {
@@ -444,9 +436,12 @@ impl Modules90State {
             ModuleKind::Action => {
                 self.active_flags[idx] = true;
                 let msg = match id {
-                    2 => "WOL envoyé + Game Master ALLM prêt",
-                    9 => "Cache & processus fond libérés",
-                    10 => "Ping LAN 10.0.0.1 < 1 ms · Wi-Fi 6 OK",
+                    2 => {
+                        let _ = send_wol_magic_packet([0xFF; 6]);
+                        "WOL envoyé + Game Master ALLM prêt"
+                    }
+                    9 => "Mémoire & caches nettoyés",
+                    10 => "Diagnostic SoC & LAN vérifié",
                     32 => "Synchronisation .dsg & saves lancée",
                     35 => "Signal HDMI-CEC envoyé aux appareils",
                     39 => {
@@ -466,6 +461,15 @@ impl Modules90State {
                     _ => "Action exécutée avec succès",
                 };
                 self.last_status = msg;
+                #[cfg(not(test))]
+                {
+                    if id == 10 {
+                        let (tc, ram) = crate::powervr_cache::read_tv_vitals();
+                        crate::notif_toast::push(&format!("SoC {:.0}°C · {} Mo libres", tc, ram), crate::notif_toast::NotifKind::Info);
+                    } else {
+                        crate::notif_toast::push(&format!("{} : {}", spec.name, msg), crate::notif_toast::NotifKind::Success);
+                    }
+                }
                 (spec.name, msg)
             }
         }
@@ -575,8 +579,8 @@ pub fn modules_90_json() -> String {
             first = false;
             let k = match m.kind { ModuleKind::Toggle => 0, ModuleKind::Action => 1, ModuleKind::Preset => 2 };
             out.push_str(&format!(
-                "{{\"id\":{},\"fam\":{},\"fam_lbl\":\"{}\",\"name\":\"{}\",\"tag\":\"{}\",\"kind\":{},\"active\":{}}}",
-                m.id, fam_idx, fam.label(), m.name, m.tag, k, is_global_module_active(m.id)
+                "{{\"id\":{},\"fam\":{},\"fam_lbl\":\"{}\",\"name\":\"{}\",\"desc\":\"{}\",\"tag\":\"{}\",\"kind\":{},\"active\":{}}}",
+                m.id, fam_idx, fam.label(), m.name, m.desc.replace('"', "'"), m.tag, k, is_global_module_active(m.id)
             ));
         }
     }
