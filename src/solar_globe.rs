@@ -918,7 +918,7 @@ vec3 shade_earth(vec3 n, vec3 view_dir, vec3 sun_dir, bool is_flat) {
     float denom_ggx = ndoth * ndoth * (a2 - 1.0) + 1.0;
     float d_ggx = a2 / (3.14159265 * denom_ggx * denom_ggx + 1e-4);
     float fresnel_ocean = 0.02 + 0.98 * pow(1.0 - vdoth, 5.0);
-    float spec = clamp(d_ggx * fresnel_ocean * 0.65, 0.0, 1.5) * ocean_mask * (1.0 - cloud_cov * 0.85) * (1.0 - polar_cap * 0.90) * day_factor;
+    float spec = clamp(d_ggx * fresnel_ocean * 0.65, 0.0, 1.5) * ocean_mask * (1.0 - cloud_cov * 0.85) * (1.0 - polar_cap * 0.90) * day_factor * (is_flat ? 0.0 : 1.0);
     vec3 spec_col = mix(vec3(0.95, 0.98, 1.0), vec3(1.0, 0.82, 0.55), twilight);
 
     // Villes nocturnes nettes : amas urbains dorés précis sans gros halos flous
@@ -1122,21 +1122,40 @@ void main() {
     }
 
     // Chemin Morphing Mappemonde / Planisphère
-    vec3 rd = normalize(u_forward * 1.85 + u_right * p.x + u_up * p.y);
-    vec3 cam_pos = u_cam_pos;
-    vec2 hit_e = intersect_sphere(cam_pos, rd, vec3(0.0), 1.0);
-    vec3 col_3d = (hit_e.x > 0.0) ? shade_earth(normalize(cam_pos + rd * hit_e.x), -rd, sun_dir, false) : starfield(v_uv);
-
-    vec3 col_2d = vec3(0.024, 0.030, 0.040);
-    vec2 map_uv = (v_uv - vec2(0.06, 0.12)) / vec2(0.88, 0.76);
-    if (map_uv.x >= 0.0 && map_uv.x <= 1.0 && map_uv.y >= 0.0 && map_uv.y <= 1.0) {
-        float lon = (map_uv.x - 0.5) * TAU;
-        float lat = (map_uv.y - 0.5) * PI;
-        vec3 n_flat = latlon_to_dir(lat, lon);
-        col_2d = shade_earth(n_flat, n_flat, sun_dir, true);
+    float m = clamp(u_map_morph, 0.0, 1.0);
+    vec3 col_3d = vec3(0.0);
+    if (m < 0.995) {
+        vec3 rd = normalize(u_forward * 1.85 + u_right * p.x + u_up * p.y);
+        vec3 cam_pos = u_cam_pos;
+        vec2 hit_e = intersect_sphere(cam_pos, rd, vec3(0.0), 1.0);
+        col_3d = (hit_e.x > 0.0) ? shade_earth(normalize(cam_pos + rd * hit_e.x), -rd, sun_dir, false) : starfield(v_uv);
     }
 
-    float m = clamp(u_map_morph, 0.0, 1.0);
+    vec3 col_2d = vec3(0.012, 0.018, 0.028);
+    if (m > 0.005) {
+        vec2 map_uv = (v_uv - vec2(0.06, 0.12)) / vec2(0.88, 0.76);
+        if (map_uv.x >= 0.0 && map_uv.x <= 1.0 && map_uv.y >= 0.0 && map_uv.y <= 1.0) {
+            float lon = (map_uv.x - 0.5) * TAU;
+            float lat = (map_uv.y - 0.5) * PI;
+            vec3 n_flat = latlon_to_dir(lat, lon);
+            col_2d = shade_earth(n_flat, n_flat, sun_dir, true);
+
+            // Graticule équirectangulaire (méridiens/parallèles 30° + équateur)
+            float gx = abs(fract(map_uv.x * 12.0 + 0.5) - 0.5);
+            float gy = abs(fract(map_uv.y * 6.0 + 0.5) - 0.5);
+            float eq_line = smoothstep(0.004, 0.0, abs(map_uv.y - 0.5));
+            float grid_line = max(smoothstep(0.012, 0.0, gx), smoothstep(0.012, 0.0, gy)) * 0.12;
+            col_2d += vec3(0.28, 0.68, 0.92) * (grid_line + eq_line * 0.22);
+
+            // Liseré de cadre fin autour du planisphère
+            float edge = min(min(map_uv.x, 1.0 - map_uv.x), min(map_uv.y, 1.0 - map_uv.y));
+            float border = smoothstep(0.004, 0.0, edge);
+            col_2d = mix(col_2d, vec3(0.35, 0.80, 0.98), border * 0.65);
+        } else {
+            col_2d = starfield(v_uv) * 0.75;
+        }
+    }
+
     float morph_s = m * m * (3.0 - 2.0 * m);
     vec3 final_col = mix(col_3d, col_2d, morph_s) * u_night_dim;
 
@@ -2190,10 +2209,9 @@ pub unsafe fn render_solar_hud<FText>(
             let sx_pos = (0.06 + map_uv_x * 0.88) * vp_w;
             let sy_pos = (0.12 + map_uv_y * 0.76) * vp_h;
 
-            let inside_hud_card = sx_pos < (card_x + card_w + 20.0 * sx) && sy_pos < (card_y + card_h + 20.0 * sy);
             let inside_bar = sy_pos > bar_y;
 
-            if !inside_hud_card && !inside_bar && sx_pos >= 40.0 * sx && sx_pos <= (vp_w - 140.0 * sx) && sy_pos >= 40.0 * sy && sy_pos <= (vp_h - 40.0 * sy) {
+            if !inside_bar && sx_pos >= 40.0 * sx && sx_pos <= (vp_w - 80.0 * sx) && sy_pos >= 40.0 * sy && sy_pos <= (vp_h - 40.0 * sy) {
                 vis_cities[vis_cnt] = VisCity {
                     sx: sx_pos,
                     sy: sy_pos,
@@ -2269,6 +2287,19 @@ pub unsafe fn render_solar_hud<FText>(
             }
         }
         batcher.flush(gl);
+
+        if is_flat_map {
+            let iss_d = compute_iss_unit_dir(ephem.days_since_j2000);
+            let iss_lat = iss_d[1].clamp(-1.0, 1.0).asin().to_degrees();
+            let iss_lon = iss_d[2].atan2(iss_d[0]).to_degrees();
+            let ix = (0.06 + ((iss_lon + 180.0) / 360.0) * 0.88) * vp_w;
+            let iy = (0.12 + ((90.0 - iss_lat) / 180.0) * 0.76) * vp_h;
+            batcher.begin();
+            let sz = 12.0 * sy;
+            batcher.push_px_quad(ix - sz * 0.5, iy - sz * 0.5, sz, sz, vp_w, vp_h, [0.35, 0.96, 0.78, 0.95]);
+            batcher.flush(gl);
+            draw_text_fn("ISS", ix + 10.0 * sx, iy - 8.0 * sy, 0.78, [0.40, 0.98, 0.82, 0.98]);
+        }
 
         let mut placed = [(0.0f32, 0.0f32); 24];
         let mut placed_cnt = 0usize;

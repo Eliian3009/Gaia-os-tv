@@ -2921,7 +2921,7 @@ impl GaiaApp {
     }
 
     pub fn on_key_event(&mut self, key_code: i32, pressed: bool) {
-        if key_code == 82 && pressed {
+        if key_code == 82 && pressed && self.shell.view_mode == crate::app_shell::ViewMode::HomeGrid && !self.shell.folders.is_open() && !self.shell.solar.active {
             self.shell.toggle_context_menu();
             return;
         }
