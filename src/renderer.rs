@@ -2767,6 +2767,13 @@ pub unsafe fn render_live_home_ui(
     if auto_night_now {
         atmo.exposure = (atmo.exposure * 0.84).clamp(0.25, 1.35);
     }
+    atmo.exposure = (atmo.exposure * crate::sleep_timer::dim_factor()).clamp(0.25, 1.35);
+    if crate::sleep_timer::poll_expired() {
+        shell.view_mode = crate::app_shell::ViewMode::ChalkboardScreensaver;
+        shell.detail_view.open = false;
+        crate::ipc_ram::send_abstract_ipc("MEDIA:PLAY_PAUSE");
+        crate::notif_toast::push("🌙 Minuterie veille activée", crate::notif_toast::NotifKind::Info);
+    }
     let weather = crate::live_weather::read_live_weather_snapshot();
     let (weather_rain, weather_snow, weather_cloud) = if weather.ready {
         crate::renderer::wmo_to_weather_fx(weather.current_wmo)
@@ -3238,7 +3245,9 @@ pub unsafe fn render_live_home_ui(
         let mut vbuf = StackBuf::<40>::new();
         {
             use core::fmt::Write;
-            if vst.state == crate::vpn_tunnel::VpnConnState::Connected && !vst.exit_ip.is_empty() {
+            if let Some(rem) = crate::sleep_timer::remaining_secs() {
+                let _ = write!(vbuf, "⏲ {:02}:{:02} · {}", rem / 60, rem % 60, vst.region.badge());
+            } else if !vst.exit_ip.is_empty() {
                 let _ = write!(vbuf, "{} · {}", vst.region.badge(), vst.exit_ip);
             } else if vst.state == crate::vpn_tunnel::VpnConnState::Connecting {
                 let _ = write!(vbuf, "{}...", vst.region.badge());

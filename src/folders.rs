@@ -214,7 +214,14 @@ pub struct GaiaModuleItem {
     pub accent_rgb: [f32; 3],
 }
 
-pub const GAIA_MODULES: [GaiaModuleItem; 7] = [
+pub const GAIA_MODULES: [GaiaModuleItem; 8] = [
+    GaiaModuleItem {
+        id: "sleep_timer",
+        title: "Minuterie Veille",
+        subtitle: "15 · 30 · 60 · 90 min / Off",
+        action_cmd: "sleep_cycle",
+        accent_rgb: [0.62, 0.72, 0.98],
+    },
     GaiaModuleItem {
         id: "ambilight",
         title: "Ambilight TV UDP",
