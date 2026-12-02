@@ -931,7 +931,7 @@ impl BentoRenderer {
         let bg_cache_fbo = gl.create_framebuffer().map_err(|e| format!("BgCacheFbo: {}", e))?;
         let bg_cache_tex = gl.create_texture().map_err(|e| format!("BgCacheTex: {}", e))?;
         gl.bind_texture(glow::TEXTURE_2D, Some(bg_cache_tex));
-        gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, bg_cache_w, bg_cache_h);
+        gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGB10_A2, bg_cache_w, bg_cache_h);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);

@@ -1612,6 +1612,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='pill mod' data-cvar='gaia_colorblind' data-on='1' data-off='0' onclick=\"toggleMod(this,'Daltonisme')\"><span>👁️ Daltonisme</span><span class='st'>OFF</span></button>\
                   <button class='pill mod' data-cvar='gaia_mod' data-on='1' data-off='0' onclick=\"toggleMod(this,'Tracker MOD')\"><span>🎼 Tracker MOD</span><span class='st'>OFF</span></button>\
                   <button class='pill mod p-purp' data-cvar='gaia_auto_night' data-on='1' data-off='0' onclick=\"toggleMod(this,'Nuit Auto')\"><span>🌙 Nuit Auto</span><span class='st'>ON</span></button>\
+                  <button class='pill mod p-gold' data-cvar='gaia_hdr10' data-on='1' data-off='0' onclick=\"toggleMod(this,'HDR10 PQ')\"><span>🌈 HDR10 PQ</span><span class='st'>OFF</span></button>\
                 </div>\
                 <div class='sec-title'>🌌 Ciel Québec (Temps Réel · Carte Polaire)</div>\
                 <div class='glass' id='skycard'>\

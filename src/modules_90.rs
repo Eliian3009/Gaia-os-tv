@@ -615,6 +615,7 @@ fn free_storage_gb() -> f64 {
 }
 
 #[cfg(not(target_os = "android"))]
+#[allow(dead_code)]
 fn free_storage_gb() -> f64 {
     0.0
 }
