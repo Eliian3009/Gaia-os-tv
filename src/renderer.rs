@@ -2800,6 +2800,9 @@ pub unsafe fn render_live_home_ui(
     let cacheable = !shell.solar_tour_active
         && !shell.folders.is_open()
         && !shell.qr_modal_open
+        && !shell.context_menu_open
+        && !shell.modules90.is_active(36)
+        && !shell.modules90.is_active(47)
         && !modal_tf.should_draw
         && weather_rain <= 0.05
         && shell.pomodoro.phase == crate::pomodoro_focus::PomodoroPhase::Idle
@@ -2845,7 +2848,59 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [sc[0] * 0.16, sc[1] * 0.16, sc[2] * 0.16, 0.30]);
         batcher.flush_with_current_program(gl);
-        // Viseur Réticule matériel léger (Module #42)
+        // Filtre Lumière Bleue (#36) : voile ambré confort nocturne
+    if shell.modules90.is_active(36) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.98, 0.56, 0.14, 0.11]);
+        batcher.flush(gl);
+    }
+
+    // Simulateur CRT / PVM (#47) : scanlines phosphor légères
+    if shell.modules90.is_active(47) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        let step = (4.0 * sy).max(2.0);
+        let mut y = 0.0f32;
+        while y < vp_h {
+            batcher.push_px_quad(0.0, y, vp_w, 1.0 * sy, vp_w, vp_h, [0.0, 0.0, 0.0, 0.14]);
+            y += step;
+        }
+        batcher.flush(gl);
+    }
+
+    // Menu Contextuel Rapide (touche Menu / :8080 /nav/ctx)
+    if shell.context_menu_open {
+        let mw = 420.0 * sx;
+        let mh = 220.0 * sy;
+        let mx = (vp_w - mw) * 0.5;
+        let my = (vp_h - mh) * 0.5;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+        pipe.glass_u.upload_weather(gl, t, 0.0, 0.0);
+        pipe.glass_u.upload(gl, t, 1.0, pipe.stage_color, mw, mh, 20.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(mx, my, mw, mh, vp_w, vp_h, [0.04, 0.06, 0.12, 0.90]);
+        batcher.flush_with_current_program(gl);
+
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        fonts.queue_text("Actions rapides", mx + 24.0 * sx, my + 18.0 * sy, 22.0 * sy, vp_w, vp_h, [0.95, 0.85, 0.45, 0.98]);
+        let opts = ["Ouvrir la tuile", "Masquer cette tuile", "Réinitialiser la grille"];
+        for (i, opt) in opts.iter().enumerate() {
+            let oy = my + (68.0 + i as f32 * 46.0) * sy;
+            let col = if shell.context_menu_idx == i { [0.35, 0.92, 1.0, 1.0] } else { [0.85, 0.90, 0.96, 0.82] };
+            let prefix = if shell.context_menu_idx == i { "▶ " } else { "   " };
+            fonts.queue_text(&format!("{}{}", prefix, opt), mx + 26.0 * sx, oy, 19.0 * sy, vp_w, vp_h, col);
+        }
+        fonts.flush(gl);
+    }
+
+    // Viseur Réticule matériel léger (Module #42)
     if shell.modules90.is_active(42) {
         gl.enable(glow::BLEND);
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
@@ -4054,6 +4109,58 @@ pub unsafe fn render_live_home_ui(
         batcher.flush_with_current_program(gl);
     } else {
         pipe.ui_cache_key = None;
+    }
+
+    // Filtre Lumière Bleue (#36) : voile ambré confort nocturne
+    if shell.modules90.is_active(36) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.98, 0.56, 0.14, 0.11]);
+        batcher.flush(gl);
+    }
+
+    // Simulateur CRT / PVM (#47) : scanlines phosphor légères
+    if shell.modules90.is_active(47) {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        let step = (4.0 * sy).max(2.0);
+        let mut y = 0.0f32;
+        while y < vp_h {
+            batcher.push_px_quad(0.0, y, vp_w, 1.0 * sy, vp_w, vp_h, [0.0, 0.0, 0.0, 0.14]);
+            y += step;
+        }
+        batcher.flush(gl);
+    }
+
+    // Menu Contextuel Rapide (touche Menu / :8080 /nav/ctx)
+    if shell.context_menu_open {
+        let mw = 420.0 * sx;
+        let mh = 220.0 * sy;
+        let mx = (vp_w - mw) * 0.5;
+        let my = (vp_h - mh) * 0.5;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(pipe.glass_prog));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+        pipe.glass_u.upload_weather(gl, t, 0.0, 0.0);
+        pipe.glass_u.upload(gl, t, 1.0, pipe.stage_color, mw, mh, 20.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(mx, my, mw, mh, vp_w, vp_h, [0.04, 0.06, 0.12, 0.90]);
+        batcher.flush_with_current_program(gl);
+
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        fonts.queue_text("Actions rapides", mx + 24.0 * sx, my + 18.0 * sy, 22.0 * sy, vp_w, vp_h, [0.95, 0.85, 0.45, 0.98]);
+        let opts = ["Ouvrir la tuile", "Masquer cette tuile", "Réinitialiser la grille"];
+        for (i, opt) in opts.iter().enumerate() {
+            let oy = my + (68.0 + i as f32 * 46.0) * sy;
+            let col = if shell.context_menu_idx == i { [0.35, 0.92, 1.0, 1.0] } else { [0.85, 0.90, 0.96, 0.82] };
+            let prefix = if shell.context_menu_idx == i { "▶ " } else { "   " };
+            fonts.queue_text(&format!("{}{}", prefix, opt), mx + 26.0 * sx, oy, 19.0 * sy, vp_w, vp_h, col);
+        }
+        fonts.flush(gl);
     }
 
     // Viseur Réticule matériel léger (Module #42)

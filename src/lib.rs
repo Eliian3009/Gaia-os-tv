@@ -925,6 +925,9 @@ fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /nav/ctx") {
+                REMOTE_PENDING_CMD.store(37, Ordering::Relaxed);
+            }
             else if req_str.contains("GET /api/accounts/remove") {
                 let id = req_str.split("id=").nth(1).and_then(|v| v.split(|c| c == '&' || c == ' ').next()).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
                 let ok = crate::accounts::remove_account(id);
@@ -2918,6 +2921,10 @@ impl GaiaApp {
     }
 
     pub fn on_key_event(&mut self, key_code: i32, pressed: bool) {
+        if key_code == 82 && pressed {
+            self.shell.toggle_context_menu();
+            return;
+        }
         // Axe 5 : log universel en DEBUG seulement (release = pas de bruit logcat ni de surcout I/O).
         // La latence a ete mesuree avec ce log actif (pire cas) : 45 ms en moyenne.
         if cfg!(debug_assertions) {
@@ -3327,6 +3334,7 @@ impl GaiaApp {
                     self.refresh_hud_buffers();
                 }
                 36 => self.resume_last_target(),
+                37 => self.shell.toggle_context_menu(),
                 19 => self.toggle_night_mode(),
                 14 => {
                     self.game_hub.open = true;

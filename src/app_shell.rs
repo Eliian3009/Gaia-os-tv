@@ -351,6 +351,8 @@ pub struct AppShellState {
     pub solar_tour_active: bool,
     pub solar_tour_progress: f32,
     pub qr_modal_open: bool,
+    pub context_menu_open: bool,
+    pub context_menu_idx: usize,
     pub qr_url: String,
     pub qr_matrix: [u32; 25],
     pub modules90: crate::modules_90::Modules90State,
@@ -398,6 +400,8 @@ impl Default for AppShellState {
             solar_tour_active: false,
             solar_tour_progress: 0.0,
             qr_modal_open: false,
+            context_menu_open: false,
+            context_menu_idx: 0,
             qr_url: String::new(),
             qr_matrix: [0u32; 25],
             modules90: crate::modules_90::Modules90State::default(),
@@ -580,6 +584,9 @@ impl AppShellState {
             log::info!("GAIA-CHILD-MODE-TOGGLE : Mode Enfant = {}", self.child_mode);
             return true;
         }
+        if self.modules90.is_active(40) {
+            crate::notif_toast::push(&format!("Diagnostic Touche : keyCode={}", code), crate::notif_toast::NotifKind::Info);
+        }
         false
     }
 
@@ -654,6 +661,10 @@ impl AppShellState {
             self.folders.move_grid(0, -1);
             return;
         }
+        if self.context_menu_open {
+            self.context_menu_idx = (self.context_menu_idx + 2) % 3;
+            return;
+        }
 
         if self.view_mode == ViewMode::HomeGrid {
             if self.header_focus.is_none() {
@@ -688,6 +699,10 @@ impl AppShellState {
             self.folders.move_grid(0, 1);
             return;
         }
+        if self.context_menu_open {
+            self.context_menu_idx = (self.context_menu_idx + 1) % 3;
+            return;
+        }
 
         if self.view_mode == ViewMode::HomeGrid {
             if let Some(hf) = self.header_focus.take() {
@@ -717,6 +732,24 @@ impl AppShellState {
         self.last_confirm_press = now;
         self.notify_activity();
 
+        if self.context_menu_open {
+            self.context_menu_open = false;
+            self.focus_energy = 1.0;
+            match self.context_menu_idx {
+                0 => {} // Ouvrir la tuile
+                1 => {
+                    let _ = crate::tile_config::set_tile_hidden(self.selected_tile, true);
+                    self.selected_tile = crate::tile_config::first_visible_tile();
+                    crate::notif_toast::push("Tuile masquée", crate::notif_toast::NotifKind::Info);
+                    return LaunchTarget::None;
+                }
+                _ => {
+                    crate::tile_config::reset_all();
+                    crate::notif_toast::push("Tuiles réinitialisées", crate::notif_toast::NotifKind::Info);
+                    return LaunchTarget::None;
+                }
+            }
+        }
         if self.folders.is_open() {
             let target = self.folders.current_launch_target();
             let keep_open = matches!(target, LaunchTarget::SystemAction(act) if act.starts_with("store_dl:"));
@@ -824,6 +857,14 @@ impl AppShellState {
         }
     }
 
+    pub fn toggle_context_menu(&mut self) {
+        if self.view_mode == ViewMode::HomeGrid && !self.folders.is_open() && !self.qr_modal_open {
+            self.context_menu_open = !self.context_menu_open;
+            self.context_menu_idx = 0;
+            self.notify_activity();
+        }
+    }
+
     pub fn on_back(&mut self) {
         let now = Instant::now();
         if now.duration_since(self.last_back_press).as_millis() < 350 {
@@ -843,6 +884,11 @@ impl AppShellState {
             return;
         }
         if self.header_focus.take().is_some() {
+            self.focus_energy = 1.0;
+            return;
+        }
+        if self.context_menu_open {
+            self.context_menu_open = false;
             self.focus_energy = 1.0;
             return;
         }

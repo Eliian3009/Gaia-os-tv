@@ -345,11 +345,18 @@ impl Modules90State {
                     crate::audio::trigger_zen_chime();
                 } else if id == 55 {
                     crate::binaural_engine::BINAURAL_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 76 {
+                    crate::renderer::CALIB_PATTERN_MODE.store(
+                        if self.active_flags[idx] { 1 } else { 0 },
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                 } else if id == 79 {
                     crate::pomodoro_focus::POMODORO_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 }
                 let msg = if self.active_flags[idx] { "Module ACTIVÉ" } else { "Module DÉSACTIVÉ" };
                 self.last_status = msg;
+                #[cfg(not(test))]
+                crate::notif_toast::push(&format!("{} : {}", spec.name, msg), crate::notif_toast::NotifKind::Info);
                 (spec.name, msg)
             }
             ModuleKind::Preset => {
