@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub enum DiurnalTheme {
     MontFuji = 0,
     DanDaDan = 1,
+    DanDaDanV2 = 2,
 }
 
 impl DiurnalTheme {
@@ -21,6 +22,7 @@ impl DiurnalTheme {
         match self {
             Self::MontFuji => "Thème : Mont Fuji",
             Self::DanDaDan => "Thème : Dan Da Dan",
+            Self::DanDaDanV2 => "Thème : Dan Da Dan V2",
         }
     }
 
@@ -28,6 +30,7 @@ impl DiurnalTheme {
         match self {
             Self::MontFuji => "diurnal_pc",
             Self::DanDaDan => "diurnal_dandadan_pc",
+            Self::DanDaDanV2 => "diurnal_dandadan_v2_ktx_4k",
         }
     }
 
@@ -35,13 +38,15 @@ impl DiurnalTheme {
         match self {
             Self::MontFuji => "diurnal",
             Self::DanDaDan => "diurnal_dandadan",
+            Self::DanDaDanV2 => "diurnal_dandadan_v2",
         }
     }
 
     pub const fn next(self) -> Self {
         match self {
             Self::MontFuji => Self::DanDaDan,
-            Self::DanDaDan => Self::MontFuji,
+            Self::DanDaDan => Self::DanDaDanV2,
+            Self::DanDaDanV2 => Self::MontFuji,
         }
     }
 }
@@ -57,6 +62,7 @@ pub fn set_diurnal_theme(t: DiurnalTheme) {
 pub fn get_diurnal_theme() -> DiurnalTheme {
     match ACTIVE_DIURNAL_THEME.load(Ordering::Relaxed) {
         1 => DiurnalTheme::DanDaDan,
+        2 => DiurnalTheme::DanDaDanV2,
         _ => DiurnalTheme::MontFuji,
     }
 }

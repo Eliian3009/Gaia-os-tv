@@ -51,5 +51,6 @@ src.bak_*/
 !scripts/package_ktx_release.ps1
 assets/diurnal_ktx_4k/*.ktx
 assets/diurnal_dandadan_ktx_4k/*.ktx
+assets/diurnal_dandadan_v2_ktx_4k/*.ktx
 
 test_*.txt

@@ -108,6 +108,7 @@ impl GaiaBinaryPersist {
         if (self.active_modules_hi & 0x8000_0000) != 0 {
             let t = match (self.active_modules_hi >> 24) & 0x7F {
                 1 => crate::bento_renderer::DiurnalTheme::DanDaDan,
+                2 => crate::bento_renderer::DiurnalTheme::DanDaDanV2,
                 _ => crate::bento_renderer::DiurnalTheme::MontFuji,
             };
             crate::bento_renderer::set_diurnal_theme(t);
