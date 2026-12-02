@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::Arc;
 
-pub static AUDIO_MUTED: AtomicBool = AtomicBool::new(true);
+pub static AUDIO_MUTED: AtomicBool = AtomicBool::new(false);
 pub static MASTER_VOLUME_PCT: AtomicU8 = AtomicU8::new(0);
 pub static NIGHT_DIM_FACTOR_MILLI: AtomicU32 = AtomicU32::new(1000);
 pub static AMBIENT_RAIN_ACTIVE: AtomicBool = AtomicBool::new(false);

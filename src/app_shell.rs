@@ -595,11 +595,14 @@ impl AppShellState {
             if let Some(hf) = self.header_focus {
                 self.header_focus = Some((hf + 2) % 3);
             } else {
-                self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Left);
+                self.selected_tile = crate::tile_config::navigate_bento_custom(self.selected_tile, crate::bento_layout::Dir::Left);
             }
             self.focus_energy = 0.4;
         } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
             self.solar.apply_stick_or_dpad(-1.0, 0.0, 0.0, 0.033);
+        } else if self.view_mode == ViewMode::ChalkboardScreensaver && !self.detail_view.open && crate::renderer::has_now_playing() {
+            crate::ipc_ram::send_abstract_ipc("MEDIA:PREV");
+            crate::notif_toast::push("⏮ Piste précédente", crate::notif_toast::NotifKind::Info);
         } else {
             if self.detail_view.open {
                 self.detail_view.open = false;
@@ -625,11 +628,14 @@ impl AppShellState {
             if let Some(hf) = self.header_focus {
                 self.header_focus = Some((hf + 1) % 3);
             } else {
-                self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Right);
+                self.selected_tile = crate::tile_config::navigate_bento_custom(self.selected_tile, crate::bento_layout::Dir::Right);
             }
             self.focus_energy = 0.4;
         } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
             self.solar.apply_stick_or_dpad(1.0, 0.0, 0.0, 0.033);
+        } else if self.view_mode == ViewMode::ChalkboardScreensaver && !self.detail_view.open && crate::renderer::has_now_playing() {
+            crate::ipc_ram::send_abstract_ipc("MEDIA:NEXT");
+            crate::notif_toast::push("⏭ Piste suivante", crate::notif_toast::NotifKind::Info);
         } else {
             if self.detail_view.open {
                 self.detail_view.open = false;
@@ -651,7 +657,7 @@ impl AppShellState {
 
         if self.view_mode == ViewMode::HomeGrid {
             if self.header_focus.is_none() {
-                let next = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Up);
+                let next = crate::tile_config::navigate_bento_custom(self.selected_tile, crate::bento_layout::Dir::Up);
                 if next == self.selected_tile {
                     // Rangée 1 (0,1,2) → header ; rangée 2 (5,6,7) → rangée 1
                     match self.selected_tile {
@@ -692,7 +698,7 @@ impl AppShellState {
                     _ => 2, // 3D   → Sources TV
                 };
             } else {
-                self.selected_tile = crate::bento_layout::navigate_bento(self.selected_tile, crate::bento_layout::Dir::Down);
+                self.selected_tile = crate::tile_config::navigate_bento_custom(self.selected_tile, crate::bento_layout::Dir::Down);
             }
             self.focus_energy = 0.4;
         } else if self.view_mode == ViewMode::ChalkboardScreensaver && self.detail_view.open && self.selected_note == 6 {
@@ -713,7 +719,10 @@ impl AppShellState {
 
         if self.folders.is_open() {
             let target = self.folders.current_launch_target();
-            self.folders.close();
+            let keep_open = matches!(target, LaunchTarget::SystemAction(act) if act.starts_with("store_dl:"));
+            if !keep_open {
+                self.folders.close();
+            }
             self.pending_launch = target;
             if let LaunchTarget::SystemAction(act) = target {
                 if act == "gaia_globe" || act == "start_globe" {
@@ -727,6 +736,12 @@ impl AppShellState {
         }
 
         if self.view_mode == ViewMode::ChalkboardScreensaver {
+            if !self.detail_view.open && self.selected_note != 6 && crate::renderer::has_now_playing() {
+                crate::ipc_ram::send_abstract_ipc("MEDIA:PLAY_PAUSE");
+                crate::notif_toast::push("⏯ Lecture / Pause", crate::notif_toast::NotifKind::Info);
+                self.focus_energy = 0.7;
+                return LaunchTarget::None;
+            }
             self.detail_view.selected_note = self.selected_note % SCREENSAVER_NOTES.len();
             self.detail_view.open = !self.detail_view.open;
             if self.selected_note == 6 {
@@ -861,7 +876,7 @@ impl AppShellState {
                 _ => [0.7138, 0.7954],
             }
         } else {
-            let r = crate::bento_layout::BENTO_TILES[self.selected_tile.min(crate::bento_layout::BENTO_TILES.len() - 1)].rect;
+            let r = crate::tile_config::effective_rect(self.selected_tile.min(7));
         [r.cx() / 1920.0, r.cy() / 1080.0]
         }
     }

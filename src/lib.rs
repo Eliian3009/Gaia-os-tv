@@ -46,6 +46,8 @@ pub mod wol;
 pub mod shader_hotreload;
 pub mod bento_layout;
 pub mod bento_renderer;
+pub mod tile_config;
+pub mod notif_toast;
 pub mod hud_data;
 pub mod hud_overlay;
 pub mod fail_safe;
@@ -868,6 +870,151 @@ fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /calib/toggle") {
+                let prev = crate::renderer::CALIB_PATTERN_MODE.load(Ordering::Relaxed);
+                let next = (prev + 1) % 3;
+                crate::renderer::CALIB_PATTERN_MODE.store(next, Ordering::Relaxed);
+                let label = match next { 1 => "HDR 10-step + RGBW", 2 => "Grille 4K", _ => "Désactivée" };
+                let json = format!("{{\"ok\":true,\"calib_mode\":{},\"label\":\"{}\"}}", next, label);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/speedtest") {
+                let payload = vec![b'G'; 262_144];
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = s.write_all(hdr.as_bytes());
+                let _ = s.write_all(&payload);
+                return;
+            }
+            else if req_str.contains("GET /api/hdmi") {
+                let raw = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/hdmi_inputs.txt").unwrap_or_default();
+                let entries: Vec<String> = raw.lines().filter_map(|l| {
+                    let (k, v) = l.split_once('|')?;
+                    Some(format!("{{\"port\":\"{}\",\"label\":\"{}\"}}", k.trim(), v.trim().replace('"', "'")))
+                }).collect();
+                let json = format!("{{\"inputs\":[{}]}}", entries.join(","));
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/watch_next") {
+                let raw = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/watch_next.txt").unwrap_or_default();
+                let entries: Vec<String> = raw.lines().take(6).filter_map(|l| {
+                    let (t, u) = l.split_once('|')?;
+                    Some(format!("{{\"title\":\"{}\",\"uri\":\"{}\"}}", t.trim().replace('"', "'"), u.trim().replace('"', "'")))
+                }).collect();
+                let json = format!("{{\"items\":[{}]}}", entries.join(","));
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/boot_status") {
+                let bt_path = if cfg!(target_os = "android") {
+                    "/data/data/org.gaiatv.gaia/files/boot_target.txt"
+                } else {
+                    "boot_target.txt"
+                };
+                let cur = std::fs::read_to_string(bt_path).unwrap_or_default().trim().to_string();
+                let json = format!("{{\"boot_target\":\"{}\"}}", if cur.is_empty() { "off" } else { cur.as_str() });
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/tiles/set") {
+                let id = req_str.split("id=").nth(1).and_then(|v| v.split(|c| c == '&' || c == ' ').next()).and_then(|v| v.parse::<usize>().ok()).unwrap_or(99);
+                let title_raw = req_str.split("title=").nth(1).and_then(|v| v.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next()).unwrap_or("");
+                let title = crate::city_config::url_decode(title_raw);
+                let ok = crate::tile_config::set_tile_title(id, &title);
+                if ok { crate::notif_toast::push(&format!("Tuile {} renommée", id), crate::notif_toast::NotifKind::Success); }
+                let json = format!("{{\"ok\":{}}}", ok);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/tiles/hide") {
+                let id = req_str.split("id=").nth(1).and_then(|v| v.split(|c| c == '&' || c == ' ').next()).and_then(|v| v.parse::<usize>().ok()).unwrap_or(99);
+                let hid = req_str.split("hidden=").nth(1).and_then(|v| v.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next()).unwrap_or("0") == "1";
+                let ok = crate::tile_config::set_tile_hidden(id, hid);
+                if ok { crate::notif_toast::push(if hid { "Tuile masquée" } else { "Tuile affichée" }, crate::notif_toast::NotifKind::Info); }
+                let json = format!("{{\"ok\":{}}}", ok);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/tiles/move") {
+                let id = req_str.split("id=").nth(1).and_then(|v| v.split(|c| c == '&' || c == ' ').next()).and_then(|v| v.parse::<usize>().ok()).unwrap_or(99);
+                let dir = req_str.split("dir=").nth(1).and_then(|v| v.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next()).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+                let ok = crate::tile_config::move_dock_tile(id, dir);
+                if ok { crate::notif_toast::push("Ordre du dock mis à jour", crate::notif_toast::NotifKind::Success); }
+                let json = format!("{{\"ok\":{}}}", ok);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/tiles/reset") {
+                crate::tile_config::reset_all();
+                crate::notif_toast::push("Tuiles réinitialisées", crate::notif_toast::NotifKind::Info);
+                let json = "{\"ok\":true}";
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/tiles") {
+                let json = crate::tile_config::to_json();
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/notify") {
+                let msg_raw = req_str.split("msg=").nth(1).and_then(|v| v.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next()).unwrap_or("");
+                let msg = crate::city_config::url_decode(msg_raw);
+                crate::notif_toast::push(&msg, crate::notif_toast::NotifKind::Info);
+                let json = "{\"ok\":true}";
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/boot") {
+                let target = req_str.split("target=").nth(1)
+                    .and_then(|s| s.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next())
+                    .unwrap_or("");
+                let dec = crate::city_config::url_decode(target);
+                let bt_path = if cfg!(target_os = "android") {
+                    "/data/data/org.gaiatv.gaia/files/boot_target.txt"
+                } else {
+                    "boot_target.txt"
+                };
+                if dec.is_empty() || dec.eq_ignore_ascii_case("off") {
+                    let _ = std::fs::remove_file(bt_path);
+                    crate::notif_toast::push("Boot Direct désactivé", crate::notif_toast::NotifKind::Info);
+                } else {
+                    let _ = std::fs::write(bt_path, dec.trim());
+                    crate::notif_toast::push(&format!("Boot Direct : {}", dec.trim()), crate::notif_toast::NotifKind::Success);
+                }
+                let json = format!("{{\"ok\":true,\"boot_target\":\"{}\"}}", dec.trim().replace('"', "'"));
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/roms") {
                 let json = crate::app_grid::roms_json();
                 let resp = format!(
@@ -1362,6 +1509,29 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='pill p-mint' onclick=\"showHealth()\">🩺 État TV</button>\
                   <button class='pill p-purp' onclick=\"applyProfile('night')\">🌙 Nuit Éco</button>\
                   <button class='pill' onclick=\"applyProfile('std')\">♻️ Standard</button>\
+                  <button class='pill p-gold' onclick=\"toggleCalib()\">🎯 Mire 4K/HDR</button>\
+                  <button class='pill p-cyan' onclick=\"runSpeedtest()\">📶 Test Débit</button>\
+                </div>\
+                <div class='sec-title'>🚀 Boot Direct (Démarrage TV)</div>\
+                <div class='glass' style='margin-top:8px'>\
+                  <select id='bootsel' class='search' style='margin-bottom:8px'>\
+                    <option value='off'>Désactivé (Accueil GAIA-TV)</option>\
+                    <option value='HDMI1'>HDMI 1</option>\
+                    <option value='HDMI2'>HDMI 2</option>\
+                    <option value='HDMI3'>HDMI 3</option>\
+                    <option value='org.smarttube.stable'>SmartTube</option>\
+                    <option value='com.netflix.ninja'>Netflix</option>\
+                    <option value='com.google.android.youtube.tv'>YouTube</option>\
+                    <option value='org.jellyfin.androidtv'>Jellyfin</option>\
+                    <option value='org.xbmc.kodi'>Kodi</option>\
+                    <option value='com.stremio.one'>Stremio</option>\
+                  </select>\
+                  <button class='pill p-gold' onclick='applyBoot()'>🚀 Appliquer Boot Direct</button>\
+                </div>\
+                <div class='sec-title'>🧩 Tuiles HomeGrid (Masquer · Renommer · Réordonner)</div>\
+                <div class='glass' style='margin-top:8px'>\
+                  <div id='tilecfg'></div>\
+                  <button class='pill' style='margin-top:8px;width:100%' onclick='resetTiles()'>♻️ Réinitialiser les tuiles</button>\
                 </div>\
                 <div class='sec-title'>📍 Ville, météo &amp; agenda</div>\
                 <div class='glass' style='margin-top:8px'>\
@@ -1415,7 +1585,7 @@ fn spawn_second_screen_server(tv_ip: String) {
                 </div>\
                 <div class='grid-games' id='ggrid'>{}</div>\
                 </div><div id='toast'></div>\
-                <script>function showHealth(){{fetch('/api/health').then(function(r){{return r.json();}}).then(function(d){{toast('PID '+d.pid+' | '+d.vmrss_kb+' Ko | '+d.theme+(d.ktx_dir?' | KTX OK':' | KTX MANQUANT'));}});}}function toast(msg){{var t=document.getElementById('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(window._tt);window._tt=setTimeout(function(){{t.style.opacity=0;}},1600);}}function cmd(u,lbl){{fetch(u).then(function(){{toast(lbl+' ✓');}});}}function setBtnState(el,on){{if(!el)return;el.classList.toggle('on',!!on);var st=el.querySelector('.st');if(st)st.textContent=on?'ON':'OFF';}}function syncState(){{fetch('/api/convars').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('thm-0'),d.gaia_theme===0);setBtnState(document.getElementById('thm-1'),d.gaia_theme===1);var mods=document.querySelectorAll('[data-cvar]');for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),v=d[k],on=false;if(k==='gaia_eq')on=(v==='Clarté Dialogues');else if(k==='gaia_colorblind')on=(Number(v)>0);else on=!!v;setBtnState(el,on);}}}}).catch(function(){{}});}}function toggleMod(el,lbl){{var next=!el.classList.contains('on'),k=el.getAttribute('data-cvar'),val=el.getAttribute(next?'data-on':'data-off');setBtnState(el,next);fetch('/convar?set='+k+'&val='+val).then(function(){{toast(lbl+(next?' : ON ✓':' : OFF ✓'));syncState();}});}}function setTheme(idx,lbl){{fetch('/convar?set=gaia_theme&val='+idx).then(function(){{toast(lbl+' ✓');syncState();}});}}function disableAllModules(){{var mods=document.querySelectorAll('[data-cvar]');var ps=[];for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),off=el.getAttribute('data-off');setBtnState(el,false);ps.push(fetch('/convar?set='+k+'&val='+off));}}Promise.all(ps).then(function(){{toast('Tous les modules OFF ✓');syncState();}});}}function applyProfile(p){{var cmds=[];if(p==='cinema'){{cmds=[['/nav/scene/cinema'],['gaia_eq','2'],['gaia_virtual_bass','1'],['gaia_drc','0']];}}else if(p==='retro'){{cmds=[['/nav/scene/retro'],['gaia_target_fps','60'],['gaia_eq','0'],['gaia_drc','0']];}}else if(p==='night'){{cmds=[['/nav/scene/night'],['gaia_drc','1'],['gaia_music','1'],['gaia_target_fps','30']];}}else{{cmds=[['/nav/scene/standard'],['gaia_eq','0'],['gaia_drc','0'],['gaia_virtual_bass','0'],['gaia_music','0']];}}var ps=cmds.map(function(c){{return c.length===1?fetch(c[0]):fetch('/convar?set='+c[0]+'&val='+c[1]);}});Promise.all(ps).then(function(){{toast('Profil '+p+' appliqué ✓');syncState();}});}}function loadSky(){{fetch('/api/solar/sky').then(function(r){{return r.json();}}).then(function(s){{var vis=s.planets.filter(function(p){{return p.visible;}}).map(function(p){{return p.name+' '+Math.round(p.alt)+'°';}});var txt='🌕 Lune '+s.moon_pct+'% · 🛰️ ISS '+Math.round(s.iss_alt_qc)+'° (+'+s.iss_next_min+'m max '+s.iss_next_elev+'°) · ☀️ '+s.sun_elev_qc+'°';if(vis.length)txt+='<br>🔭 Visibles ce soir : <b>'+vis.join(' · ')+'</b>';else txt+='<br>🔭 Planètes majeures sous l\\'horizon actuellement';document.getElementById('skysum').innerHTML=txt;drawSkyPolar(s);}}).catch(function(){{}});}}function drawSkyPolar(s){{var cv=document.getElementById('skycanvas');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d'),cx=130,cy=130,R=112;ctx.clearRect(0,0,260,260);ctx.strokeStyle='rgba(148,197,255,0.22)';ctx.lineWidth=1;[0.33,0.66,1].forEach(function(k){{ctx.beginPath();ctx.arc(cx,cy,R*k,0,Math.PI*2);ctx.stroke();}});ctx.fillStyle='#94a3b8';ctx.font='10px sans-serif';ctx.fillText('N',cx-4,cy-R-4);ctx.fillText('S',cx-3,cy+R+11);ctx.fillText('E',cx+R+4,cy+4);ctx.fillText('O',cx-R-12,cy+4);s.planets.forEach(function(p){{if(p.alt<=0)return;var r=R*(90-p.alt)/90,th=(p.az-90)*Math.PI/180,px=cx+r*Math.cos(th),py=cy+r*Math.sin(th);ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(px,py,4,0,Math.PI*2);ctx.fill();ctx.fillStyle='#e2e8f0';ctx.fillText(p.name,px+6,py+3);}});}}function voiceCmd(){{fetch('/api/voice').then(function(r){{return r.json();}}).then(function(d){{toast(d.msg+' ✓');}});}}function startSse(){{if(!window.EventSource)return;var es=new EventSource('/api/events');es.onmessage=function(e){{try{{var d=JSON.parse(e.data);var s=document.getElementById('soc_v'),r=document.getElementById('ram_v'),u=document.getElementById('sun_v');if(s)s.textContent=d.temp.toFixed(1)+'°C';if(r)r.textContent=d.ram+' Mo';if(u)u.textContent=d.sun.toFixed(1)+'°';if(d.store&&d.store.id){{var el=document.getElementById('storestat');if(el)el.innerHTML='⏳ <b>'+d.store.id+'</b> : '+d.store.state+' ('+d.store.pct+'%)';}}}}catch(_){{}}}};}}function wakePc(){{var m=document.getElementById('wolmac').value.trim();var u=m?'/api/wol?mac='+encodeURIComponent(m):'/api/wol';fetch(u).then(function(r){{return r.json();}}).then(function(d){{toast(d.msg+' ✓');}});}}function sendKbd(){{var t=document.getElementById('kbdtxt').value.trim();if(!t){{toast('Saisis un texte');return;}}fetch('/api/kbd?text='+encodeURIComponent(t)).then(function(){{toast('Texte envoyé sur TV ✓');}});}}function castUrl(){{var u=document.getElementById('kbdtxt').value.trim();if(!u||u.indexOf('http')!==0){{toast('URL http(s):// requise');return;}}fetch('/api/cast?url='+encodeURIComponent(u)).then(function(){{toast('Cast lancé sur TV ✓');}});}}function runDiag(){{fetch('/api/toolbox/diag').then(function(r){{return r.json();}}).then(function(d){{toast('SoC '+d.temp_c+'°C · RAM '+d.ram_mb+' Mo · '+d.roms+' ROMs ✓');}});}}window._m90=[];window._fam=0;function setFam(f){{window._fam=f;renderMods90();}}function renderMods90(){{var box=document.getElementById('mod90grid');if(!box)return;var list=window._m90.filter(function(m){{return m.fam===window._fam;}});box.innerHTML=list.map(function(m){{var isTog=(m.kind===0);var badge=isTog?(m.active?'ON':'OFF'):'▶';return '<button class=\"pill mod '+(isTog&&m.active?'on':'')+'\" onclick=\"toggleMod90('+m.id+',\\''+m.name.replace(/'/g,'')+'\\')\"><span>'+m.name+'</span><span class=\"st\">'+badge+'</span></button>';}}).join('');}}function loadWolMac(){{fetch('/api/toolbox/diag').then(function(r){{return r.json();}}).then(function(d){{var inp=document.getElementById('wolmac');if(inp&&d.wol_mac&&!inp.value)inp.value=d.wol_mac;}}).catch(function(){{}});}}function loadMods90(){{fetch('/api/modules90').then(function(r){{return r.json();}}).then(function(arr){{window._m90=arr;renderMods90();}}).catch(function(){{}});}}function toggleMod90(id,nm){{fetch('/api/modules90/toggle?id='+id).then(function(){{toast(nm+' ✓');setTimeout(loadMods90,180);}});}}function loadStore(){{fetch('/api/store').then(function(r){{return r.json();}}).then(function(arr){{var box=document.getElementById('storegrid');if(!box)return;box.innerHTML=arr.map(function(a){{var badge=a.installed?'<span class=\"st\">Installé ✓</span>':'<span class=\"st\">⬇ DL</span>';return '<button class=\"pill mod '+(a.installed?'on':'p-cyan')+'\" onclick=\"dlStore(\\''+a.id+'\\',\\''+a.name+'\\')\"><span><b>'+a.name+'</b><br><small style=\"color:#94a3b8;font-size:10px\">'+a.cat+'</small></span>'+badge+'</button>';}}).join('');}}).catch(function(){{}});}}function dlStore(id,nm){{toast('Téléchargement '+nm+'...');fetch('/api/store/dl?id='+id).then(function(r){{return r.json();}}).then(function(d){{toast(d.msg+' ✓');pollStore();}});}}function pollStore(){{var n=0;var iv=setInterval(function(){{n++;fetch('/api/store/status').then(function(r){{return r.json();}}).then(function(s){{var el=document.getElementById('storestat');if(el&&s.id)el.innerHTML='⏳ <b>'+s.id+'</b> : '+s.state+' ('+s.pct+'%) — '+s.msg;if(s.state==='done'||s.state==='error'||n>40){{clearInterval(iv);loadStore();scanRoms();}}}}).catch(function(){{clearInterval(iv);}});}},1500);}}function scanRoms(){{fetch('/api/roms').then(function(r){{return r.json();}}).then(function(arr){{var box=document.getElementById('romlist');if(!arr.length){{box.innerHTML='<div class=\"tip\">Aucune ROM/WAD détectée</div>';return;}}box.innerHTML=arr.slice(0,12).map(function(x){{return '<button class=\"gbtn\" style=\"border-left:4px solid #38bdf8\" onclick=\"cmd(\\'/api/launch_path?path='+encodeURIComponent(x.path)+'\\',\\''+x.title+'\\')\"><b>'+x.title+'</b><small>'+x.system+' · '+x.size_kb+' Ko</small></button>';}}).join('');toast(arr.length+' ROMs/WADs détectées ✓');}}).catch(function(){{}});}}function uploadRom(){{var inp=document.getElementById('romfile');if(!inp.files||!inp.files[0]){{toast('Choisis un fichier d\\'abord');return;}}var f=inp.files[0];toast('Envoi de '+f.name+'...');fetch('/api/upload?name='+encodeURIComponent(f.name),{{method:'POST',body:f}}).then(function(r){{return r.json();}}).then(function(d){{if(d.ok){{toast(f.name+' envoyé ('+Math.round(d.bytes/1024)+' Ko) ✓');scanRoms();}}else{{toast('Format non supporté');}}}}).catch(function(){{toast('Erreur transfert');}});}}function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}syncState();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();startSse();function applyCity(){{var p=document.getElementById('citysel').value.split('|');var e=document.getElementById('cityemail').value;var u='/city/set?name='+p[0]+'&lat='+p[1]+'&lon='+p[2]+'&tz='+p[3]+(e?'&email='+encodeURIComponent(e):'');fetch(u).then(function(r){{return r.json();}}).then(function(d){{toast('Ville : '+p[0]+' ✓');}});}}</script>\
+                <script>function showHealth(){{fetch('/api/health').then(function(r){{return r.json();}}).then(function(d){{toast('PID '+d.pid+' | '+d.vmrss_kb+' Ko | '+d.theme+(d.ktx_dir?' | KTX OK':' | KTX MANQUANT'));}});}}function toggleCalib(){{fetch('/calib/toggle').then(function(r){{return r.json();}}).then(function(d){{toast('Mire : '+d.label);}});}}function runSpeedtest(){{var t0=performance.now();fetch('/api/speedtest').then(function(r){{return r.arrayBuffer();}}).then(function(b){{var ms=Math.max(1,performance.now()-t0);var mbps=((b.byteLength*8)/(ms*1000)).toFixed(1);toast('Débit LAN TV : '+mbps+' Mbps ✓');}});}}function toast(msg){{var t=document.getElementById('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(window._tt);window._tt=setTimeout(function(){{t.style.opacity=0;}},1600);}}function cmd(u,lbl){{fetch(u).then(function(){{toast(lbl+' ✓');}});}}function setBtnState(el,on){{if(!el)return;el.classList.toggle('on',!!on);var st=el.querySelector('.st');if(st)st.textContent=on?'ON':'OFF';}}function syncState(){{fetch('/api/convars').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('thm-0'),d.gaia_theme===0);setBtnState(document.getElementById('thm-1'),d.gaia_theme===1);var mods=document.querySelectorAll('[data-cvar]');for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),v=d[k],on=false;if(k==='gaia_eq')on=(v==='Clarté Dialogues');else if(k==='gaia_colorblind')on=(Number(v)>0);else on=!!v;setBtnState(el,on);}}}}).catch(function(){{}});}}function toggleMod(el,lbl){{var next=!el.classList.contains('on'),k=el.getAttribute('data-cvar'),val=el.getAttribute(next?'data-on':'data-off');setBtnState(el,next);fetch('/convar?set='+k+'&val='+val).then(function(){{toast(lbl+(next?' : ON ✓':' : OFF ✓'));syncState();}});}}function setTheme(idx,lbl){{fetch('/convar?set=gaia_theme&val='+idx).then(function(){{toast(lbl+' ✓');syncState();}});}}function disableAllModules(){{var mods=document.querySelectorAll('[data-cvar]');var ps=[];for(var i=0;i<mods.length;i++){{var el=mods[i],k=el.getAttribute('data-cvar'),off=el.getAttribute('data-off');setBtnState(el,false);ps.push(fetch('/convar?set='+k+'&val='+off));}}Promise.all(ps).then(function(){{toast('Tous les modules OFF ✓');syncState();}});}}function applyProfile(p){{var cmds=[];if(p==='cinema'){{cmds=[['/nav/scene/cinema'],['gaia_eq','2'],['gaia_virtual_bass','1'],['gaia_drc','0']];}}else if(p==='retro'){{cmds=[['/nav/scene/retro'],['gaia_target_fps','60'],['gaia_eq','0'],['gaia_drc','0']];}}else if(p==='night'){{cmds=[['/nav/scene/night'],['gaia_drc','1'],['gaia_music','1'],['gaia_target_fps','30']];}}else{{cmds=[['/nav/scene/standard'],['gaia_eq','0'],['gaia_drc','0'],['gaia_virtual_bass','0'],['gaia_music','0']];}}var ps=cmds.map(function(c){{return c.length===1?fetch(c[0]):fetch('/convar?set='+c[0]+'&val='+c[1]);}});Promise.all(ps).then(function(){{toast('Profil '+p+' appliqué ✓');syncState();}});}}function loadSky(){{fetch('/api/solar/sky').then(function(r){{return r.json();}}).then(function(s){{var vis=s.planets.filter(function(p){{return p.visible;}}).map(function(p){{return p.name+' '+Math.round(p.alt)+'°';}});var txt='🌕 Lune '+s.moon_pct+'% · 🛰️ ISS '+Math.round(s.iss_alt_qc)+'° (+'+s.iss_next_min+'m max '+s.iss_next_elev+'°) · ☀️ '+s.sun_elev_qc+'°';if(vis.length)txt+='<br>🔭 Visibles ce soir : <b>'+vis.join(' · ')+'</b>';else txt+='<br>🔭 Planètes majeures sous l\\'horizon actuellement';document.getElementById('skysum').innerHTML=txt;drawSkyPolar(s);}}).catch(function(){{}});}}function drawSkyPolar(s){{var cv=document.getElementById('skycanvas');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d'),cx=130,cy=130,R=112;ctx.clearRect(0,0,260,260);ctx.strokeStyle='rgba(148,197,255,0.22)';ctx.lineWidth=1;[0.33,0.66,1].forEach(function(k){{ctx.beginPath();ctx.arc(cx,cy,R*k,0,Math.PI*2);ctx.stroke();}});ctx.fillStyle='#94a3b8';ctx.font='10px sans-serif';ctx.fillText('N',cx-4,cy-R-4);ctx.fillText('S',cx-3,cy+R+11);ctx.fillText('E',cx+R+4,cy+4);ctx.fillText('O',cx-R-12,cy+4);s.planets.forEach(function(p){{if(p.alt<=0)return;var r=R*(90-p.alt)/90,th=(p.az-90)*Math.PI/180,px=cx+r*Math.cos(th),py=cy+r*Math.sin(th);ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(px,py,4,0,Math.PI*2);ctx.fill();ctx.fillStyle='#e2e8f0';ctx.fillText(p.name,px+6,py+3);}});}}function voiceCmd(){{fetch('/api/voice').then(function(r){{return r.json();}}).then(function(d){{toast(d.msg+' ✓');}});}}function startSse(){{if(!window.EventSource)return;var es=new EventSource('/api/events');es.onmessage=function(e){{try{{var d=JSON.parse(e.data);var s=document.getElementById('soc_v'),r=document.getElementById('ram_v'),u=document.getElementById('sun_v');if(s)s.textContent=d.temp.toFixed(1)+'°C';if(r)r.textContent=d.ram+' Mo';if(u)u.textContent=d.sun.toFixed(1)+'°';if(d.store&&d.store.id){{var el=document.getElementById('storestat');if(el)el.innerHTML='⏳ <b>'+d.store.id+'</b> : '+d.store.state+' ('+d.store.pct+'%)';}}}}catch(_){{}}}};}}function wakePc(){{var m=document.getElementById('wolmac').value.trim();var u=m?'/api/wol?mac='+encodeURIComponent(m):'/api/wol';fetch(u).then(function(r){{return r.json();}}).then(function(d){{toast(d.msg+' ✓');}});}}function sendKbd(){{var t=document.getElementById('kbdtxt').value.trim();if(!t){{toast('Saisis un texte');return;}}fetch('/api/kbd?text='+encodeURIComponent(t)).then(function(){{toast('Texte envoyé sur TV ✓');}});}}function castUrl(){{var u=document.getElementById('kbdtxt').value.trim();if(!u||u.indexOf('http')!==0){{toast('URL http(s):// requise');return;}}fetch('/api/cast?url='+encodeURIComponent(u)).then(function(){{toast('Cast lancé sur TV ✓');}});}}function runDiag(){{fetch('/api/toolbox/diag').then(function(r){{return r.json();}}).then(function(d){{toast('SoC '+d.temp_c+'°C · RAM '+d.ram_mb+' Mo · '+d.roms+' ROMs ✓');}});}}window._m90=[];window._fam=0;function setFam(f){{window._fam=f;renderMods90();}}function renderMods90(){{var box=document.getElementById('mod90grid');if(!box)return;var list=window._m90.filter(function(m){{return m.fam===window._fam;}});box.innerHTML=list.map(function(m){{var isTog=(m.kind===0);var badge=isTog?(m.active?'ON':'OFF'):'▶';return '<button class=\"pill mod '+(isTog&&m.active?'on':'')+'\" onclick=\"toggleMod90('+m.id+',\\''+m.name.replace(/'/g,'')+'\\')\"><span>'+m.name+'</span><span class=\"st\">'+badge+'</span></button>';}}).join('');}}function loadWolMac(){{fetch('/api/toolbox/diag').then(function(r){{return r.json();}}).then(function(d){{var inp=document.getElementById('wolmac');if(inp&&d.wol_mac&&!inp.value)inp.value=d.wol_mac;}}).catch(function(){{}});}}function loadMods90(){{fetch('/api/modules90').then(function(r){{return r.json();}}).then(function(arr){{window._m90=arr;renderMods90();}}).catch(function(){{}});}}function toggleMod90(id,nm){{fetch('/api/modules90/toggle?id='+id).then(function(){{toast(nm+' ✓');setTimeout(loadMods90,180);}});}}function loadStore(){{fetch('/api/store').then(function(r){{return r.json();}}).then(function(arr){{var box=document.getElementById('storegrid');if(!box)return;box.innerHTML=arr.map(function(a){{var badge=a.installed?'<span class=\"st\">Installé ✓</span>':'<span class=\"st\">⬇ DL</span>';return '<button class=\"pill mod '+(a.installed?'on':'p-cyan')+'\" onclick=\"dlStore(\\''+a.id+'\\',\\''+a.name+'\\')\"><span><b>'+a.name+'</b><br><small style=\"color:#94a3b8;font-size:10px\">'+a.cat+'</small></span>'+badge+'</button>';}}).join('');}}).catch(function(){{}});}}function dlStore(id,nm){{toast('Téléchargement '+nm+'...');fetch('/api/store/dl?id='+id).then(function(r){{return r.json();}}).then(function(d){{toast(d.msg+' ✓');pollStore();}});}}function pollStore(){{var n=0;var iv=setInterval(function(){{n++;fetch('/api/store/status').then(function(r){{return r.json();}}).then(function(s){{var el=document.getElementById('storestat');if(el&&s.id)el.innerHTML='⏳ <b>'+s.id+'</b> : '+s.state+' ('+s.pct+'%) — '+s.msg;if(s.state==='done'||s.state==='error'||n>40){{clearInterval(iv);loadStore();scanRoms();}}}}).catch(function(){{clearInterval(iv);}});}},1500);}}function scanRoms(){{fetch('/api/roms').then(function(r){{return r.json();}}).then(function(arr){{var box=document.getElementById('romlist');if(!arr.length){{box.innerHTML='<div class=\"tip\">Aucune ROM/WAD détectée</div>';return;}}box.innerHTML=arr.slice(0,12).map(function(x){{return '<button class=\"gbtn\" style=\"border-left:4px solid #38bdf8\" onclick=\"cmd(\\'/api/launch_path?path='+encodeURIComponent(x.path)+'\\',\\''+x.title+'\\')\"><b>'+x.title+'</b><small>'+x.system+' · '+x.size_kb+' Ko</small></button>';}}).join('');toast(arr.length+' ROMs/WADs détectées ✓');}}).catch(function(){{}});}}function uploadRom(){{var inp=document.getElementById('romfile');if(!inp.files||!inp.files[0]){{toast('Choisis un fichier d\\'abord');return;}}var f=inp.files[0];toast('Envoi de '+f.name+'...');fetch('/api/upload?name='+encodeURIComponent(f.name),{{method:'POST',body:f}}).then(function(r){{return r.json();}}).then(function(d){{if(d.ok){{toast(f.name+' envoyé ('+Math.round(d.bytes/1024)+' Ko) ✓');scanRoms();}}else{{toast('Format non supporté');}}}}).catch(function(){{toast('Erreur transfert');}});}}function filterGames(){{var q=document.getElementById('gsearch').value.toLowerCase();var btns=document.querySelectorAll('#ggrid .gbtn');for(var i=0;i<btns.length;i++){{btns[i].style.display=btns[i].innerText.toLowerCase().indexOf(q)>=0?'flex':'none';}}}}syncState();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();startSse();function loadBootStatus(){{fetch('/api/boot_status').then(function(r){{return r.json();}}).then(function(d){{var sel=document.getElementById('bootsel');if(sel&&d.boot_target)sel.value=d.boot_target;}}).catch(function(){{}});}}function applyBoot(){{var v=document.getElementById('bootsel').value;fetch('/api/boot?target='+encodeURIComponent(v)).then(function(r){{return r.json();}}).then(function(){{toast('Boot Direct : '+v+' ✓');}});}}function loadTiles(){{fetch('/api/tiles').then(function(r){{return r.json();}}).then(function(arr){{var box=document.getElementById('tilecfg');if(!box)return;box.innerHTML=arr.map(function(t){{var mv=t.dock_pos>=0?'<button class=\"pill\" style=\"padding:4px 8px\" onclick=\"moveTile('+t.id+',-1)\">◀</button><button class=\"pill\" style=\"padding:4px 8px\" onclick=\"moveTile('+t.id+',1)\">▶</button>':'';return '<div style=\"display:flex;gap:6px;align-items:center;margin-bottom:6px\"><input id=\"tn_'+t.id+'\" class=\"search\" style=\"margin:0;flex:1;padding:6px 8px\" value=\"'+t.title.replace(/\"/g,'&quot;')+'\"><button class=\"pill p-cyan\" style=\"padding:4px 8px\" onclick=\"renameTile('+t.id+')\">💾</button>'+mv+'<button class=\"pill '+(t.hidden?'':'on')+'\" style=\"padding:4px 8px\" onclick=\"toggleTile('+t.id+','+(!t.hidden?1:0)+')\">'+(t.hidden?'Masqué':'Visible')+'</button></div>';}}).join('');}}).catch(function(){{}});}}function renameTile(id){{var v=document.getElementById('tn_'+id).value;fetch('/api/tiles/set?id='+id+'&title='+encodeURIComponent(v)).then(function(){{toast('Tuile renommée ✓');loadTiles();}});}}function toggleTile(id,hid){{fetch('/api/tiles/hide?id='+id+'&hidden='+hid).then(function(r){{return r.json();}}).then(function(d){{if(!d.ok)toast('Au moins 1 tuile requise');else toast(hid?'Tuile masquée ✓':'Tuile affichée ✓');loadTiles();}});}}function moveTile(id,dir){{fetch('/api/tiles/move?id='+id+'&dir='+dir).then(function(){{toast('Ordre mis à jour ✓');loadTiles();}});}}function resetTiles(){{fetch('/api/tiles/reset').then(function(){{toast('Tuiles réinitialisées ✓');loadTiles();}});}}function applyCity(){{var p=document.getElementById('citysel').value.split('|');var e=document.getElementById('cityemail').value;var u='/city/set?name='+p[0]+'&lat='+p[1]+'&lon='+p[2]+'&tz='+p[3]+(e?'&email='+encodeURIComponent(e):'');fetch(u).then(function(r){{return r.json();}}).then(function(d){{toast('Ville : '+p[0]+' ✓');}});}}</script>\
                 </body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
             );
@@ -1538,6 +1708,20 @@ fn android_main_impl(app: AndroidApp) {
         }
     }
 
+    let boot_target_path = if cfg!(target_os = "android") {
+        "/data/data/org.gaiatv.gaia/files/boot_target.txt"
+    } else {
+        "boot_target.txt"
+    };
+    let pending_boot_target = if pending_autorun_wad.is_none() {
+        std::fs::read_to_string(boot_target_path)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+
     let mut grid_state = AppGridState::default();
     grid_state.col = init_col;
     grid_state.row = init_row;
@@ -1614,6 +1798,7 @@ fn android_main_impl(app: AndroidApp) {
         in_doom_fps: false,
         active_wad_path: None,
         pending_autorun_wad,
+        pending_boot_target,
         game_hub: GameHubState::default(),
         radial_state: crate::radial_ui::RadialInterfaceState::default(),
         idle_watcher: crate::chalkboard_news::RemoteIdleWatcher::new(120.0),
@@ -1668,6 +1853,7 @@ struct GaiaApp {
     in_doom_fps: bool,
     active_wad_path: Option<&'static str>,
     pending_autorun_wad: Option<String>,
+    pending_boot_target: Option<String>,
     game_hub: GameHubState,
     radial_state: crate::radial_ui::RadialInterfaceState,
     idle_watcher: crate::chalkboard_news::RemoteIdleWatcher,
@@ -1901,6 +2087,50 @@ struct GaiaState {
     hour_f_loc: Option<glow::UniformLocation>,
     season_loc: Option<glow::UniformLocation>,
     night_mode_loc: Option<glow::UniformLocation>,
+}
+
+#[cfg(target_os = "android")]
+mod vsync_choreographer {
+    use core::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static VSYNC_READY: AtomicBool = AtomicBool::new(true);
+    static VSYNC_POSTED: AtomicBool = AtomicBool::new(false);
+
+    #[link(name = "android")]
+    extern "C" {
+        fn AChoreographer_getInstance() -> *mut c_void;
+        fn AChoreographer_postFrameCallback(
+            choreographer: *mut c_void,
+            callback: extern "C" fn(frame_time_nanos: libc::c_long, data: *mut c_void),
+            data: *mut c_void,
+        );
+    }
+
+    extern "C" fn on_vsync_frame(_frame_time_nanos: libc::c_long, _data: *mut c_void) {
+        VSYNC_POSTED.store(false, Ordering::Release);
+        VSYNC_READY.store(true, Ordering::Release);
+    }
+
+    pub fn post_next_frame() {
+        if VSYNC_POSTED.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        unsafe {
+            let ch = AChoreographer_getInstance();
+            if !ch.is_null() {
+                AChoreographer_postFrameCallback(ch, on_vsync_frame, core::ptr::null_mut());
+            } else {
+                VSYNC_POSTED.store(false, Ordering::Release);
+                VSYNC_READY.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn take_ready() -> bool {
+        VSYNC_READY.swap(false, Ordering::AcqRel)
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -3152,6 +3382,18 @@ impl GaiaApp {
         self.meathook[2] = (self.meathook[2] * (1.0 - 4.5 * dt)).max(0.0);
         self.impact_flash = (self.impact_flash - 5.5 * dt).max(0.0);
 
+        if self.frame_counter == 10 {
+            if let Some(bt) = self.pending_boot_target.take() {
+                log::info!("GAIA-BOOT-DIRECT : Lancement automatique -> '{}'", bt);
+                let leaked: &'static str = Box::leak(bt.clone().into_boxed_str());
+                if bt.to_ascii_uppercase().starts_with("HDMI") {
+                    self.handle_launch_target(crate::spatial_os::LaunchTarget::TvSource(leaked));
+                } else {
+                    self.handle_launch_target(crate::spatial_os::LaunchTarget::AndroidApp(leaked));
+                }
+            }
+        }
+
         let Some(s) = &mut self.state else { return; };
 
         if let Some(target_wad) = self.pending_autorun_wad.take() {
@@ -3169,8 +3411,7 @@ impl GaiaApp {
             let t_now = self.start_time.elapsed().as_secs_f32();
             unsafe { s.doom_fps.draw_frame(&s.gl, t_now, Some(s.hd_tex)); }
             let _ = s.egl.swap_buffers(s.egl_display, s.egl_surface);
-            if let Some(w) = &self.window { w.request_redraw(); }
-            // Cadence geree par VSync materielle EGL (60 Hz)
+            vsync_choreographer::post_next_frame();
             return;
         }
 
@@ -3331,10 +3572,9 @@ impl GaiaApp {
         }
 
         let _ = s.egl.swap_buffers(s.egl_display, s.egl_surface);
-        if let Some(w) = &self.window { w.request_redraw(); }
+        vsync_choreographer::post_next_frame();
 
-        // 1. Cadence VSync matérielle 60 Hz fluide (Zéro blocage sleep sur animation de la Terre)
-        // La Terre 3D tourne en temps réel à 60 FPS constants sans saccades ni micro-pauses.
+        // Cadence VSync matérielle via AChoreographer (60 Hz) sans busy-wait Poll.
     }
 }
 
@@ -3445,6 +3685,7 @@ impl ApplicationHandler for GaiaApp {
             event_loop.set_control_flow(ControlFlow::WaitUntil(next_tick));
             return;
         }
+        // Pendant l'activité (0-10s) ou animations : eglSwapInterval(1) assure la VSync 60 Hz sans sleep supplémentaire
         event_loop.set_control_flow(ControlFlow::Poll);
         if let Some(w) = &self.window {
             w.request_redraw();

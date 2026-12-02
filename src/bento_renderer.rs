@@ -798,7 +798,6 @@ pub struct GlassUniforms {
 // ─── Renderer Bento Complet ──────────────────────────────────────────────────
 pub struct BentoRenderer {
     base_dir: String,
-    scratch: Box<[u8]>,
     bg_tex: [glow::Texture; 2],
     loaded_idx: [usize; 2],
     loaded_theme: DiurnalTheme,
@@ -967,12 +966,6 @@ impl BentoRenderer {
             u_tint_alpha: gl.get_uniform_location(prog_glass, "u_tint_alpha"),
         };
 
-        let scratch_size = if cfg!(target_os = "android") {
-            KTX_ETC2_4K_BYTES
-        } else {
-            PC_BG_BYTES
-        };
-
         let torii_tex = load_rgba_texture(
             gl,
             &[
@@ -1039,7 +1032,6 @@ impl BentoRenderer {
 
         Ok(Self {
             base_dir: base_dir.to_owned(),
-            scratch: vec![0u8; scratch_size].into_boxed_slice(),
             bg_tex,
             loaded_idx: [usize::MAX, usize::MAX],
             loaded_theme: DiurnalTheme::MontFuji,
@@ -1144,7 +1136,20 @@ impl BentoRenderer {
             self.loaded_idx[0] = idx_a;
             tex_changed = true;
         }
-        if idx_b != self.loaded_idx[1] && self.upload_ktx(gl, self.bg_tex[1], DIURNAL_PHASES[idx_b].file).is_ok() {
+        if weight < 0.02 && cfg!(target_os = "android") {
+            if self.loaded_idx[1] != usize::MAX {
+                let tiny_etc2 = [0u8; 8];
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.bg_tex[1]));
+                gl.compressed_tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::COMPRESSED_RGB8_ETC2 as i32,
+                    4, 4, 0, 8,
+                    &tiny_etc2,
+                );
+                self.loaded_idx[1] = usize::MAX;
+            }
+        } else if idx_b != self.loaded_idx[1] && self.upload_ktx(gl, self.bg_tex[1], DIURNAL_PHASES[idx_b].file).is_ok() {
             self.loaded_idx[1] = idx_b;
             tex_changed = true;
         }
@@ -1259,14 +1264,26 @@ impl BentoRenderer {
         gl.bind_vertex_array(Some(self.quad_vao));
         self.draw_card(gl, &TOP_BAR_SPEC, 0.0, [0.0, 0.0], alpha);
 
-        for (i, spec) in MAIN_CARDS.iter().enumerate() {
+        for (i, base_spec) in MAIN_CARDS.iter().enumerate() {
+            if crate::tile_config::is_hidden(i) { continue; }
+            let er = crate::tile_config::effective_rect(i);
+            let spec = BentoCardSpec {
+                center: [er.cx(), er.cy()],
+                half: [er.w * 0.5, er.h * 0.5],
+                radius: base_spec.radius,
+                is_subtile: base_spec.is_subtile,
+            };
             let f = self.focus_springs[i].pos.clamp(0.0, 1.0);
             let tilt = [-dpad_dir[1] * 0.06 * f, dpad_dir[0] * 0.06 * f];
-            self.draw_card(gl, spec, f, tilt, alpha);
+            self.draw_card(gl, &spec, f, tilt, alpha);
         }
 
-        for sub in &SUB_CARDS {
-            self.draw_card(gl, sub, 0.0, [0.0, 0.0], (alpha + 0.07).min(0.32));
+        if !crate::tile_config::is_hidden(5) {
+            let mod_r = crate::tile_config::effective_rect(5);
+            let sub0 = BentoCardSpec { center: [mod_r.x + 76.0, mod_r.y + 57.0], half: [66.0, 25.0], radius: 9.0, is_subtile: true };
+            let sub1 = BentoCardSpec { center: [mod_r.x + 76.0, mod_r.y + 115.0], half: [66.0, 25.0], radius: 9.0, is_subtile: true };
+            self.draw_card(gl, &sub0, 0.0, [0.0, 0.0], (alpha + 0.07).min(0.32));
+            self.draw_card(gl, &sub1, 0.0, [0.0, 0.0], (alpha + 0.07).min(0.32));
         }
 
         gl.bind_vertex_array(None);
@@ -1371,7 +1388,8 @@ impl BentoRenderer {
             ];
             for path in &candidates {
                 if let Ok(mut f) = File::open(path) {
-                    if f.read_exact(&mut self.scratch[..PC_BG_BYTES]).is_ok() {
+                    let mut tmp = vec![0u8; PC_BG_BYTES];
+                    if f.read_exact(&mut tmp).is_ok() {
                         gl.bind_texture(glow::TEXTURE_2D, Some(tex_id));
                         gl.tex_image_2d(
                             glow::TEXTURE_2D,
@@ -1382,7 +1400,7 @@ impl BentoRenderer {
                             0,
                             glow::RGB,
                             glow::UNSIGNED_BYTE,
-                            Some(&self.scratch[..PC_BG_BYTES]),
+                            Some(&tmp),
                         );
                         gl.generate_mipmap(glow::TEXTURE_2D);
                         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR as i32);
@@ -1451,27 +1469,49 @@ impl BentoRenderer {
                 return Err(err);
             }
         };
-        let mut kv_buf = [0u8; 4];
-        f.seek(SeekFrom::Start(60))?;
-        f.read_exact(&mut kv_buf)?;
-        let kv_len = u32::from_le_bytes(kv_buf) as u64;
-        f.seek(SeekFrom::Start(64 + kv_len + 4))?;
-        f.read_exact(&mut self.scratch[..KTX_ETC2_4K_BYTES])?;
+        let mut hdr = [0u8; 64];
+        f.read_exact(&mut hdr)?;
+        let ktx_w = u32::from_le_bytes([hdr[36], hdr[37], hdr[38], hdr[39]]) as i32;
+        let ktx_h = u32::from_le_bytes([hdr[40], hdr[41], hdr[42], hdr[43]]) as i32;
+        let kv_len = u32::from_le_bytes([hdr[60], hdr[61], hdr[62], hdr[63]]) as u64;
+        let w = if ktx_w > 0 { ktx_w } else { BG_W };
+        let h = if ktx_h > 0 { ktx_h } else { BG_H };
+        let mut sz_buf = [0u8; 4];
+        f.seek(SeekFrom::Start(64 + kv_len))?;
+        f.read_exact(&mut sz_buf)?;
+        let raw_sz = u32::from_le_bytes(sz_buf) as usize;
+        let expected_etc2 = (((w / 4).max(1)) * ((h / 4).max(1)) * 8) as usize;
+        let img_len = if raw_sz > 0 && raw_sz <= KTX_ETC2_4K_BYTES { raw_sz } else { expected_etc2 };
+        let mut ktx_buf = vec![0u8; img_len];
+        f.read_exact(&mut ktx_buf)?;
 
         gl.bind_texture(glow::TEXTURE_2D, Some(tex_id));
-        gl.compressed_tex_sub_image_2d(
-            glow::TEXTURE_2D,
-            0, 0, 0,
-            BG_W, BG_H,
-            glow::COMPRESSED_RGB8_ETC2,
-            glow::CompressedPixelUnpackData::Slice(&self.scratch[..KTX_ETC2_4K_BYTES]),
-        );
+        if w == BG_W && h == BG_H && img_len == KTX_ETC2_4K_BYTES {
+            gl.compressed_tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0, 0, 0,
+                w, h,
+                glow::COMPRESSED_RGB8_ETC2,
+                glow::CompressedPixelUnpackData::Slice(&ktx_buf),
+            );
+        } else {
+            gl.compressed_tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::COMPRESSED_RGB8_ETC2 as i32,
+                w, h,
+                0,
+                img_len as i32,
+                &ktx_buf,
+            );
+        }
+        drop(ktx_buf);
         let err = gl.get_error();
         if err != glow::NO_ERROR {
-            log::error!("BENTO-KTX: Erreur OpenGL après compressed_tex_sub_image_2d ETC2: 0x{:04X}", err);
+            log::error!("BENTO-KTX: Erreur OpenGL après upload ETC2 ({}x{}): 0x{:04X}", w, h, err);
         } else {
             self.has_textures = true;
-            log::info!("BENTO-KTX: Texture chargée avec succès -> {} (4K ETC2)", filename);
+            log::info!("BENTO-KTX: Texture chargée avec succès -> {} ({}x{} ETC2)", filename, w, h);
         }
         Ok(())
     }
@@ -1479,6 +1519,20 @@ impl BentoRenderer {
     #[inline]
     pub fn blur_tex(&self) -> glow::Texture {
         self.blur_tex[0]
+    }
+
+    pub unsafe fn blit_tex(&self, gl: &glow::Context, tex: glow::Texture, vp_w: i32, vp_h: i32) {
+        gl.disable(glow::BLEND);
+        gl.disable(glow::DEPTH_TEST);
+        gl.viewport(0, 0, vp_w, vp_h);
+        gl.use_program(Some(self.prog_blit));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        if let Some(l) = self.u_blit_src.as_ref() {
+            gl.uniform_1_i32(Some(l), 0);
+        }
+        gl.bind_vertex_array(Some(self.quad_vao));
+        gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
     }
 }
 

@@ -140,8 +140,9 @@ public class MainActivity extends NativeActivity {
         startLiveDailyNewsWorker();
         exportAppIconsAtlasAndMedia();
         setupHdmiPipPreview();
-        exportAllInstalledTvApps();
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::exportAllInstalledTvApps, 3500);
         syncWatchNextPrograms();
+        exportHdmiInputs();
         initAudioFocusManager();
         detectAndPushAvCapabilities();
     }
@@ -1177,7 +1178,8 @@ public class MainActivity extends NativeActivity {
                 int total = conn.getContentLength();
                 java.io.File outDir = isWad
                     ? new java.io.File(getFilesDir(), "wads")
-                    : new java.io.File("/sdcard/Download");
+                    : getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
+                if (outDir == null) outDir = new java.io.File(getFilesDir(), "apks");
                 if (!outDir.exists()) outDir.mkdirs();
                 java.io.File outFile = new java.io.File(outDir, fileName);
                 try (java.io.InputStream in = conn.getInputStream();
@@ -1214,17 +1216,8 @@ public class MainActivity extends NativeActivity {
                     outFile.delete();
                     writeStoreStatus(id, "done", 100, "WAD installé dans GAIA");
                 } else if (!isWad && fileName.toLowerCase().endsWith(".apk")) {
-                    writeStoreStatus(id, "done", 100, "APK prêt : " + outFile.getAbsolutePath());
-                    try {
-                        android.os.StrictMode.VmPolicy.Builder builder = new android.os.StrictMode.VmPolicy.Builder();
-                        android.os.StrictMode.setVmPolicy(builder.build());
-                        Intent inst = new Intent(Intent.ACTION_VIEW);
-                        inst.setDataAndType(Uri.fromFile(outFile), "application/vnd.android.package-archive");
-                        inst.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(inst);
-                    } catch (Throwable ex) {
-                        Log.w(TAG, "GAIA-STORE-INSTALL-ERR: " + ex.getMessage());
-                    }
+                    writeStoreStatus(id, "done", 100, "Installation de " + fileName + "...");
+                    installApkViaPackageInstaller(id, outFile);
                 } else {
                     writeStoreStatus(id, "done", 100, "Téléchargé");
                 }
@@ -1234,6 +1227,58 @@ public class MainActivity extends NativeActivity {
                 writeStoreStatus(id, "error", 0, e.getMessage() != null ? e.getMessage() : "Erreur réseau");
             }
         }, "gaia-store-dl").start();
+    }
+
+    private void installApkViaPackageInstaller(String id, java.io.File apkFile) {
+        try {
+            android.content.pm.PackageInstaller pi = getPackageManager().getPackageInstaller();
+            android.content.pm.PackageInstaller.SessionParams params =
+                new android.content.pm.PackageInstaller.SessionParams(
+                    android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            int sessionId = pi.createSession(params);
+            try (android.content.pm.PackageInstaller.Session session = pi.openSession(sessionId);
+                 java.io.InputStream in = new java.io.FileInputStream(apkFile);
+                 java.io.OutputStream out = session.openWrite("base.apk", 0, apkFile.length())) {
+                byte[] buf = new byte[16384];
+                int r;
+                while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                session.fsync(out);
+                String action = "org.gaiatv.gaia.ACTION_PKG_INSTALL_" + sessionId;
+                android.content.BroadcastReceiver br = new android.content.BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context ctx, Intent intent) {
+                        try { unregisterReceiver(this); } catch (Throwable ignored) {}
+                        int status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -1);
+                        if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                            if (confirm != null) {
+                                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(confirm);
+                            }
+                        } else if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+                            writeStoreStatus(id, "done", 100, "Installé !");
+                            exportAllInstalledTvApps();
+                        } else {
+                            String msg = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
+                            writeStoreStatus(id, "error", 0, msg != null ? msg : "Échec install");
+                        }
+                    }
+                };
+                android.content.IntentFilter filter = new android.content.IntentFilter(action);
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    registerReceiver(br, filter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    registerReceiver(br, filter);
+                }
+                Intent cb = new Intent(action).setPackage(getPackageName());
+                int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE;
+                android.app.PendingIntent sender = android.app.PendingIntent.getBroadcast(this, sessionId, cb, flags);
+                session.commit(sender.getIntentSender());
+            }
+        } catch (Throwable ex) {
+            Log.w(TAG, "GAIA-STORE-INSTALL-ERR: " + ex.getMessage());
+            writeStoreStatus(id, "error", 0, "Install err: " + ex.getMessage());
+        }
     }
 
     private void switchTvSource(String sourceId) {
@@ -1342,8 +1387,19 @@ public class MainActivity extends NativeActivity {
                         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) {}
                     }
                 });
+            } else if (rawCmd.equals("MEDIA:PLAY_PAUSE") || rawCmd.equals("MEDIA:NEXT") || rawCmd.equals("MEDIA:PREV")) {
+                final int kc = rawCmd.equals("MEDIA:NEXT") ? KeyEvent.KEYCODE_MEDIA_NEXT
+                    : (rawCmd.equals("MEDIA:PREV") ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    long nowMs = android.os.SystemClock.uptimeMillis();
+                    am.dispatchMediaKeyEvent(new KeyEvent(nowMs, nowMs, KeyEvent.ACTION_DOWN, kc, 0));
+                    am.dispatchMediaKeyEvent(new KeyEvent(nowMs, nowMs, KeyEvent.ACTION_UP, kc, 0));
+                }
             } else if (rawCmd.startsWith("STORE_DL:")) {
                 handleStoreDownload(rawCmd.substring(9));
+            } else if (rawCmd.equals("SETTINGS:WIFI") || rawCmd.equals("SETTINGS:NETWORK") || rawCmd.equals("SETTINGS:ETHERNET")) {
+                openNetworkSettings();
             } else if (rawCmd.equals("WATCHNEXT:OPEN") && !lastWatchNextUri.isEmpty()) {
                 Intent i = Intent.parseUri(lastWatchNextUri, Intent.URI_INTENT_SCHEME);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -1618,6 +1674,34 @@ public class MainActivity extends NativeActivity {
     }
 
     // === GAIA-TV OS : TIROIR 64 APPS + WATCHNEXT + MODE ECRAN ETEINT (AUDIO SEUL) ===
+    private void exportHdmiInputs() {
+        new Thread(() -> {
+            try {
+                android.media.tv.TvInputManager tvMgr = (android.media.tv.TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
+                if (tvMgr == null) return;
+                StringBuilder sb = new StringBuilder();
+                for (android.media.tv.TvInputInfo info : tvMgr.getTvInputList()) {
+                    if (info.getType() == android.media.tv.TvInputInfo.TYPE_HDMI) {
+                        CharSequence customLbl = (android.os.Build.VERSION.SDK_INT >= 24) ? info.loadCustomLabel(this) : null;
+                        CharSequence baseLbl = info.loadLabel(this);
+                        String lblStr = (customLbl != null && customLbl.length() > 0) ? customLbl.toString() : (baseLbl != null ? baseLbl.toString() : "");
+                        String idUp = info.getId().toUpperCase();
+                        String lblUp = lblStr.toUpperCase();
+                        String port = (idUp.contains("HDMI1") || idUp.endsWith("HW15") || idUp.endsWith("4128") || lblUp.equals("HDMI 1")) ? "HDMI1"
+                                    : (idUp.contains("HDMI2") || idUp.endsWith("HW16") || idUp.endsWith("4384") || lblUp.equals("HDMI 2")) ? "HDMI2"
+                                    : (idUp.contains("HDMI3") || idUp.endsWith("HW17") || idUp.endsWith("4640") || lblUp.equals("HDMI 3")) ? "HDMI3" : info.getId();
+                        sb.append(port).append('|').append(!lblStr.isEmpty() ? lblStr.replace("|", " ") : port).append('\n');
+                    }
+                }
+                java.nio.file.Files.write(
+                    new java.io.File(getFilesDir(), "hdmi_inputs.txt").toPath(),
+                    sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                );
+                Log.i(TAG, "GAIA-HDMI-EXPORT: " + sb.toString().replace('\n', ';'));
+            } catch (Throwable ignored) {}
+        }, "gaia-hdmi-export").start();
+    }
+
     private void exportAllInstalledTvApps() {
         new Thread(() -> {
             try {
@@ -1683,5 +1767,50 @@ public class MainActivity extends NativeActivity {
             lp.screenBrightness = dim ? 0.01f : -1.0f;
             getWindow().setAttributes(lp);
         });
+    }
+
+    // === GAIA-TV OS : FALLBACK GOOGLE PLAY STORE TV & RACCOURCI RESEAU WI-FI / ETHERNET ===
+    private void openPlayStoreFallback(String rawPkg) {
+        if (rawPkg == null) return;
+        String pkg = rawPkg.split(",")[0].trim();
+        if (pkg.isEmpty()) return;
+        try {
+            android.content.Intent market = new android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("market://details?id=" + pkg)
+            );
+            market.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(market);
+            android.util.Log.i("GAIA", "GAIA-PLAYSTORE-FALLBACK [market] -> " + pkg);
+        } catch (Throwable e1) {
+            try {
+                android.content.Intent web = new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://play.google.com/store/apps/details?id=" + pkg)
+                );
+                web.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(web);
+                android.util.Log.i("GAIA", "GAIA-PLAYSTORE-FALLBACK [web] -> " + pkg);
+            } catch (Throwable e2) {
+                android.util.Log.e("GAIA", "GAIA-PLAYSTORE-FALLBACK echec pour " + pkg + " : " + e2.getMessage());
+            }
+        }
+    }
+
+    private void openNetworkSettings() {
+        String[] actions = new String[] {
+            android.provider.Settings.ACTION_WIFI_SETTINGS,
+            android.provider.Settings.ACTION_WIRELESS_SETTINGS,
+            android.provider.Settings.ACTION_SETTINGS
+        };
+        for (String action : actions) {
+            try {
+                android.content.Intent i = new android.content.Intent(action);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                android.util.Log.i("GAIA", "GAIA-NET-SETTINGS -> " + action);
+                return;
+            } catch (Throwable ignored) {}
+        }
     }
 }
