@@ -186,6 +186,56 @@ pub fn tick_auto_rules_1hz(local_hour: f32, is_raining: bool) {
     }
 }
 
+/// Interprète une commande vocale / texte Gemini (ou tool-call) en actions GAIA locales.
+pub fn exec_gemini_voice_command(raw: &str) -> String {
+    let q = raw.trim().to_ascii_lowercase();
+    let mut actions: Vec<&str> = Vec::new();
+    if q.contains("cinéma") || q.contains("cinema") {
+        actions.push(apply_scene_macro("cinema"));
+    } else if q.contains("zen") || q.contains("méditation") || q.contains("meditation") {
+        actions.push(apply_scene_macro("zen"));
+    } else if q.contains("gaming") || q.contains("jeu") || q.contains("doom") {
+        actions.push(apply_scene_macro("gaming"));
+    } else if q.contains("nuit") || q.contains("dodo") || q.contains("sommeil") {
+        actions.push(apply_scene_macro("night"));
+    } else if q.contains("matin") {
+        actions.push(apply_scene_macro("morning"));
+    } else if q.contains("standard") || q.contains("normal") {
+        actions.push(apply_scene_macro("standard"));
+    }
+    if q.contains("ambilight") {
+        let on = !(q.contains("étein") || q.contains("etein") || q.contains("off") || q.contains("coupe"));
+        actions.push(crate::convars::apply_convar("gaia_ambilight", if on { "1" } else { "0" }));
+    }
+    if q.contains("hdr") {
+        let on = !(q.contains("off") || q.contains("désactiv") || q.contains("desactiv"));
+        actions.push(crate::convars::apply_convar("gaia_hdr10", if on { "1" } else { "0" }));
+    }
+    if q.contains("crt") {
+        let on = !(q.contains("off") || q.contains("coupe"));
+        actions.push(crate::convars::apply_convar("gaia_crt", if on { "1" } else { "0" }));
+    }
+    if q.contains("mire") {
+        let on = !(q.contains("off") || q.contains("coupe"));
+        actions.push(crate::convars::apply_convar("gaia_mire", if on { "1" } else { "0" }));
+    }
+    if q.contains("hdmi 1") || q.contains("hdmi1") {
+        crate::ipc_ram::send_abstract_ipc("HDMI:HDMI1");
+        actions.push("HDMI 1 activé");
+    } else if q.contains("hdmi 2") || q.contains("hdmi2") {
+        crate::ipc_ram::send_abstract_ipc("HDMI:HDMI2");
+        actions.push("HDMI 2 activé");
+    } else if q.contains("hdmi 3") || q.contains("hdmi3") {
+        crate::ipc_ram::send_abstract_ipc("HDMI:HDMI3");
+        actions.push("HDMI 3 activé");
+    }
+    if actions.is_empty() {
+        "Aucune action reconnue (essayez: cinéma, zen, gaming, nuit, ambilight, hdr, hdmi 1)".to_string()
+    } else {
+        actions.join(" · ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +259,12 @@ mod tests {
         crate::convars::apply_convar("gaia_hdr10", "0");
         crate::convars::apply_convar("gaia_ambilight", "0");
         crate::convars::apply_convar("gaia_eq", "0");
+
+        let g = exec_gemini_voice_command("mets le mode cinéma et allume l'ambilight");
+        assert!(g.contains("Cinéma"));
+        assert!(g.contains("gaia_ambilight ON"));
+        let _ = apply_scene_macro("standard");
+        crate::convars::apply_convar("gaia_hdr10", "0");
+        crate::convars::apply_convar("gaia_ambilight", "0");
     }
 }

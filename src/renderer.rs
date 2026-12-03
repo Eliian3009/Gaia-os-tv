@@ -2827,6 +2827,14 @@ pub unsafe fn render_live_home_ui(
     } else {
         (0.0, 0.0, 0.15)
     };
+    {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static LAST_AUTO_SEC: AtomicU32 = AtomicU32::new(u32::MAX);
+        let cur_sec = t.floor() as u32;
+        if LAST_AUTO_SEC.swap(cur_sec, Ordering::Relaxed) != cur_sec {
+            crate::automation_links::tick_auto_rules_1hz(atmo.hour_f, weather_rain > 0.25);
+        }
+    }
     let live_cal = crate::live_calendar::read_live_calendar();
     let sx = vp_w / 1920.0;
     let sy = vp_h / 1080.0;
