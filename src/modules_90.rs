@@ -189,6 +189,8 @@ pub struct Modules90State {
     pub presets: [u8; 91],
     pub sleep_timer_secs: f32,
     pub kitchen_timer_secs: f32,
+    pub eye_break_timer_secs: f32,
+    pub eye_break_banner_secs: f32,
     pub pixel_shift_timer: f32,
     pub pixel_shift_px: [f32; 2],
     pub last_status: &'static str,
@@ -209,6 +211,8 @@ impl Default for Modules90State {
             presets: [0u8; 91],
             sleep_timer_secs: 0.0,
             kitchen_timer_secs: 0.0,
+            eye_break_timer_secs: 0.0,
+            eye_break_banner_secs: 0.0,
             pixel_shift_timer: 0.0,
             pixel_shift_px: [0.0, 0.0],
             last_status: "90 modules prêts (Budget < 50 Mo PSS)",
@@ -253,8 +257,23 @@ impl Modules90State {
             self.sleep_timer_secs = (self.sleep_timer_secs - dt).max(0.0);
             if self.sleep_timer_secs == 0.0 {
                 self.active_flags[4] = false;
+                #[cfg(not(test))]
+                crate::ipc_ram::send_abstract_ipc("SLEEP_TV");
                 return Some(("Minuteur Sommeil (#4)", "Délai écoulé — mise en veille douce"));
             }
+        }
+        if self.eye_break_banner_secs > 0.0 {
+            self.eye_break_banner_secs = (self.eye_break_banner_secs - dt).max(0.0);
+        }
+        if self.is_active(79) {
+            self.eye_break_timer_secs += dt;
+            if self.eye_break_timer_secs >= 45.0 * 60.0 {
+                self.eye_break_timer_secs = 0.0;
+                self.eye_break_banner_secs = 20.0;
+                return Some(("Pause Visuelle 20-20-20 (#79)", "Regardez à 6 mètres pendant 20 secondes"));
+            }
+        } else {
+            self.eye_break_timer_secs = 0.0;
         }
         if self.kitchen_timer_secs > 0.0 {
             self.kitchen_timer_secs = (self.kitchen_timer_secs - dt).max(0.0);
@@ -328,6 +347,23 @@ impl Modules90State {
                     crate::audio_spectrum::SPECTRUM_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 30 {
                     crate::room_acoustics::VIRTUAL_BASS_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 70 && self.active_flags[idx] {
+                    #[cfg(not(test))]
+                    {
+                        let wx = crate::live_weather::read_live_weather_snapshot();
+                        let aqi = wx.air_quality_aqi.map(|v| v.to_string()).unwrap_or_else(|| "?".to_string());
+                        let pm = wx.air_quality_pm25.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "?".to_string());
+                        crate::notif_toast::push(&format!("Qualité Air Québec · AQI {} · PM2.5 {} µg/m³", aqi, pm), crate::notif_toast::NotifKind::Info);
+                    }
+                } else if id == 26 && self.active_flags[idx] {
+                    #[cfg(not(test))]
+                    {
+                        let headline = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/news_live_v2.txt")
+                            .ok()
+                            .and_then(|raw| raw.lines().next().and_then(|l| l.split('|').nth(1)).map(|s| s.trim().to_string()))
+                            .unwrap_or_else(|| "Flux Radio-Canada Québec prêt".to_string());
+                        crate::notif_toast::push(&format!("RSS Québec : {}", headline), crate::notif_toast::NotifKind::Info);
+                    }
                 } else if id == 31 {
                     crate::mod_tracker::MOD_TRACKER_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 48 {
@@ -473,14 +509,87 @@ impl Modules90State {
                 self.last_status = msg;
                 #[cfg(not(test))]
                 {
-                    if id == 10 {
+                    if id == 2 {
+                        crate::notif_toast::push("WOL envoyé · Vérification Sunshine 10.0.0.1...", crate::notif_toast::NotifKind::Info);
+                        std::thread::spawn(|| {
+                            let online = ["10.0.0.1:47989", "10.0.0.1:47999"].iter().any(|addr| {
+                                addr.parse().ok().map_or(false, |sa| {
+                                    std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(600)).is_ok()
+                                })
+                            });
+                            if online {
+                                crate::notif_toast::push("PC Gaming 10.0.0.1 EN LIGNE (Sunshine prêt)", crate::notif_toast::NotifKind::Success);
+                            } else {
+                                crate::notif_toast::push("WOL envoyé · PC 10.0.0.1 en réveil...", crate::notif_toast::NotifKind::Warning);
+                            }
+                        });
+                    } else if id == 9 {
+                        let freed_kb = purge_cache_dir("/data/data/org.gaiatv.gaia/cache")
+                            + purge_cache_dir("/sdcard/Android/data/org.gaiatv.gaia/cache");
+                        let (avail_mb, total_mb) = read_meminfo_mb();
+                        let (_, ram_fb) = crate::powervr_cache::read_tv_vitals();
+                        let show_avail = if avail_mb > 0 { avail_mb } else { ram_fb as u64 };
+                        crate::notif_toast::push(
+                            &format!("RAM libre : {}/{} Mo · Cache purgé : {} Ko", show_avail, total_mb, freed_kb),
+                            crate::notif_toast::NotifKind::Success,
+                        );
+                    } else if id == 10 {
                         let (tc, ram) = crate::powervr_cache::read_tv_vitals();
-                        crate::notif_toast::push(&format!("SoC {:.0}°C · {} Mo libres", tc, ram), crate::notif_toast::NotifKind::Info);
+                        crate::notif_toast::push(&format!("SoC {:.0}°C · {} Mo libres · Test Ping...", tc, ram), crate::notif_toast::NotifKind::Info);
+                        std::thread::spawn(|| {
+                            let targets = ["10.0.0.1:47999", "192.168.2.1:80", "1.1.1.1:53"];
+                            for addr in targets {
+                                if let Ok(sa) = addr.parse() {
+                                    let t0 = std::time::Instant::now();
+                                    if std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(800)).is_ok() {
+                                        let ms = t0.elapsed().as_secs_f32() * 1000.0;
+                                        crate::notif_toast::push(&format!("Ping {} : {:.1} ms", addr, ms), crate::notif_toast::NotifKind::Success);
+                                        return;
+                                    }
+                                }
+                            }
+                            crate::notif_toast::push("Ping LAN : aucune réponse (<800ms)", crate::notif_toast::NotifKind::Warning);
+                        });
+                    } else if id == 23 {
+                        let wx = crate::live_weather::read_live_weather_snapshot();
+                        let cal = crate::live_calendar::read_live_calendar();
+                        let (tc, _) = crate::powervr_cache::read_tv_vitals();
+                        let (cond, _, _) = crate::live_weather::wmo_to_label_and_icon(wx.current_wmo);
+                        let wx_str = if wx.ready {
+                            format!("Québec {} ({})", wx.current_temp_text.as_str(), cond)
+                        } else {
+                            "Météo en synchro".to_string()
+                        };
+                        let rdv_str = if !cal.events.is_empty() {
+                            let ev = &cal.events[0];
+                            format!("1er RDV : {} {}", ev.time.as_str(), ev.title.as_str())
+                        } else {
+                            "Aucun RDV à venir".to_string()
+                        };
+                        crate::notif_toast::push(&format!("Briefing : {} · {} · SoC {:.0}°C", wx_str, rdv_str, tc), crate::notif_toast::NotifKind::Info);
                     } else if id == 83 {
                         let free_gb = free_storage_gb();
-                        crate::notif_toast::push(&format!("Stockage libre : {:.1} Go", free_gb), crate::notif_toast::NotifKind::Info);
+                        let ktx_mb = dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_fuji")
+                            + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_dandadan")
+                            + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_dandadan_v2");
+                        let wad_mb = dir_size_mb("/data/data/org.gaiatv.gaia/files/wads")
+                            + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/roms");
+                        crate::notif_toast::push(&format!("Libre: {:.1} Go · KTX 4K: {:.0} Mo · Jeux: {:.0} Mo", free_gb, ktx_mb, wad_mb), crate::notif_toast::NotifKind::Info);
+                    } else if id == 21 || id == 68 {
+                        let txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/postit.txt")
+                            .unwrap_or_else(|_| "Aucun pense-bête (éditer via :8080)".to_string());
+                        let first = txt.lines().next().unwrap_or("Post-It vide").trim();
+                        crate::notif_toast::push(&format!("Post-It : {}", first), crate::notif_toast::NotifKind::Info);
                     } else if id == 85 {
-                        crate::notif_toast::push("Ports actifs : HTTP :8080 · ADB :5555 · mDNS :5353", crate::notif_toast::NotifKind::Info);
+                        let ip = detect_lan_ip();
+                        let ports = read_listening_ports_summary();
+                        crate::notif_toast::push(&format!("LAN {} · Écoute : {}", ip, ports), crate::notif_toast::NotifKind::Info);
+                    } else if id == 88 {
+                        let (cnt, kb) = inspect_shader_cache("/data/data/org.gaiatv.gaia/files");
+                        crate::notif_toast::push(&format!("PowerVR BXE-4-32 : {} caches shader ({} Ko)", cnt, kb), crate::notif_toast::NotifKind::Info);
+                    } else if id == 89 {
+                        let usb = detect_usb_mounts_summary();
+                        crate::notif_toast::push(&usb, crate::notif_toast::NotifKind::Info);
                     } else {
                         crate::notif_toast::push(&format!("{} : {}", spec.name, msg), crate::notif_toast::NotifKind::Success);
                     }
@@ -537,6 +646,15 @@ mod tests {
         let json = modules_90_json();
         assert!(json.contains("\"id\":1"));
         assert!(json.contains("\"id\":90"));
+
+        let (avail, total) = parse_meminfo_mb("MemTotal:        2048000 kB\nMemFree:          120000 kB\nMemAvailable:     768000 kB\n");
+        assert_eq!(avail, 750);
+        assert_eq!(total, 2000);
+
+        let ports = parse_proc_net_listening_ports(
+            "  sl  local_address rem_address   st\n   0: 00000000:1F90 00000000:0000 0A\n   1: 0100007F:15B3 00000000:0000 0A\n   2: 0100007F:9999 00000000:0000 01\n",
+        );
+        assert_eq!(ports, vec![5555, 8080]);
     }
 }
 
@@ -631,4 +749,142 @@ pub fn send_wol_magic_packet(mac: [u8; 6]) -> bool {
     let a = sock.send_to(&pkt, "255.255.255.255:9").is_ok();
     let b = sock.send_to(&pkt, "10.0.0.255:9").is_ok();
     a || b
+}
+
+#[allow(dead_code)]
+fn dir_size_mb(p: &str) -> f64 {
+    let mut tot = 0u64;
+    if let Ok(rd) = std::fs::read_dir(p) {
+        for e in rd.flatten() {
+            if let Ok(m) = e.metadata() {
+                if m.is_file() { tot += m.len(); }
+            }
+        }
+    }
+    (tot as f64) / (1024.0 * 1024.0)
+}
+
+#[allow(dead_code)]
+fn purge_cache_dir(p: &str) -> u64 {
+    let mut freed = 0u64;
+    if let Ok(rd) = std::fs::read_dir(p) {
+        for e in rd.flatten() {
+            let path = e.path();
+            if let Ok(m) = e.metadata() {
+                if m.is_file() && std::fs::remove_file(&path).is_ok() {
+                    freed += m.len();
+                }
+            }
+        }
+    }
+    freed / 1024
+}
+
+pub fn parse_meminfo_mb(raw: &str) -> (u64, u64) {
+    let mut avail_kb = 0u64;
+    let mut total_kb = 0u64;
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            avail_kb = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("MemTotal:") {
+            total_kb = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        }
+    }
+    (avail_kb / 1024, total_kb / 1024)
+}
+
+#[allow(dead_code)]
+fn read_meminfo_mb() -> (u64, u64) {
+    std::fs::read_to_string("/proc/meminfo")
+        .map(|s| parse_meminfo_mb(&s))
+        .unwrap_or((0, 0))
+}
+
+pub fn parse_proc_net_listening_ports(raw: &str) -> Vec<u16> {
+    let mut ports = Vec::new();
+    for line in raw.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() >= 4 && cols[3] == "0A" {
+            if let Some((_, hex_port)) = cols[1].split_once(':') {
+                if let Ok(p) = u16::from_str_radix(hex_port, 16) {
+                    if !ports.contains(&p) {
+                        ports.push(p);
+                    }
+                }
+            }
+        }
+    }
+    ports.sort_unstable();
+    ports
+}
+
+#[allow(dead_code)]
+fn detect_lan_ip() -> String {
+    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
+        if sock.connect("1.1.1.1:80").is_ok() {
+            if let Ok(addr) = sock.local_addr() {
+                return addr.ip().to_string();
+            }
+        }
+    }
+    "127.0.0.1".to_string()
+}
+
+#[allow(dead_code)]
+fn read_listening_ports_summary() -> String {
+    let mut all = Vec::new();
+    for path in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        if let Ok(raw) = std::fs::read_to_string(path) {
+            for p in parse_proc_net_listening_ports(&raw) {
+                if !all.contains(&p) { all.push(p); }
+            }
+        }
+    }
+    all.sort_unstable();
+    if all.is_empty() {
+        return "aucun port TCP".to_string();
+    }
+    all.iter().take(6).map(|p| format!(":{}", p)).collect::<Vec<_>>().join(" ")
+}
+
+#[allow(dead_code)]
+fn inspect_shader_cache(dir: &str) -> (usize, u64) {
+    let mut cnt = 0usize;
+    let mut bytes = 0u64;
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.contains("shader") || name.contains("powervr") || name.ends_with(".bin") {
+                if let Ok(m) = e.metadata() {
+                    if m.is_file() {
+                        cnt += 1;
+                        bytes += m.len();
+                    }
+                }
+            }
+        }
+    }
+    (cnt, bytes / 1024)
+}
+
+#[allow(dead_code)]
+fn detect_usb_mounts_summary() -> String {
+    let Ok(mounts) = std::fs::read_to_string("/proc/mounts") else {
+        return "USB : lecture /proc/mounts impossible".to_string();
+    };
+    let mut found = Vec::new();
+    for line in mounts.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() >= 2 {
+            let mp = cols[1];
+            if mp.starts_with("/mnt/media_rw/") || (mp.starts_with("/storage/") && !mp.contains("emulated") && !mp.contains("/self")) {
+                found.push(mp.to_string());
+            }
+        }
+    }
+    if found.is_empty() {
+        "Aucune clé USB détectée".to_string()
+    } else {
+        format!("USB monté : {}", found.join(", "))
+    }
 }
