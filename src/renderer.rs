@@ -2869,6 +2869,12 @@ pub unsafe fn render_live_home_ui(
         && shell.modules90.kitchen_timer_secs <= 0.0
         && !modal_tf.should_draw
         && weather_rain <= 0.05
+        && weather_snow <= 0.02
+        && weather_cloud <= 0.85
+        && !crate::convars::is_crt_enabled()
+        && !crate::convars::is_mire_enabled()
+        && !crate::convars::is_zen_mode()
+        && crate::convars::get_weather_fx_override() == 0
         && shell.pomodoro.phase == crate::pomodoro_focus::PomodoroPhase::Idle
         && shell.modules90.sleep_timer_secs <= 0.0
         && shell.modules90.eye_break_banner_secs <= 0.0
@@ -2893,7 +2899,12 @@ pub unsafe fn render_live_home_ui(
         crate::tile_config::version()
             ^ ((crate::vpn_tunnel::get_status().region as u64) << 48)
             ^ ((crate::vpn_tunnel::get_status().state as u64) << 52)
-            ^ ((crate::convars::is_hdr10_enabled() as u64) << 56),
+            ^ ((crate::convars::is_hdr10_enabled() as u64) << 56)
+            ^ ((crate::convars::is_zen_mode() as u64) << 57)
+            ^ ((crate::convars::is_crt_enabled() as u64) << 58)
+            ^ ((crate::convars::is_mire_enabled() as u64) << 59)
+            ^ ((crate::convars::is_ambilight_enabled() as u64) << 60)
+            ^ (((crate::convars::get_weather_fx_override() as u64) & 0x7) << 61),
     );
 
     if cacheable && pipe.ui_cache_key == Some(cache_key) {
