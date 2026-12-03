@@ -3025,6 +3025,11 @@ pub unsafe fn render_live_home_ui(
         vp_h as i32,
     );
 
+    if crate::convars::is_zen_mode() && modal_tf.backdrop_dim <= 0.05 {
+        render_floating_toast(gl, pipe, batcher, fonts, vp_w, vp_h, sx, sy, t);
+        return;
+    }
+
     // 2. Éléments graphiques imbriqués (Vignettes vidéo, barres d'agenda)
     gl.enable(glow::BLEND);
     gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA); // Premultiplied alpha blending
@@ -3491,6 +3496,16 @@ pub unsafe fn render_live_home_ui(
             fonts.queue_text(wd, grid_x + (c as f32) * cell_w + 14.0 * sx, y0 + 52.0 * sy, 16.0 * sy, vp_w, vp_h, wd_col);
         }
 
+        let upcoming = collect_upcoming_cal_events(&live_cal, cal_month, cal_today);
+        let mut rdv_days_mask: u32 = 0;
+        for &(date_str, _, _, _) in &upcoming {
+            if let Some((em, ed)) = parse_fr_day_month(date_str) {
+                if em == cal_month && (1..=31).contains(&ed) {
+                    rdv_days_mask |= 1u32 << ed;
+                }
+            }
+        }
+
         // Grille des jours 1..cal_days_in_month
         for d in 1..=cal_days_in_month {
             let idx = cal_first_wd + d - 1;
@@ -3502,7 +3517,7 @@ pub unsafe fn render_live_home_ui(
                 let _ = write!(dbuf, "{}", d);
             }
             let is_today = d == cal_today;
-            let is_rdv = false;
+            let is_rdv = (rdv_days_mask & (1u32 << d)) != 0;
             let tx = grid_x + c * cell_w + (if d < 10 { 25.0 } else { 18.0 }) * sx;
             let ty = grid_y + row * cell_h + 2.0 * sy;
             let d_col = if is_today {
@@ -3525,8 +3540,6 @@ pub unsafe fn render_live_home_ui(
         let email_txt = email_cfg.as_str();
         let email_w = fonts.measure_text(email_txt, 14.0 * sy);
         fonts.queue_text(email_txt, x0 + (r.w - 20.0) * sx - email_w, y0 + 323.0 * sy, 14.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
-
-        let upcoming = collect_upcoming_cal_events(&live_cal, cal_month, cal_today);
 
         for (row, &(date_str, time_str, title_str, loc_str)) in upcoming.iter().take(4).enumerate() {
             let ry = y0 + (354.0 + (row as f32) * 62.0) * sy;

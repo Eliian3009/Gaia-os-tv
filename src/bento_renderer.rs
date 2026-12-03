@@ -1345,6 +1345,10 @@ impl BentoRenderer {
         if let Some(l) = self.u_glass.u_sun_pos.as_ref() { gl.uniform_2_f32(Some(l), sun[0], sun[1]); }
         if let Some(l) = self.u_glass.u_tint_rgb.as_ref() { gl.uniform_3_f32(Some(l), tint[0], tint[1], tint[2]); }
 
+        if crate::convars::is_zen_mode() {
+            gl.disable(glow::BLEND);
+            return;
+        }
         gl.bind_vertex_array(Some(self.quad_vao));
         self.draw_card(gl, &TOP_BAR_SPEC, 0.0, [0.0, 0.0], alpha);
 
