@@ -529,6 +529,7 @@ impl Modules90State {
                         let _ = crate::gaia_persist::save_live_to_disk();
                         next_t.label()
                     }
+                    84 => "Audit paquets Bloatware TCL terminé",
                     90 => {
                         let _ = crate::gaia_persist::save_live_to_disk();
                         "Config sauvegardée · Mode sûr prêt"
@@ -676,6 +677,14 @@ impl Modules90State {
                             let preview: String = todo.iter().take(3).copied().collect::<Vec<_>>().join(", ");
                             crate::notif_toast::push(&format!("{} ({}) : {}", lbl, todo.len(), preview), crate::notif_toast::NotifKind::Info);
                         }
+                    } else if id == 84 {
+                        let apps = crate::jni_bridge::get_installed_apps_snapshot();
+                        let bloat_cnt = apps.iter().filter(|(_, p)| {
+                            let pl = p.to_ascii_lowercase();
+                            pl.contains("tcl.bi") || pl.contains("tcl.analytics") || pl.contains("partnercustomizer")
+                                || pl.contains("tcl.usercenter") || pl.contains("tcl.browser") || pl.contains("tcl.gamecenter")
+                        }).count();
+                        crate::notif_toast::push(&format!("TCL Debloat : {} paquets bloat détectés ({} apps total)", bloat_cnt, apps.len()), crate::notif_toast::NotifKind::Info);
                     } else if id == 85 {
                         let ip = detect_lan_ip();
                         let ports = read_listening_ports_summary();

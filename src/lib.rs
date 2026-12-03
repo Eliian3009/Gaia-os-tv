@@ -1308,7 +1308,18 @@ fn spawn_second_screen_server(tv_ip: String) {
             }
             else if req_str.contains("GET /api/media/scan") {
                 let mut found: Vec<String> = Vec::new();
-                for dir in ["/sdcard/Download", "/sdcard/Movies", "/sdcard/Music", "/sdcard/Android/data/org.gaiatv.gaia/files"] {
+                let mut dirs: Vec<String> = vec![
+                    "/sdcard/Download".into(),
+                    "/sdcard/Movies".into(),
+                    "/sdcard/Music".into(),
+                    "/sdcard/Android/data/org.gaiatv.gaia/files".into(),
+                ];
+                if let Ok(rd) = std::fs::read_dir("/mnt/media_rw") {
+                    for e in rd.flatten().take(4) {
+                        dirs.push(e.path().to_string_lossy().to_string());
+                    }
+                }
+                for dir in &dirs {
                     if let Ok(rd) = std::fs::read_dir(dir) {
                         for e in rd.flatten().take(32) {
                             let p = e.path();
@@ -1316,13 +1327,60 @@ fn spawn_second_screen_server(tv_ip: String) {
                                 let el = ext.to_ascii_lowercase();
                                 if matches!(el.as_str(), "cbz" | "cbr" | "mp4" | "mkv" | "flac" | "wav") {
                                     let name = e.file_name().to_string_lossy().replace('"', "'");
-                                    found.push(format!("{{\"name\":\"{}\",\"ext\":\"{}\"}}", name, el));
+                                    let full = p.to_string_lossy().replace('"', "'");
+                                    found.push(format!("{{\"name\":\"{}\",\"ext\":\"{}\",\"path\":\"{}\"}}", name, el, full));
                                 }
                             }
                         }
                     }
                 }
                 let json = format!("{{\"ok\":true,\"count\":{},\"files\":[{}]}}", found.len(), found.join(","));
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/media/open?path=") {
+                let raw_p = req_str[pos + 25..].split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next().unwrap_or("");
+                let dec = crate::city_config::url_decode(raw_p);
+                let ok = !dec.trim().is_empty();
+                if ok {
+                    crate::ipc_ram::send_abstract_ipc(&format!("MEDIA_PATH:{}", dec.trim()));
+                }
+                let json = format!("{{\"ok\":{}}}", ok);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/radio/list") {
+                let json = "{\"ok\":true,\"stations\":[{\"idx\":0,\"name\":\"FIP Radio (France)\",\"url\":\"https://icecast.radiofrance.fr/fip-hifi.aac\"},{\"idx\":1,\"name\":\"FIP Jazz\",\"url\":\"https://icecast.radiofrance.fr/fipjazz-hifi.aac\"},{\"idx\":2,\"name\":\"FIP Electro / Lo-Fi\",\"url\":\"https://icecast.radiofrance.fr/fipelectro-hifi.aac\"},{\"idx\":3,\"name\":\"ICI Musique Québec\",\"url\":\"https://rcavliveaudio.akamaized.net/hls/live/2006635/P-2QMTL0_MTL/master.m3u8\"}]}";
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/radio/play?idx=") {
+                let idx = req_str[pos + 24..].split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next().unwrap_or("0").parse::<usize>().unwrap_or(0);
+                let urls = [
+                    ("FIP Radio", "https://icecast.radiofrance.fr/fip-hifi.aac"),
+                    ("FIP Jazz", "https://icecast.radiofrance.fr/fipjazz-hifi.aac"),
+                    ("FIP Electro", "https://icecast.radiofrance.fr/fipelectro-hifi.aac"),
+                    ("ICI Musique QC", "https://rcavliveaudio.akamaized.net/hls/live/2006635/P-2QMTL0_MTL/master.m3u8"),
+                ];
+                let (name, url) = urls[idx.min(urls.len() - 1)];
+                crate::ipc_ram::send_abstract_ipc(&format!("CAST_URL:{}", url));
+                crate::notif_toast::push(&format!("Radio : {}", name), crate::notif_toast::NotifKind::Info);
+                let json = format!("{{\"ok\":true,\"station\":\"{}\"}}", name);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/debloat/scan") {
+                let apps = crate::jni_bridge::get_installed_apps_snapshot();
+                let bloat: Vec<String> = apps.iter().filter(|(_, p)| {
+                    let pl = p.to_ascii_lowercase();
+                    pl.contains("tcl.bi") || pl.contains("tcl.analytics") || pl.contains("partnercustomizer")
+                        || pl.contains("tcl.usercenter") || pl.contains("tcl.browser") || pl.contains("tcl.gamecenter")
+                }).map(|(t, p)| format!("{{\"title\":\"{}\",\"pkg\":\"{}\"}}", t.replace('"', "'"), p.replace('"', "'"))).collect();
+                let json = format!("{{\"ok\":true,\"total_apps\":{},\"bloat_count\":{},\"bloat\":[{}]}}", apps.len(), bloat.len(), bloat.join(","));
                 let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
                 let _ = s.write_all(resp.as_bytes());
                 return;
