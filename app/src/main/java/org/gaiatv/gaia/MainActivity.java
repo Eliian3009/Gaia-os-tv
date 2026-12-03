@@ -1373,17 +1373,47 @@ public class MainActivity extends NativeActivity {
                 final String pPath = rawCmd.substring(12).trim();
                 runOnUiThread(() -> {
                     try {
-                        android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(pPath);
-                        if (bmp != null) {
-                            android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-                            android.widget.ImageView iv = new android.widget.ImageView(this);
-                            iv.setBackgroundColor(0xFF000000);
-                            iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-                            iv.setImageBitmap(bmp);
-                            iv.setOnClickListener(v -> dlg.dismiss());
-                            dlg.setContentView(iv);
-                            dlg.show();
+                        java.io.File dir = new java.io.File("/sdcard/Pictures/GAIA");
+                        java.util.ArrayList<String> list = new java.util.ArrayList<>();
+                        java.io.File[] files = dir.listFiles();
+                        if (files != null) {
+                            java.util.Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                            for (java.io.File f : files) {
+                                String n = f.getName().toLowerCase();
+                                if (f.isFile() && (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp"))) {
+                                    list.add(f.getAbsolutePath());
+                                }
+                            }
                         }
+                        if (list.isEmpty()) list.add(pPath);
+                        final int[] idx = new int[] { Math.max(0, list.indexOf(pPath)) };
+                        android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+                        android.widget.ImageView iv = new android.widget.ImageView(this);
+                        iv.setBackgroundColor(0xFF000000);
+                        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                        android.graphics.Bitmap first = android.graphics.BitmapFactory.decodeFile(list.get(idx[0]));
+                        if (first != null) iv.setImageBitmap(first);
+                        iv.setOnClickListener(v -> dlg.dismiss());
+                        dlg.setOnKeyListener((d, keyCode, event) -> {
+                            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && list.size() > 1) {
+                                idx[0] = (idx[0] + 1) % list.size();
+                                android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(list.get(idx[0]));
+                                if (b != null) iv.setImageBitmap(b);
+                                return true;
+                            } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && list.size() > 1) {
+                                idx[0] = (idx[0] - 1 + list.size()) % list.size();
+                                android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(list.get(idx[0]));
+                                if (b != null) iv.setImageBitmap(b);
+                                return true;
+                            } else if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_BACK) {
+                                dlg.dismiss();
+                                return true;
+                            }
+                            return false;
+                        });
+                        dlg.setContentView(iv);
+                        dlg.show();
                     } catch (Throwable e) {
                         Log.w(TAG, "GAIA-PHOTO-ERR: " + e.getMessage());
                     }

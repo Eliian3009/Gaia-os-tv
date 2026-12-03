@@ -471,6 +471,18 @@ mod tests {
         assert!(!is_audio_blackout());
         assert_eq!(apply_convar("unknown_var", "1"), "convar inconnue");
 
+        assert!(set_wled_ip_str("192.168.2.50"));
+        assert_eq!(get_wled_ip_str(), "192.168.2.50");
+        assert_eq!(get_wled_target(21324).port(), 21324);
+        assert!(!set_wled_ip_str("not_an_ip"));
+        assert!(set_wled_ip_str("broadcast"));
+        assert_eq!(get_wled_ip_str(), "255.255.255.255");
+
+        publish_frame_telemetry(59.8, 16.9);
+        let (fps, p99) = read_frame_telemetry();
+        assert!((fps - 59.8).abs() < 0.2);
+        assert!((p99 - 16.9).abs() < 0.2);
+
         let json = convars_json();
         assert!(json.contains("gaia_exposure"));
         assert!(json.contains("gaia_eq"));

@@ -1836,7 +1836,11 @@ fn spawn_second_screen_server(tv_ip: String) {
                     };
                     let _ = std::fs::create_dir_all(target_dir);
                     let dest = if is_photo {
-                        format!("{}/photo_frame.{}", target_dir, ext)
+                        let ts = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        format!("{}/photo_{}.{}", target_dir, ts, ext)
                     } else {
                         format!("{}/{}", target_dir, safe_name)
                     };
@@ -1870,6 +1874,15 @@ fn spawn_second_screen_server(tv_ip: String) {
                             }
                             if !write_err && std::io::Write::flush(&mut writer).is_ok() && written > 0 {
                                 if is_photo {
+                                    if let Ok(rd) = std::fs::read_dir("/sdcard/Pictures/GAIA") {
+                                        let mut photos: Vec<_> = rd.flatten().filter(|e| e.path().is_file()).collect();
+                                        if photos.len() > 10 {
+                                            photos.sort_by_key(|e| e.metadata().and_then(|m| m.modified()).ok());
+                                            for old in photos.iter().take(photos.len() - 10) {
+                                                let _ = std::fs::remove_file(old.path());
+                                            }
+                                        }
+                                    }
                                     crate::notif_toast::push("🖼️ Photo reçue → Cadre Photo", crate::notif_toast::NotifKind::Success);
                                     crate::ipc_ram::send_abstract_ipc(&format!("PHOTO_FRAME:{}", dest));
                                 }
@@ -3167,6 +3180,13 @@ impl GaiaApp {
         self.idle_watcher.notify_remote_input();
         self.shell.notify_activity();
 
+        if crate::convars::is_audio_blackout() {
+            crate::convars::set_audio_blackout(false);
+            self.audio.trigger_chime();
+            crate::notif_toast::push("☀️ Écran réactivé", crate::notif_toast::NotifKind::Info);
+            return;
+        }
+
         // 1. DOOM FPS (Priorité absolue si actif)
         if self.in_doom_fps {
             match key_code {
@@ -4076,7 +4096,7 @@ impl ApplicationHandler for GaiaApp {
             || self.shell.folders.is_open()
             || self.chalkboard_state.active
             || self.shell.view_mode != crate::app_shell::ViewMode::HomeGrid;
-        if !active_anim && self.shell.last_activity.elapsed().as_secs_f32() >= 10.0 {
+        if crate::convars::is_audio_blackout() || (!active_anim && self.shell.last_activity.elapsed().as_secs_f32() >= 10.0) {
             let next_tick = self.last_frame + Duration::from_millis(66);
             if Instant::now() >= next_tick {
                 if let Some(w) = &self.window {
