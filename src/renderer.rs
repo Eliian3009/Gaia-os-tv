@@ -1504,11 +1504,18 @@ void main() {
 
 pub fn wmo_to_weather_fx(code: u16) -> (f32, f32, f32) {
     match code {
-        0 => (0.0, 0.0, 0.05),
-        1 | 2 => (0.0, 0.0, 0.35),
-        3 | 45 | 48 => (0.0, 0.0, 0.80),
-        51..=67 | 80..=82 | 95..=99 => (0.85, 0.0, 0.92),
-        71..=77 | 85..=86 => (0.0, 0.90, 0.88),
+        0 => (0.0, 0.0, 0.05),                  // Ciel dégagé (aurore/halo nocturne actif)
+        1 | 2 => (0.0, 0.0, 0.30),              // Éclaircies
+        3 => (0.0, 0.0, 0.72),                  // Couvert
+        45 | 48 => (0.0, 0.0, 0.95),            // Brouillard dense (>0.88 déclenche brume basse)
+        51..=57 => (0.35, 0.0, 0.78),           // Bruine légère
+        61 | 80 => (0.60, 0.0, 0.84),           // Pluie faible
+        63 | 66 | 81 => (0.80, 0.0, 0.90),      // Pluie modérée
+        65 | 67 | 82 => (0.95, 0.0, 0.94),      // Forte pluie
+        95..=99 => (1.00, 0.0, 0.98),           // Orage (>0.96 déclenche éclairs)
+        71 | 77 | 85 => (0.0, 0.45, 0.80),      // Neige légère
+        73 => (0.0, 0.75, 0.86),                // Neige modérée
+        75 | 86 => (0.0, 1.00, 0.92),           // Forte neige
         _ => (0.0, 0.0, 0.40),
     }
 }
@@ -2629,6 +2636,41 @@ pub fn has_now_playing() -> bool {
     NOW_PLAYING_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+fn read_quebec_rss_headline(t: f32) -> Option<String> {
+    static CACHE: std::sync::Mutex<(f32, Vec<String>)> = std::sync::Mutex::new((-99.0, Vec::new()));
+    let Ok(mut g) = CACHE.try_lock() else { return None; };
+    if (t - g.0).abs() >= 10.0 {
+        g.0 = t;
+        g.1.clear();
+        if let Ok(raw) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/news_live_v2.txt") {
+            for line in raw.lines().take(18) {
+                let mut parts = line.split('|');
+                let region = parts.next().unwrap_or("").trim();
+                let title = parts.next().unwrap_or("").trim();
+                if !title.is_empty() {
+                    g.1.push(if region.is_empty() { title.to_string() } else { format!("{} · {}", region, title) });
+                }
+            }
+        }
+    }
+    if g.1.is_empty() { return None; }
+    let idx = ((t / 12.0).floor() as usize) % g.1.len();
+    Some(g.1[idx].clone())
+}
+
+fn read_postit_cached(t: f32) -> Option<String> {
+    static CACHE: std::sync::Mutex<(f32, Option<String>)> = std::sync::Mutex::new((-99.0, None));
+    let Ok(mut g) = CACHE.try_lock() else { return None; };
+    if (t - g.0).abs() >= 3.0 {
+        g.0 = t;
+        g.1 = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/postit.txt")
+            .ok()
+            .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
+            .filter(|s| !s.is_empty());
+    }
+    g.1.clone()
+}
+
 fn read_now_playing_cached(t: f32) -> Option<String> {
     static CACHE: std::sync::Mutex<(f32, Option<String>)> = std::sync::Mutex::new((-99.0, None));
     let Ok(mut g) = CACHE.try_lock() else { return None; };
@@ -2761,7 +2803,12 @@ pub unsafe fn render_live_home_ui(
             sa.sun_color[2] + (sb.sun_color[2] - sa.sun_color[2]) * bt,
         ];
     }
-    atmo.exposure = (atmo.exposure * shell.future.settings.color_profile.exposure_bias() * shell.presence.dim_factor()).clamp(0.25, 1.35);
+    let sleep_dim = if shell.modules90.sleep_timer_secs > 0.0 && shell.modules90.sleep_timer_secs < 60.0 {
+        (shell.modules90.sleep_timer_secs / 60.0).clamp(0.18, 1.0)
+    } else {
+        1.0
+    };
+    atmo.exposure = (atmo.exposure * shell.future.settings.color_profile.exposure_bias() * shell.presence.dim_factor() * sleep_dim).clamp(0.15, 1.35);
     let auto_night_now = crate::convars::is_auto_night_enabled() && atmo.solar_elevation_deg < -2.0;
     crate::convars::set_auto_night_active(auto_night_now);
     if auto_night_now {
@@ -2808,6 +2855,11 @@ pub unsafe fn render_live_home_ui(
         && !modal_tf.should_draw
         && weather_rain <= 0.05
         && shell.pomodoro.phase == crate::pomodoro_focus::PomodoroPhase::Idle
+        && shell.modules90.sleep_timer_secs <= 0.0
+        && shell.modules90.eye_break_banner_secs <= 0.0
+        && !shell.modules90.is_active(26)
+        && !shell.modules90.is_active(70)
+        && read_postit_cached(t).is_none()
         && !crate::breathing_zen::BREATHING_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
         && !crate::audio_spectrum::SPECTRUM_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
         && !ASTRO_NIGHT_RED.load(std::sync::atomic::Ordering::Relaxed)
@@ -3676,6 +3728,111 @@ pub unsafe fn render_live_home_ui(
         }
         fonts.queue_text(pbuf.as_str(), px + 12.0 * sx, py + 8.0 * sy, 13.0 * sy, vp_w, vp_h, [0.95, 0.97, 1.0, 0.96]);
         fonts.flush(gl);
+    }
+
+    if shell.modules90.sleep_timer_secs > 0.0 {
+        let rem = shell.modules90.sleep_timer_secs.ceil() as u32;
+        let sm = rem / 60;
+        let ss = rem % 60;
+        let sx0 = vp_w - 250.0 * sx;
+        let sy0 = 92.0 * sy;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(sx0, sy0, 226.0 * sx, 30.0 * sy, vp_w, vp_h, [0.05, 0.04, 0.12, 0.84]);
+        batcher.flush(gl);
+        fonts.begin();
+        let mut sbuf = StackBuf::<32>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(sbuf, "Sommeil : {:02}:{:02}", sm, ss);
+        }
+        fonts.queue_text(sbuf.as_str(), sx0 + 14.0 * sx, sy0 + 7.0 * sy, 14.0 * sy, vp_w, vp_h, [0.82, 0.72, 1.0, 0.98]);
+        fonts.flush(gl);
+    }
+
+    if shell.modules90.eye_break_banner_secs > 0.0 {
+        let rem = shell.modules90.eye_break_banner_secs.ceil() as u32;
+        let bx = vp_w * 0.5 - 240.0 * sx;
+        let by = 92.0 * sy;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(bx, by, 480.0 * sx, 34.0 * sy, vp_w, vp_h, [0.04, 0.14, 0.12, 0.90]);
+        batcher.flush(gl);
+        fonts.begin();
+        let mut ebuf = StackBuf::<64>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(ebuf, "Pause 20-20-20 : regardez au loin ({}s)", rem);
+        }
+        fonts.queue_text(ebuf.as_str(), bx + 18.0 * sx, by + 9.0 * sy, 14.5 * sy, vp_w, vp_h, [0.45, 0.98, 0.78, 0.98]);
+        fonts.flush(gl);
+    }
+
+    if let Some(postit) = read_postit_cached(t) {
+        let px = 430.0 * sx;
+        let py = 92.0 * sy;
+        let pw = 420.0 * sx;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(px, py, pw, 30.0 * sy, vp_w, vp_h, [0.14, 0.11, 0.04, 0.82]);
+        batcher.flush(gl);
+        fonts.begin();
+        let short: String = postit.chars().take(42).collect();
+        let line = format!("NOTE : {}", short);
+        fonts.queue_text(&line, px + 12.0 * sx, py + 7.0 * sy, 13.5 * sy, vp_w, vp_h, [1.0, 0.90, 0.55, 0.98]);
+        fonts.flush(gl);
+    }
+
+    if shell.modules90.is_active(70) {
+        let ax = 870.0 * sx;
+        let ay = 92.0 * sy;
+        let aqi_val = weather.air_quality_aqi.unwrap_or(0);
+        let pm25 = weather.air_quality_pm25.unwrap_or(0.0);
+        let acol = if aqi_val <= 50 {
+            [0.42, 0.96, 0.68, 0.98]
+        } else if aqi_val <= 100 {
+            [1.0, 0.85, 0.38, 0.98]
+        } else {
+            [1.0, 0.45, 0.40, 0.98]
+        };
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(ax, ay, 290.0 * sx, 30.0 * sy, vp_w, vp_h, [0.03, 0.07, 0.11, 0.84]);
+        batcher.flush(gl);
+        fonts.begin();
+        let mut abuf = StackBuf::<48>::new();
+        {
+            use core::fmt::Write;
+            if weather.air_quality_aqi.is_some() {
+                let _ = write!(abuf, "AQI {} · PM2.5 {:.1} µg/m³", aqi_val, pm25);
+            } else {
+                let _ = write!(abuf, "AQI Québec : Sync...");
+            }
+        }
+        fonts.queue_text(abuf.as_str(), ax + 12.0 * sx, ay + 7.0 * sy, 13.5 * sy, vp_w, vp_h, acol);
+        fonts.flush(gl);
+    }
+
+    if shell.modules90.is_active(26) {
+        if let Some(headline) = read_quebec_rss_headline(t) {
+            let rx = 24.0 * sx;
+            let ry = vp_h - 42.0 * sy;
+            let rw = 940.0 * sx;
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            batcher.begin();
+            batcher.push_px_quad(rx, ry, rw, 30.0 * sy, vp_w, vp_h, [0.03, 0.05, 0.10, 0.86]);
+            batcher.flush(gl);
+            fonts.begin();
+            let short: String = headline.chars().take(78).collect();
+            let line = format!("RSS · {}", short);
+            fonts.queue_text(&line, rx + 14.0 * sx, ry + 7.0 * sy, 13.5 * sy, vp_w, vp_h, [0.72, 0.90, 1.0, 0.98]);
+            fonts.flush(gl);
+        }
     }
 
     // Particules Saisonnières Sumi-e (#82) — 1 seul Draw Call, 0 allocation

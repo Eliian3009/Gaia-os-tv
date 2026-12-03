@@ -585,7 +585,32 @@ void main() {
     // Occlusion de profondeur pour les particules météo lointaines (passent derrière le Torii/Pagode/Lanterne)
     float w_depth = texture(u_depth_tex, vec2(v_uv.x, 1.0 - v_uv.y)).r;
     float far_weather_occ = 1.0 - smoothstep(0.68, 0.92, w_depth) * 0.65;
-    float cal_clear = (v_uv.x < 0.77 && v_uv.y < 0.385) ? 0.0 : 1.0;
+    // Zone libre sur l'escalier central : on épargne uniquement la colonne droite (Calendrier/Météo)
+    float cal_clear = (v_uv.x > 0.72 && v_uv.y < 0.61) ? 0.0 : 1.0;
+
+    // 1b. Brouillard de vallée dynamique (WMO 45/48 ou très forte nébulosité)
+    if (u_cloud_cover > 0.88) {
+        float fog_t = clamp((u_cloud_cover - 0.88) / 0.12, 0.0, 1.0);
+        float drift = 0.75 + 0.25 * sin(v_uv.x * 6.0 + u_time * 0.18);
+        float low_band = smoothstep(0.65, 0.20, v_uv.y) * (1.0 - smoothstep(0.45, 0.85, w_depth));
+        col = mix(col, vec3(0.76, 0.82, 0.90), low_band * fog_t * drift * 0.38);
+    }
+
+    // 1c. Aurore / Halo OVNI nocturne par nuit claire (Open-Meteo u_cloud_cover < 0.35)
+    if (u_star_alpha > 0.35 && u_cloud_cover < 0.35) {
+        float clear_n = smoothstep(0.35, 0.75, u_star_alpha) * (1.0 - u_cloud_cover / 0.35);
+        float sky_up = smoothstep(0.54, 0.94, v_uv.y) * (1.0 - smoothstep(0.04, 0.38, w_depth));
+        float wave = 0.5 + 0.5 * sin(v_uv.x * 9.0 + u_time * 0.42 + sin(v_uv.y * 12.0 - u_time * 0.25));
+        vec3 aurora_col = mix(vec3(0.10, 0.82, 0.72), vec3(0.28, 0.55, 0.98), wave);
+        col += aurora_col * sky_up * clear_n * wave * 0.12;
+    }
+
+    // 1d. Éclairs d'orage (WMO 95..=99 -> u_rain_intensity > 0.96)
+    if (u_rain_intensity > 0.96) {
+        float flash = pow(max(sin(u_time * 1.7 + sin(u_time * 4.3)), 0.0), 24.0);
+        float sky_flash = (1.0 - smoothstep(0.04, 0.42, w_depth)) * smoothstep(0.30, 0.85, v_uv.y);
+        col += vec3(0.62, 0.78, 1.0) * flash * sky_flash * 0.65;
+    }
 
     // 2. Chutes de neige réelles texturées depuis l'atlas weather_particles
     if (u_snow_intensity > 0.02) {
