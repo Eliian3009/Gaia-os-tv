@@ -371,16 +371,21 @@ public class MainActivity extends NativeActivity {
         new Thread(() -> {
             final java.io.File outFile = new java.io.File(getFilesDir(), "news_live_v2.txt");
             while (bridgeRunning && !isFinishing()) {
-                boolean needSync = !outFile.exists() || (System.currentTimeMillis() - outFile.lastModified()) > (12L * 3600L * 1000L);
+                boolean needSync = !outFile.exists() || (System.currentTimeMillis() - outFile.lastModified()) > (4L * 3600L * 1000L);
                 if (needSync) {
                     String[][] feeds = {
                         {"CANADA · QUÉBEC", "https://ici.radio-canada.ca/rss/4159"},
-                        {"MONDE", "https://www.france24.com/fr/monde/rss"},
-                        {"MONDE", "https://ici.radio-canada.ca/rss/4167"},
+                        {"QUÉBEC · LE DEVOIR", "https://www.ledevoir.com/rss/manchettes.xml"},
+                        {"MONDE · RFI", "https://www.rfi.fr/fr/rss"},
+                        {"MONDE · LE MONDE", "https://www.lemonde.fr/international/rss_full.xml"},
+                        {"SUISSE · RTS", "https://www.rts.ch/info/monde/?format=rss"},
                         {"EUROPE", "https://www.france24.com/fr/europe/rss"},
+                        {"MOYEN-ORIENT", "https://www.france24.com/fr/moyen-orient/rss"},
                         {"ASIE-PACIFIQUE", "https://www.france24.com/fr/asie-pacifique/rss"},
                         {"AMÉRIQUES", "https://www.france24.com/fr/ameriques/rss"},
-                        {"AFRIQUE", "https://www.france24.com/fr/afrique/rss"}
+                        {"AFRIQUE", "https://www.france24.com/fr/afrique/rss"},
+                        {"ÉCO & TECH", "https://www.france24.com/fr/eco-tech/rss"},
+                        {"MONDE · R-C", "https://ici.radio-canada.ca/rss/4167"}
                     };
                     java.util.List<java.util.List<String>> buckets = new java.util.ArrayList<>();
                     for (String[] feedSpec : feeds) {
@@ -1364,6 +1369,25 @@ public class MainActivity extends NativeActivity {
                         Log.w(TAG, "GAIA-CAST-ERR: " + e.getMessage());
                     }
                 });
+            } else if (rawCmd.startsWith("PHOTO_FRAME:")) {
+                final String pPath = rawCmd.substring(12).trim();
+                runOnUiThread(() -> {
+                    try {
+                        android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(pPath);
+                        if (bmp != null) {
+                            android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+                            android.widget.ImageView iv = new android.widget.ImageView(this);
+                            iv.setBackgroundColor(0xFF000000);
+                            iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                            iv.setImageBitmap(bmp);
+                            iv.setOnClickListener(v -> dlg.dismiss());
+                            dlg.setContentView(iv);
+                            dlg.show();
+                        }
+                    } catch (Throwable e) {
+                        Log.w(TAG, "GAIA-PHOTO-ERR: " + e.getMessage());
+                    }
+                });
             } else if (rawCmd.startsWith("KBD_TEXT:")) {
                 final String txt = rawCmd.substring(9).trim();
                 runOnUiThread(() -> {
@@ -1455,6 +1479,12 @@ public class MainActivity extends NativeActivity {
                 startActivity(i);
             } else if (rawCmd.equals("VAULT:OPEN")) {
                 launchAndroidTvApp("com.tcl.ui_mediaCenter,com.ghisler.android.TotalCommander,com.lonelycatgames.Xplore,com.android.documentsui,com.tcl.multimedia,files,explorer");
+            } else if (rawCmd.equals("SLEEP_TV")) {
+                setAudioOnlyScreenDim(true);
+                try {
+                    android.app.Instrumentation inst = new android.app.Instrumentation();
+                    new Thread(() -> { try { inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_SLEEP); } catch (Throwable ignored) {} }).start();
+                } catch (Throwable ignored) {}
             } else if (rawCmd.equals("SETTINGS:TV")) {
                 startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } else if (rawCmd.startsWith("RELOAD_WAD:")) {

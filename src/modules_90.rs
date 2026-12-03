@@ -1120,7 +1120,8 @@ fn start_wled_ambilight_loop() {
                     pkt[off + 1] = g;
                     pkt[off + 2] = b;
                 }
-                let _ = sock.send_to(&pkt, "255.255.255.255:21324");
+                let target = crate::convars::get_wled_target(21324);
+                let _ = sock.send_to(&pkt, target);
                 std::thread::sleep(std::time::Duration::from_millis(33));
             }
             WLED_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);

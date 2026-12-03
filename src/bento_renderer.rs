@@ -506,6 +506,35 @@ vec3 eval_procedural_landscape(vec2 uv) {
     return col;
 }
 
+float weather_snow_layer(vec2 uv, float scale, float speed, float wind, float t, float seed) {
+    vec2 p = vec2(uv.x * 1.7778, uv.y) * scale;
+    p.x += sin(t * 0.75 + p.y * 0.45 + seed) * wind + t * speed * 0.14;
+    p.y += t * speed;
+    vec2 id = floor(p);
+    vec2 f = fract(p) - 0.5;
+    float h1 = fract(sin(dot(id + seed, vec2(127.1, 311.7))) * 43758.5453);
+    float h2 = fract(sin(dot(id + seed, vec2(269.5, 183.3))) * 19341.1234);
+    if (h1 < 0.38) return 0.0;
+    vec2 off = vec2(h1 - 0.5, h2 - 0.5) * 0.42;
+    float r = mix(0.07, 0.16, fract(h1 * 13.7));
+    float d = length(f - off);
+    return smoothstep(r, r * 0.18, d) * mix(0.55, 1.0, h2);
+}
+
+float weather_rain_layer(vec2 uv, vec2 scale, float speed, float slant, float t, float seed) {
+    vec2 p = vec2((uv.x + uv.y * slant) * 1.7778, uv.y) * scale;
+    p.y += t * speed;
+    vec2 id = floor(p);
+    vec2 f = fract(p);
+    float h = fract(sin(dot(id + seed, vec2(127.1, 311.7))) * 43758.5453);
+    if (h < 0.25) return 0.0;
+    float jx = 0.2 + fract(h * 17.3) * 0.6;
+    float dx = abs(f.x - jx);
+    float dy = fract(f.y + h);
+    float streak = smoothstep(0.055, 0.0, dx) * smoothstep(0.0, 0.22, dy) * smoothstep(1.0, 0.40, dy);
+    return streak * mix(0.5, 1.0, fract(h * 7.1));
+}
+
 void main() {
     vec3 col;
     bool used_real_photo = false;
@@ -594,10 +623,12 @@ void main() {
     // 1b. Brouillard de vallée multi-strates animé (WMO 45/48 ou très forte nébulosité)
     if (u_cloud_cover > 0.85) {
         float fog_t = clamp((u_cloud_cover - 0.85) / 0.15, 0.0, 1.0);
-        float drift1 = 0.65 + 0.35 * sin(v_uv.x * 4.5 + u_time * 0.14 + sin(v_uv.y * 6.0));
-        float drift2 = 0.65 + 0.35 * cos(v_uv.x * 7.5 - u_time * 0.09);
-        float low_band = smoothstep(0.68, 0.16, v_uv.y) * (1.0 - smoothstep(0.45, 0.88, w_depth));
-        col = mix(col, vec3(0.75, 0.82, 0.90), low_band * fog_t * (drift1 * 0.6 + drift2 * 0.4) * 0.42);
+        float drift1 = 0.60 + 0.40 * sin(v_uv.x * 4.2 + u_time * 0.16 + sin(v_uv.y * 5.5));
+        float drift2 = 0.60 + 0.40 * cos(v_uv.x * 7.8 - u_time * 0.11 + cos(v_uv.y * 3.0));
+        float low_band = smoothstep(0.88, 0.12, v_uv.y) * (1.0 - smoothstep(0.52, 0.94, w_depth));
+        float luma_f = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(luma_f) * vec3(0.88, 0.92, 0.97), fog_t * 0.35);
+        col = mix(col, vec3(0.76, 0.82, 0.88), low_band * fog_t * (drift1 * 0.58 + drift2 * 0.42) * 0.68);
     }
 
     // 1c. Aurore / Halo OVNI nocturne par nuit claire (Open-Meteo u_cloud_cover < 0.35)
@@ -611,50 +642,40 @@ void main() {
 
     // 1d. Éclairs d'orage double-pulse + assombrissement orageux (WMO 95..=99 -> u_rain_intensity > 0.96)
     if (u_rain_intensity > 0.96) {
-        float storm_dark = 1.0 - 0.14 * (1.0 - smoothstep(0.04, 0.50, w_depth));
-        col *= storm_dark;
-        float f1 = pow(max(sin(u_time * 1.7 + sin(u_time * 4.3)), 0.0), 26.0);
-        float f2 = pow(max(sin((u_time - 0.22) * 1.7 + sin((u_time - 0.22) * 4.3)), 0.0), 34.0) * 0.65;
-        float sky_flash = (1.0 - smoothstep(0.04, 0.45, w_depth)) * smoothstep(0.28, 0.88, v_uv.y);
-        col += vec3(0.65, 0.80, 1.0) * (f1 + f2) * sky_flash * 0.75;
+        float sky_mask = 1.0 - smoothstep(0.06, 0.62, w_depth);
+        col *= mix(0.82, 0.50, sky_mask);
+        col = mix(col, col * vec3(0.78, 0.84, 1.04), 0.45);
+        float f1 = pow(max(sin(u_time * 2.1 + sin(u_time * 4.7)), 0.0), 14.0);
+        float f2 = pow(max(sin((u_time - 0.18) * 2.1 + sin((u_time - 0.18) * 4.7)), 0.0), 20.0) * 0.70;
+        float sky_flash = sky_mask * smoothstep(0.22, 0.88, v_uv.y);
+        // Lueur électrique continue dans les nuages d'orage + flashs double-pulse
+        float cloud_glow = (0.14 + (f1 + f2) * 0.95) * sky_flash;
+        col += vec3(0.60, 0.76, 1.0) * cloud_glow;
     }
 
-    // 2. Neige affinée 3 couches avec dérive sinusoïdale du vent et jitter par colonne
+    // 2. Neige procédurale 3 couches avec dérive sinusoïdale du vent (sans dépendance texture externe)
     if (u_snow_intensity > 0.02) {
-        float sway1 = sin(u_time * 0.85 + v_uv.y * 5.0) * 0.12;
-        float sway2 = cos(u_time * 0.65 + v_uv.y * 7.5) * 0.10;
+        float snow_grade = clamp(u_snow_intensity, 0.0, 1.0) * 0.35;
+        col = mix(col, col * vec3(0.84, 0.90, 0.98), snow_grade);
 
-        vec2 p1 = v_uv * vec2(9.0, 5.0) + vec2(u_time * 0.025 + sway1, u_time * 0.09);
-        float j1 = fract(sin(floor(p1.x) * 12.9898) * 43758.5453) * 0.6;
-        vec2 suv1 = clamp(fract(p1 + vec2(0.0, j1)), 0.04, 0.96) * 0.5;
-        vec4 snow1 = texture(u_weather_tex, suv1);
-        col += snow1.rgb * snow1.a * u_snow_intensity * 0.36 * cal_clear;
+        float s1 = weather_snow_layer(v_uv, 9.0, 0.14, 0.32, u_time, 1.3);
+        float s2 = weather_snow_layer(v_uv, 16.0, 0.21, 0.25, u_time, 7.9);
+        float s3 = weather_snow_layer(v_uv, 26.0, 0.28, 0.18, u_time, 19.4);
 
-        vec2 p2 = v_uv * vec2(18.0, 10.0) + vec2(-u_time * 0.02 + sway2, u_time * 0.16) + vec2(0.37, 0.71);
-        float j2 = fract(sin(floor(p2.x) * 78.233) * 19341.123) * 0.7;
-        vec2 suv2 = clamp(fract(p2 + vec2(0.0, j2)), 0.04, 0.96) * 0.5;
-        vec4 snow2 = texture(u_weather_tex, vec2(0.5 + suv2.x, suv2.y));
-        col += snow2.rgb * snow2.a * u_snow_intensity * 0.28 * far_weather_occ * cal_clear;
-
-        vec2 p3 = v_uv * vec2(32.0, 18.0) + vec2(u_time * 0.015, u_time * 0.22) + vec2(0.61, 0.19);
-        vec2 suv3 = clamp(fract(p3), 0.04, 0.96) * 0.5;
-        vec4 snow3 = texture(u_weather_tex, vec2(0.5 + suv3.x, suv3.y));
-        col += snow3.rgb * snow3.a * u_snow_intensity * 0.16 * far_weather_occ * cal_clear;
+        float snow_mask = (s1 * 0.95 + s2 * 0.72 * far_weather_occ + s3 * 0.50 * far_weather_occ) * u_snow_intensity * cal_clear;
+        col = mix(col, vec3(0.95, 0.98, 1.0), clamp(snow_mask * 0.85, 0.0, 0.92));
     }
 
-    // 3. Pluie affinée 2 couches inclinées par le vent + brume fraîche au sol
+    // 3. Pluie procédurale 2 couches inclinées par le vent + ciel ardoise humide
     if (u_rain_intensity > 0.02) {
-        vec2 slanted = vec2(v_uv.x + v_uv.y * 0.11, v_uv.y);
-        vec2 rp1 = slanted * vec2(28.0, 7.0) + vec2(u_time * 0.08, u_time * 2.1);
-        float rj1 = fract(sin(floor(rp1.x) * 23.14) * 31415.9);
-        vec2 ruv1 = clamp(fract(rp1 + vec2(0.0, rj1)), 0.03, 0.97) * 0.5;
-        vec4 rain1 = texture(u_weather_tex, vec2(ruv1.x, 0.5 + ruv1.y));
-        col += rain1.rgb * rain1.a * u_rain_intensity * 0.36 * cal_clear;
+        float rain_grade = clamp(u_rain_intensity, 0.0, 1.0) * 0.40;
+        col = mix(col, col * vec3(0.72, 0.78, 0.88), rain_grade);
 
-        vec2 rp2 = slanted * vec2(46.0, 11.0) + vec2(u_time * 0.05, u_time * 1.55) + vec2(0.42, 0.31);
-        vec2 ruv2 = clamp(fract(rp2), 0.03, 0.97) * 0.5;
-        vec4 rain2 = texture(u_weather_tex, vec2(ruv2.x, 0.5 + ruv2.y));
-        col += rain2.rgb * rain2.a * u_rain_intensity * 0.24 * far_weather_occ * cal_clear;
+        float r1 = weather_rain_layer(v_uv, vec2(30.0, 4.5), 2.4, 0.14, u_time, 3.1);
+        float r2 = weather_rain_layer(v_uv, vec2(48.0, 7.0), 1.8, 0.12, u_time, 11.7);
+
+        float rain_mask = (r1 * 0.85 + r2 * 0.55 * far_weather_occ) * u_rain_intensity * cal_clear;
+        col += vec3(0.70, 0.82, 0.98) * rain_mask * 0.58;
     }
 
     // 4. Simulateur CRT / PVM léger (Module #47 / gaia_crt)

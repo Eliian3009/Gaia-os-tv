@@ -1,0 +1,70 @@
+package org.gaiatv.gaia;
+
+import android.app.NativeActivity;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+
+public class MainActivity extends NativeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Log.i("GAIA-REMOTE", "Initialisation recepteur telecommande TCL");
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && getWindow() != null) {
+            View decor = getWindow().getDecorView();
+            decor.setFocusable(true);
+            decor.setFocusableInTouchMode(true);
+            decor.requestFocus();
+        }
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event.getAction() == MotionEvent.ACTION_MOVE) {
+            float lx = event.getAxisValue(MotionEvent.AXIS_X);
+            float ly = event.getAxisValue(MotionEvent.AXIS_Y);
+            float rx = event.getAxisValue(MotionEvent.AXIS_Z);
+            if (Math.abs(rx) < 0.02f) rx = event.getAxisValue(MotionEvent.AXIS_RX);
+            float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
+            if (Math.abs(ry) < 0.02f) ry = event.getAxisValue(MotionEvent.AXIS_RY);
+            float lt = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float rt = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS));
+            nativeMotionEvent(lx, ly, rx, ry, lt, rt);
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        int action = event.getAction();
+
+        if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
+            boolean pressed = (action == KeyEvent.ACTION_DOWN);
+            if (pressed && event.getRepeatCount() == 0) {
+                Log.i("GAIA-REMOTE", "Touche telecommande : keycode=" + code + " (" + KeyEvent.keyCodeToString(code) + ")");
+            }
+            nativeKeyEvent(code, pressed);
+
+            // Laisse passer uniquement le volume physique de la TV et la touche HOME systeme
+            if (code != KeyEvent.KEYCODE_VOLUME_UP &&
+                code != KeyEvent.KEYCODE_VOLUME_DOWN &&
+                code != KeyEvent.KEYCODE_VOLUME_MUTE &&
+                code != KeyEvent.KEYCODE_HOME) {
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    public static native void nativeMotionEvent(float lx, float ly, float rx, float ry, float lt, float rt);
+    public static native void nativeKeyEvent(int keycode, boolean pressed);
+}

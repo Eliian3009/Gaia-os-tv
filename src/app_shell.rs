@@ -472,6 +472,7 @@ impl AppShellState {
             crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 101, "Boot stable 15s (SafeMode OK)");
         }
         self.profiler.record_frame_ms(dt_c * 1000.0);
+        crate::convars::publish_frame_telemetry(self.profiler.avg_fps(), self.profiler.p99_ms);
         self.drs.update(self.profiler.avg_ms);
         self.breathing.tick(dt_c);
         let toast_on = self.future.notifications.items.iter().any(|n| n.active);

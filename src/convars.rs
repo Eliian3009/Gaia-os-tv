@@ -21,8 +21,74 @@ static ZEN_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 static CRT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MIRE_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static AMBILIGHT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static AUDIO_BLACKOUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WLED_IP_U32: AtomicU32 = AtomicU32::new(0xFFFF_FFFF);
+static LIVE_FPS_X10: AtomicU32 = AtomicU32::new(600);
+static LIVE_P99_X10: AtomicU32 = AtomicU32::new(167);
 /// 0=Auto (Open-Meteo), 1=Clair, 2=Brouillard, 3=Pluie, 4=Neige, 5=Orage
 static WEATHER_FX_OVERRIDE: AtomicU32 = AtomicU32::new(0);
+
+pub fn get_wled_target(port: u16) -> std::net::SocketAddrV4 {
+    let ip = std::net::Ipv4Addr::from(WLED_IP_U32.load(Ordering::Relaxed));
+    std::net::SocketAddrV4::new(ip, port)
+}
+
+pub fn get_wled_ip_str() -> String {
+    std::net::Ipv4Addr::from(WLED_IP_U32.load(Ordering::Relaxed)).to_string()
+}
+
+pub fn set_wled_ip_str(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let ip = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("broadcast") {
+        std::net::Ipv4Addr::new(255, 255, 255, 255)
+    } else if let Ok(parsed) = trimmed.parse::<std::net::Ipv4Addr>() {
+        parsed
+    } else {
+        return false;
+    };
+    WLED_IP_U32.store(u32::from(ip), Ordering::Relaxed);
+    let path = if cfg!(target_os = "android") {
+        "/data/data/org.gaiatv.gaia/files/wled_ip.txt"
+    } else {
+        "wled_ip.txt"
+    };
+    let _ = std::fs::write(path, ip.to_string());
+    true
+}
+
+pub fn load_wled_ip_from_disk() {
+    let path = if cfg!(target_os = "android") {
+        "/data/data/org.gaiatv.gaia/files/wled_ip.txt"
+    } else {
+        "wled_ip.txt"
+    };
+    if let Ok(s) = std::fs::read_to_string(path) {
+        if let Ok(ip) = s.trim().parse::<std::net::Ipv4Addr>() {
+            WLED_IP_U32.store(u32::from(ip), Ordering::Relaxed);
+        }
+    }
+}
+
+pub fn publish_frame_telemetry(fps: f32, p99_ms: f32) {
+    LIVE_FPS_X10.store((fps.clamp(0.0, 240.0) * 10.0) as u32, Ordering::Relaxed);
+    LIVE_P99_X10.store((p99_ms.clamp(0.0, 999.9) * 10.0) as u32, Ordering::Relaxed);
+}
+
+pub fn read_frame_telemetry() -> (f32, f32) {
+    (
+        LIVE_FPS_X10.load(Ordering::Relaxed) as f32 * 0.1,
+        LIVE_P99_X10.load(Ordering::Relaxed) as f32 * 0.1,
+    )
+}
+
+pub fn is_audio_blackout() -> bool {
+    AUDIO_BLACKOUT.load(Ordering::Relaxed)
+}
+
+pub fn set_audio_blackout(v: bool) {
+    AUDIO_BLACKOUT.store(v, Ordering::Relaxed);
+    CVAR_TARGET_FPS.store(if v { 15 } else { 60 }, Ordering::Relaxed);
+}
 
 pub fn get_weather_fx_override() -> u32 {
     WEATHER_FX_OVERRIDE.load(Ordering::Relaxed)
@@ -304,6 +370,14 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             WEATHER_FX_OVERRIDE.store(code, Ordering::Relaxed);
             return lbl;
         }
+        "gaia_blackout" => {
+            let next = match val_str.trim().to_ascii_lowercase().as_str() {
+                "toggle" => !is_audio_blackout(),
+                _ => v_bool.unwrap_or(false),
+            };
+            set_audio_blackout(next);
+            return if next { "Écran Noir Audio ON (15 FPS)" } else { "Écran Noir Audio OFF" };
+        }
         "night_mode" => {
             if let Some(b) = v_bool {
                 AUTO_NIGHT_ACTIVE.store(b, Ordering::Relaxed);
@@ -350,7 +424,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
 /// Sérialise l'état courant des ConVars en JSON pour l'endpoint `:8080/api/convars`.
 pub fn convars_json() -> String {
     format!(
-        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{},\"gaia_hdr10\":{},\"gaia_zen\":{},\"gaia_crt\":{},\"gaia_mire\":{},\"gaia_ambilight\":{},\"gaia_links\":{},\"gaia_auto_rules\":{}}}",
+        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{},\"gaia_hdr10\":{},\"gaia_zen\":{},\"gaia_crt\":{},\"gaia_mire\":{},\"gaia_ambilight\":{},\"gaia_links\":{},\"gaia_auto_rules\":{},\"gaia_blackout\":{}}}",
         get_exposure_scale(),
         get_halflambert_weight(),
         CVAR_TARGET_FPS.load(Ordering::Relaxed),
@@ -375,6 +449,7 @@ pub fn convars_json() -> String {
         is_ambilight_enabled(),
         crate::automation_links::is_links_enabled(),
         crate::automation_links::is_auto_rules_enabled(),
+        is_audio_blackout(),
     )
 }
 
@@ -390,6 +465,10 @@ mod tests {
         assert_eq!(apply_convar("gaia_eq", "2"), "Clarté Dialogues");
         assert_eq!(apply_convar("gaia_drc", "1"), "gaia_drc ON");
         assert_eq!(apply_convar("gaia_drc", "0"), "gaia_drc OFF");
+        assert_eq!(apply_convar("gaia_blackout", "1"), "Écran Noir Audio ON (15 FPS)");
+        assert!(is_audio_blackout());
+        assert_eq!(apply_convar("gaia_blackout", "0"), "Écran Noir Audio OFF");
+        assert!(!is_audio_blackout());
         assert_eq!(apply_convar("unknown_var", "1"), "convar inconnue");
 
         let json = convars_json();
