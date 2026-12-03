@@ -369,7 +369,7 @@ impl FolderNavigationState {
             ActiveFolderKind::None => return,
             ActiveFolderKind::Video => (VIDEO_APPS.len() as i32, 3),
             ActiveFolderKind::Games => (detected_compatible_games().len() as i32, 4),
-            ActiveFolderKind::Gaia => (GAIA_MODULES.len() as i32, 3),
+            ActiveFolderKind::Gaia => (GAIA_MODULES.len() as i32, 4),
             ActiveFolderKind::TvInputs => (TV_INPUT_ITEMS.len() as i32, 3),
             ActiveFolderKind::WeatherDetail => (3, 3),
             ActiveFolderKind::CalendarDetail => (6, 2),

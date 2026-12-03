@@ -4793,31 +4793,31 @@ pub unsafe fn render_large_glass_folder_modal(
         }
 
         ActiveFolderKind::Gaia => {
-            let cols = 3usize;
-            let cw = 300.0 * sx;
-            let ch = 180.0 * sy;
-            let gx = 20.0 * sx;
+            let cols = 4usize;
+            let cw = 232.0 * sx;
+            let ch = 174.0 * sy;
+            let gx = 14.0 * sx;
             let gy = 18.0 * sy;
-            let grid_x0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+            let grid_x0 = px0 + (panel_w - (cw * 4.0 + gx * 3.0)) * 0.5;
             let grid_y0 = py0 + 88.0 * sy;
 
-            const GAIA_TAGS: [&str; 6] = ["LED", "CRAIE", "QR", "3D", "24H", "ROMS"];
+            const GAIA_TAGS: [&str; 8] = ["SLEEP", "LED", "CRAIE", "QR", "3D", "24H", "ROMS", "MODS"];
 
-            // 1. Fonds des modules GAIA en Liquid Glass SDF arrondi
+            // 1. Fonds des modules GAIA en Liquid Glass SDF arrondi (grille 4×2 sans débordement)
             for (i, m) in GAIA_MODULES.iter().enumerate() {
                 let c = i % cols;
                 let r = i / cols;
-                let lift = if i == sel { 8.0 * sy } else { 0.0 };
+                let lift = if i == sel { 6.0 * sy } else { 0.0 };
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
                 draw_glass_card(batcher, x, y, cw, ch, 16.0 * sy, i == sel, m.accent_rgb);
 
-                let bx = x + cw - 88.0 * sx;
+                let bx = x + cw - 76.0 * sx;
                 let by = y + 12.0 * sy;
-                draw_glass_card(batcher, bx, by, 74.0 * sx, 21.0 * sy, 8.0 * sy, i == sel, m.accent_rgb);
+                draw_glass_card(batcher, bx, by, 64.0 * sx, 20.0 * sy, 8.0 * sy, i == sel, m.accent_rgb);
             }
 
-            // 2. Icônes des modules GAIA proportionnées (70×70 à gauche)
+            // 2. Icônes des modules GAIA proportionnées (52×52 à gauche)
             pipe.hud_overlay.begin();
             let gaia_manga_icons = [
                 crate::hud_data::UiIcon::SmartHome,
@@ -4825,6 +4825,8 @@ pub unsafe fn render_large_glass_folder_modal(
                 crate::hud_data::UiIcon::Wifi6,
                 crate::hud_data::UiIcon::GlassEarth,
                 crate::hud_data::UiIcon::WxSnowSun,
+                crate::hud_data::UiIcon::Settings,
+                crate::hud_data::UiIcon::Arcade,
                 crate::hud_data::UiIcon::Settings,
             ];
             for (i, _) in GAIA_MODULES.iter().enumerate() {
@@ -4834,14 +4836,14 @@ pub unsafe fn render_large_glass_folder_modal(
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
                 let icon = gaia_manga_icons[i.min(gaia_manga_icons.len() - 1)];
-                pipe.hud_overlay.push_icon(icon, x + 16.0 * sx, y + 36.0 * sy, 70.0 * sx, 70.0 * sy, [0, 0, 0, 0]);
+                pipe.hud_overlay.push_icon(icon, x + 12.0 * sx, y + 38.0 * sy, 52.0 * sx, 52.0 * sy, [0, 0, 0, 0]);
             }
             pipe.hud_overlay.flush(gl, vp_w, vp_h);
 
             // 3. Textes des modules GAIA
             fonts.begin();
             fonts.queue_text("GAIA  ·  MODULES SYSTÈME", px0 + 36.0 * sx, py0 + 26.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-            fonts.queue_text("6 MODULES", px0 + 470.0 * sx, py0 + 30.0 * sy, 15.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
+            fonts.queue_text("8 MODULES", px0 + 470.0 * sx, py0 + 30.0 * sy, 15.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
             fonts.queue_text("[OK] OUVRIR   [B] RETOUR", px0 + panel_w - 300.0 * sx, py0 + 30.0 * sy, 18.0 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
 
             for (i, m) in GAIA_MODULES.iter().enumerate() {
@@ -4850,40 +4852,42 @@ pub unsafe fn render_large_glass_folder_modal(
                 let lift = if i == sel { 6.0 * sy } else { 0.0 };
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
-                let tag = GAIA_TAGS[i.min(5)];
+                let tag = GAIA_TAGS[i.min(7)];
 
-                let bx = x + cw - 88.0 * sx;
-                let bw = 74.0 * sx;
+                let bx = x + cw - 76.0 * sx;
+                let bw = 64.0 * sx;
                 let by = y + 12.0 * sy;
-                let bh = 21.0 * sy;
-                let tw = fonts.measure_text(tag, 12.5 * sy);
+                let bh = 20.0 * sy;
+                let tw = fonts.measure_text(tag, 11.5 * sy);
                 let tag_col = if i == sel {
                     [m.accent_rgb[0] * 0.65 + 0.35, m.accent_rgb[1] * 0.65 + 0.35, m.accent_rgb[2] * 0.65 + 0.35, 1.0]
                 } else {
                     [m.accent_rgb[0], m.accent_rgb[1], m.accent_rgb[2], 0.98]
                 };
-                fonts.queue_text(tag, bx + (bw - tw) * 0.5, by + (bh - 12.5 * sy) * 0.5, 12.5 * sy, vp_w, vp_h, tag_col);
+                fonts.queue_text(tag, bx + (bw - tw) * 0.5, by + (bh - 11.5 * sy) * 0.5, 11.5 * sy, vp_w, vp_h, tag_col);
 
-                fonts.queue_text(m.title, x + 94.0 * sx, y + 42.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-                fonts.queue_text(m.subtitle, x + 94.0 * sx, y + 72.0 * sy, 12.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.92, 0.85]);
+                fonts.queue_text(m.title, x + 72.0 * sx, y + 40.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+                fonts.queue_text(m.subtitle, x + 72.0 * sx, y + 66.0 * sy, 11.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.92, 0.85]);
 
                 if i == sel {
                     let prompt = match i {
-                        3 => ">> [OK] EXPLORER LE GLOBE <<",
-                        5 => ">> [OK] EXPLORATEUR <<",
-                        _ => ">> [OK] CONFIGURER <<",
+                        4 => ">> [OK] GLOBE 3D <<",
+                        6 => ">> [OK] ROMS <<",
+                        _ => ">> [OK] OUVRIR <<",
                     };
-                    fonts.queue_text(prompt, x + 98.0 * sx, y + ch - 26.0 * sy, 13.0 * sy, vp_w, vp_h, [m.accent_rgb[0] * 0.45 + 0.55, m.accent_rgb[1] * 0.45 + 0.55, m.accent_rgb[2] * 0.45 + 0.55, 1.0]);
+                    fonts.queue_text(prompt, x + 16.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [m.accent_rgb[0] * 0.45 + 0.55, m.accent_rgb[1] * 0.45 + 0.55, m.accent_rgb[2] * 0.45 + 0.55, 1.0]);
                 } else {
                     let status = match i {
-                        0 => "UDP 60 Hz · LED",
-                        1 => "Carte NASA 2K & Météo",
-                        2 => "Appairage QR",
-                        3 => "24 Capitales · J2000",
-                        4 => "8 Phases Diurnes",
-                        _ => "Quota 11 Go",
+                        0 => "15/30/60/90 min",
+                        1 => "UDP 60 Hz · LED",
+                        2 => "Carte NASA 2K",
+                        3 => "Appairage QR",
+                        4 => "24 Capitales",
+                        5 => "8 Phases Diurnes",
+                        6 => "Quota 11 Go",
+                        _ => "90 Modules",
                     };
-                    fonts.queue_text(status, x + 98.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.72, 0.80, 0.90, 0.92]);
+                    fonts.queue_text(status, x + 16.0 * sx, y + ch - 26.0 * sy, 12.0 * sy, vp_w, vp_h, [0.72, 0.80, 0.90, 0.92]);
                 }
             }
             fonts.flush(gl);
