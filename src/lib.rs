@@ -2123,6 +2123,17 @@ fn spawn_second_screen_server(tv_ip: String) {
                   </div>\
                   <div id='halist' class='grid2'></div>\
                 </div>\
+                <div class='sec-title'>🌦️ Ambiance Météo Live / Test</div>\
+                <div class='glass' style='margin-top:8px'>\
+                  <div class='grid3'>\
+                    <button class='pill p-cyan' onclick=\"cmd('/convar?set=gaia_weather_fx&val=0','Météo Auto')\">🛰️ Auto</button>\
+                    <button class='pill' onclick=\"cmd('/convar?set=gaia_weather_fx&val=2','Brouillard')\">🌫️ Brouillard</button>\
+                    <button class='pill p-cyan' onclick=\"cmd('/convar?set=gaia_weather_fx&val=3','Pluie')\">🌧️ Pluie</button>\
+                    <button class='pill p-mint' onclick=\"cmd('/convar?set=gaia_weather_fx&val=4','Neige')\">❄️ Neige</button>\
+                    <button class='pill p-purp' onclick=\"cmd('/convar?set=gaia_weather_fx&val=5','Orage')\">⛈️ Orage</button>\
+                    <button class='pill p-gold' onclick=\"cmd('/convar?set=gaia_weather_fx&val=1','Ciel Clair')\">🌌 Clair</button>\
+                  </div>\
+                </div>\
                 <div class='sec-title'>📍 Ville, météo &amp; agenda</div>\
                 <div class='glass' style='margin-top:8px'>\
                   <select id='citysel' class='search' style='margin-bottom:8px'>\

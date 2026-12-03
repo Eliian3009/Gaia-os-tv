@@ -2822,10 +2822,17 @@ pub unsafe fn render_live_home_ui(
         crate::notif_toast::push("🌙 Minuterie veille activée", crate::notif_toast::NotifKind::Info);
     }
     let weather = crate::live_weather::read_live_weather_snapshot();
-    let (weather_rain, weather_snow, weather_cloud) = if weather.ready {
-        crate::renderer::wmo_to_weather_fx(weather.current_wmo)
-    } else {
-        (0.0, 0.0, 0.15)
+    let (weather_rain, weather_snow, weather_cloud) = match crate::convars::get_weather_fx_override() {
+        1 => (0.0, 0.0, 0.05),   // Ciel clair (aurore nocturne)
+        2 => (0.0, 0.0, 0.96),   // Brouillard dense
+        3 => (0.85, 0.0, 0.90),  // Pluie
+        4 => (0.0, 0.85, 0.86),  // Neige
+        5 => (1.00, 0.0, 0.98),  // Orage + éclairs
+        _ => if weather.ready {
+            crate::renderer::wmo_to_weather_fx(weather.current_wmo)
+        } else {
+            (0.0, 0.0, 0.15)
+        },
     };
     {
         use std::sync::atomic::{AtomicU32, Ordering};

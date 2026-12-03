@@ -21,6 +21,12 @@ static ZEN_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 static CRT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MIRE_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static AMBILIGHT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 0=Auto (Open-Meteo), 1=Clair, 2=Brouillard, 3=Pluie, 4=Neige, 5=Orage
+static WEATHER_FX_OVERRIDE: AtomicU32 = AtomicU32::new(0);
+
+pub fn get_weather_fx_override() -> u32 {
+    WEATHER_FX_OVERRIDE.load(Ordering::Relaxed)
+}
 
 pub fn is_hdr10_enabled() -> bool {
     HDR10_ENABLED.load(Ordering::Relaxed)
@@ -285,6 +291,18 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
                 return if b { "gaia_auto_rules ON" } else { "gaia_auto_rules OFF" };
             }
             "valeur invalide (0|1)"
+        }
+        "gaia_weather_fx" => {
+            let (code, lbl) = match val_str.trim().to_ascii_lowercase().as_str() {
+                "1" | "clear" | "clair" => (1, "Météo FX : Ciel clair"),
+                "2" | "fog" | "brouillard" => (2, "Météo FX : Brouillard"),
+                "3" | "rain" | "pluie" => (3, "Météo FX : Pluie"),
+                "4" | "snow" | "neige" => (4, "Météo FX : Neige"),
+                "5" | "storm" | "orage" => (5, "Météo FX : Orage"),
+                _ => (0, "Météo FX : Auto (Open-Meteo)"),
+            };
+            WEATHER_FX_OVERRIDE.store(code, Ordering::Relaxed);
+            return lbl;
         }
         "night_mode" => {
             if let Some(b) = v_bool {
