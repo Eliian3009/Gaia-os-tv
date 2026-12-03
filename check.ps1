@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
-Write-Host "=== 1. Cargo Test (lib) ===" -ForegroundColor Cyan
-cargo test --lib --manifest-path "C:\GAIA-TV\gaia-native\Cargo.toml" -- --test-threads=1
+Write-Host "=== 1. Cargo Test (workspace lib) ===" -ForegroundColor Cyan
+cargo test --workspace --lib --manifest-path "C:\GAIA-TV\gaia-native\Cargo.toml" -- --test-threads=1
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "=== 2. Cargo Check (ARMv7 Android via NDK) ===" -ForegroundColor Cyan

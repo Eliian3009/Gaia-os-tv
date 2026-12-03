@@ -673,6 +673,7 @@ dependencies = [
  "boringtun",
  "bytemuck",
  "env_logger 0.11.11",
+ "gaia-core",
  "glam",
  "glow",
  "glutin",
@@ -686,6 +687,10 @@ dependencies = [
  "raw-window-handle",
  "winit",
 ]
+
+[[package]]
+name = "gaia-core"
+version = "0.1.0"
 
 [[package]]
 name = "generic-array"
