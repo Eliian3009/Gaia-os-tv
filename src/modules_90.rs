@@ -488,21 +488,31 @@ impl Modules90State {
                     }
                     9 => "Mémoire & caches nettoyés",
                     10 => "Diagnostic SoC & LAN vérifié",
-                    32 => "Synchronisation .dsg & saves lancée",
+                    11 => "Scan manettes /proc/bus/input terminé",
+                    13 => "Sonde SMB/DLNA 10.0.0.1 lancée",
+                    27 => "Scan BD/Manga .CBZ terminé",
+                    32 => "Inventaire sauvegardes .dsg/.sav terminé",
                     35 => "Signal HDMI-CEC envoyé aux appareils",
                     39 => {
                         let _ = crate::gaia_persist::save_live_to_disk();
                         "Config binaire GAIA sauvegardée (32 octets)"
                     }
                     44 => "Libretro dlsym prêt (cœurs NES/SNES/GBA)",
+                    54 => "Scan audio Hi-Res .FLAC/.WAV terminé",
                     58 => "Lecteur IPTV .M3U OES prêt (16 chaînes)",
+                    62 => "Scan vidéos 4K .MP4/.MKV terminé",
                     65 => crate::jni_bridge::read_av_capabilities().summary_label(),
+                    73 => "Conversion °C / °F live calculée",
                     82 => {
                         let next_t = crate::bento_renderer::get_diurnal_theme().next();
                         crate::bento_renderer::set_diurnal_theme(next_t);
                         #[cfg(not(test))]
                         let _ = crate::gaia_persist::save_live_to_disk();
                         next_t.label()
+                    }
+                    90 => {
+                        let _ = crate::gaia_persist::save_live_to_disk();
+                        "Config sauvegardée · Mode sûr prêt"
                     }
                     _ => "Action exécutée avec succès",
                 };
@@ -550,6 +560,41 @@ impl Modules90State {
                             }
                             crate::notif_toast::push("Ping LAN : aucune réponse (<800ms)", crate::notif_toast::NotifKind::Warning);
                         });
+                    } else if id == 11 {
+                        let pads = detect_connected_gamepads();
+                        if pads.is_empty() {
+                            crate::notif_toast::push("Manettes : aucune détectée (BT/USB)", crate::notif_toast::NotifKind::Info);
+                        } else {
+                            crate::notif_toast::push(&format!("Manettes ({}) : {}", pads.len(), pads.join(", ")), crate::notif_toast::NotifKind::Success);
+                        }
+                    } else if id == 13 {
+                        crate::notif_toast::push("Sonde SMB/DLNA sur 10.0.0.1...", crate::notif_toast::NotifKind::Info);
+                        std::thread::spawn(|| {
+                            let smb = "10.0.0.1:445".parse().ok().map_or(false, |sa| std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(700)).is_ok());
+                            let dlna = ["10.0.0.1:32400", "10.0.0.1:8200"].iter().any(|a| a.parse().ok().map_or(false, |sa| std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(700)).is_ok()));
+                            if smb || dlna {
+                                crate::notif_toast::push(&format!("10.0.0.1 : SMB {} · DLNA/Plex {}", if smb { "OK" } else { "OFF" }, if dlna { "OK" } else { "OFF" }), crate::notif_toast::NotifKind::Success);
+                            } else {
+                                crate::notif_toast::push("10.0.0.1 : SMB/DLNA injoignable", crate::notif_toast::NotifKind::Warning);
+                            }
+                        });
+                    } else if id == 27 {
+                        let (cnt, kb) = count_files_with_exts(&["/sdcard/Download", "/sdcard/Android/data/org.gaiatv.gaia/files"], &["cbz", "cbr"]);
+                        crate::notif_toast::push(&format!("BD / Manga : {} fichiers .CBZ/.CBR ({:.1} Mo)", cnt, kb as f64 / 1024.0), crate::notif_toast::NotifKind::Info);
+                    } else if id == 32 {
+                        let (cnt, kb) = count_files_with_exts(&["/data/data/org.gaiatv.gaia/files", "/sdcard/Android/data/org.gaiatv.gaia/files"], &["dsg", "sav", "srm"]);
+                        crate::notif_toast::push(&format!("Sauvegardes : {} fichiers .dsg/.sav ({} Ko)", cnt, kb), crate::notif_toast::NotifKind::Info);
+                    } else if id == 54 {
+                        let (cnt, kb) = count_files_with_exts(&["/sdcard/Music", "/sdcard/Download"], &["flac", "wav"]);
+                        crate::notif_toast::push(&format!("Audio Hi-Res : {} pistes .FLAC/.WAV ({:.1} Mo)", cnt, kb as f64 / 1024.0), crate::notif_toast::NotifKind::Info);
+                    } else if id == 62 {
+                        let (cnt, kb) = count_files_with_exts(&["/sdcard/Movies", "/sdcard/Download"], &["mp4", "mkv", "hevc"]);
+                        crate::notif_toast::push(&format!("Vidéos 4K : {} fichiers .MP4/.MKV ({:.1} Mo)", cnt, kb as f64 / 1024.0), crate::notif_toast::NotifKind::Info);
+                    } else if id == 73 {
+                        let wx = crate::live_weather::read_live_weather_snapshot();
+                        let c_val: f32 = wx.current_temp_text.as_str().trim_end_matches("°C").trim().parse().unwrap_or(0.0);
+                        let f_val = c_val * 9.0 / 5.0 + 32.0;
+                        crate::notif_toast::push(&format!("Québec : {:.1}°C = {:.1}°F · 1 po = 2.54 cm", c_val, f_val), crate::notif_toast::NotifKind::Info);
                     } else if id == 23 {
                         let wx = crate::live_weather::read_live_weather_snapshot();
                         let cal = crate::live_calendar::read_live_calendar();
@@ -655,6 +700,11 @@ mod tests {
             "  sl  local_address rem_address   st\n   0: 00000000:1F90 00000000:0000 0A\n   1: 0100007F:15B3 00000000:0000 0A\n   2: 0100007F:9999 00000000:0000 01\n",
         );
         assert_eq!(ports, vec![5555, 8080]);
+
+        let pads = parse_input_gamepads(
+            "I: Bus=0005 Vendor=045e Product=0b13\nN: Name=\"Xbox Wireless Controller\"\nH: Handlers=event3 js0\n\nN: Name=\"gpio-keys\"\nH: Handlers=kbd event0\n",
+        );
+        assert_eq!(pads, vec!["Xbox Wireless Controller".to_string()]);
     }
 }
 
@@ -887,4 +937,71 @@ fn detect_usb_mounts_summary() -> String {
     } else {
         format!("USB monté : {}", found.join(", "))
     }
+}
+
+pub fn parse_input_gamepads(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur_name: Option<String> = None;
+    let mut is_pad = false;
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            if is_pad {
+                if let Some(n) = cur_name.take() {
+                    if !out.contains(&n) { out.push(n); }
+                }
+            }
+            cur_name = None;
+            is_pad = false;
+        } else if let Some(rest) = t.strip_prefix("N: Name=") {
+            let clean = rest.trim_matches('"').to_string();
+            let lower = clean.to_ascii_lowercase();
+            if lower.contains("xbox") || lower.contains("dualsense") || lower.contains("dualshock")
+                || lower.contains("gamepad") || lower.contains("controller") || lower.contains("8bitdo")
+            {
+                is_pad = true;
+            }
+            cur_name = Some(clean);
+        } else if t.starts_with("H: Handlers=") && t.contains("js") {
+            is_pad = true;
+        }
+    }
+    if is_pad {
+        if let Some(n) = cur_name {
+            if !out.contains(&n) { out.push(n); }
+        }
+    }
+    out
+}
+
+#[allow(dead_code)]
+fn detect_connected_gamepads() -> Vec<String> {
+    std::fs::read_to_string("/proc/bus/input/devices")
+        .map(|s| parse_input_gamepads(&s))
+        .unwrap_or_default()
+}
+
+#[allow(dead_code)]
+fn count_files_with_exts(dirs: &[&str], exts: &[&str]) -> (usize, u64) {
+    let mut cnt = 0usize;
+    let mut bytes = 0u64;
+    for d in dirs {
+        if let Ok(rd) = std::fs::read_dir(d) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
+                    let lower = ext.to_ascii_lowercase();
+                    if exts.iter().any(|x| *x == lower) {
+                        if let Ok(m) = e.metadata() {
+                            if m.is_file() {
+                                cnt += 1;
+                                bytes += m.len();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (cnt, bytes / 1024)
 }
