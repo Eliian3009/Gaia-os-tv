@@ -958,6 +958,7 @@ pub struct BentoRenderer {
     _quad_vbo: glow::Buffer,
     focus_springs: [Spring1D; 8],
     pub cam_spring: Spring2D,
+    last_fx_sig: [f32; 6],
     preload_slot: std::sync::Arc<std::sync::Mutex<Option<(String, Vec<u8>)>>>,
     preload_target: std::sync::Arc<std::sync::Mutex<String>>,
 }
@@ -1180,6 +1181,7 @@ impl BentoRenderer {
             last_blur_weight: -999.0,
             last_blur_exposure: -999.0,
             last_blur_cam: [999.0, 999.0],
+            last_fx_sig: [-1.0; 6],
             prog_bg,
             prog_blit,
             prog_down,
@@ -1308,7 +1310,19 @@ impl BentoRenderer {
         gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(self.shared_ubo));
 
         // 1. Fond diurne 1080p en cache (bg_cache_fbo) + Dual Kawase pyramide (240x135 -> 480x270)
+        let fx_sig = [
+            snow,
+            rain,
+            cloud,
+            if crate::convars::is_crt_enabled() { 1.0 } else { 0.0 },
+            if crate::convars::is_mire_enabled() { 1.0 } else { 0.0 },
+            if crate::convars::is_hdr10_enabled() { 1.0 } else { 0.0 },
+        ];
+        let fx_changed = fx_sig.iter().zip(self.last_fx_sig.iter()).any(|(a, b)| (a - b).abs() > 0.005);
+        let fx_animated = snow > 0.02 || rain > 0.02 || cloud > 0.85 || (atmo.star_alpha > 0.35 && cloud < 0.35);
         let need_bg = tex_changed
+            || fx_changed
+            || fx_animated
             || (weight - self.last_blur_weight).abs() > 0.005
             || (exposure - self.last_blur_exposure).abs() > 0.01
             || (cam[0] - self.last_blur_cam[0]).abs() > 0.005
@@ -1325,6 +1339,7 @@ impl BentoRenderer {
             self.last_blur_weight = weight;
             self.last_blur_exposure = exposure;
             self.last_blur_cam = cam;
+            self.last_fx_sig = fx_sig;
 
             gl.disable(glow::BLEND);
             gl.viewport(0, 0, bg_cache_w, bg_cache_h);
