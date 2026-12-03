@@ -47,6 +47,7 @@ pub mod shader_hotreload;
 pub mod bento_layout;
 pub mod bento_renderer;
 pub mod tile_config;
+pub mod automation_links;
 pub mod notif_toast;
 pub mod vpn_tunnel;
 pub mod sleep_timer;
@@ -1214,6 +1215,33 @@ fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/links/set") {
+                let first_line = req_str.lines().next().unwrap_or("");
+                let trig = first_line.split("trigger=").nth(1).and_then(|x| x.split(|c| c == '&' || c == ' ').next()).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+                let targets: Vec<u8> = first_line.split("targets=").nth(1).and_then(|x| x.split(|c| c == '&' || c == ' ').next()).unwrap_or("")
+                    .split(',').filter_map(|s| s.trim().parse::<u8>().ok()).collect();
+                let ok = crate::automation_links::save_link_rule(trig, &targets);
+                let json = format!("{{\"ok\":{}}}", ok);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/links") {
+                let json = crate::automation_links::links_json();
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/scene?name=") {
+                let first_line = req_str.lines().next().unwrap_or("");
+                let sname = first_line.split("name=").nth(1).and_then(|x| x.split(|c| c == '&' || c == ' ').next()).unwrap_or("standard");
+                let msg = crate::automation_links::apply_scene_macro(sname);
+                crate::notif_toast::push(msg, crate::notif_toast::NotifKind::Success);
+                let json = format!("{{\"ok\":true,\"msg\":\"{}\"}}", msg);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/usb/status") {
                 let free_gb = crate::modules_90::free_storage_gb();
                 let usb = crate::modules_90::detect_usb_mounts_summary();
@@ -1806,6 +1834,8 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='pill mod p-purp' data-cvar='gaia_crt' data-on='1' data-off='0' onclick=\"toggleMod(this,'CRT PVM')\"><span>📺 CRT PVM</span><span class='st'>OFF</span></button>\
                   <button class='pill mod p-cyan' data-cvar='gaia_mire' data-on='1' data-off='0' onclick=\"toggleMod(this,'Mire 4K')\"><span>📐 Mire 4K</span><span class='st'>OFF</span></button>\
                   <button class='pill mod p-gold' data-cvar='gaia_ambilight' data-on='1' data-off='0' onclick=\"toggleMod(this,'Ambilight WLED')\"><span>💡 Ambilight</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod p-cyan' data-cvar='gaia_links' data-on='1' data-off='0' onclick=\"toggleMod(this,'Synergies')\"><span>🔗 Synergies</span><span class='st'>ON</span></button>\
+                  <button class='pill mod p-purp' data-cvar='gaia_auto_rules' data-on='1' data-off='0' onclick=\"toggleMod(this,'Règles Auto')\"><span>🤖 Règles Auto</span><span class='st'>OFF</span></button>\
                 </div>\
                 <div class='sec-title'>🌌 Ciel Québec (Temps Réel · Carte Polaire)</div>\
                 <div class='glass' id='skycard'>\
@@ -3212,9 +3242,12 @@ impl GaiaApp {
                     let fam = self.shell.modules90.selected_family;
                     let idx = self.shell.modules90.selected_idx.min(14);
                     let spec = crate::modules_90::family_modules(fam)[idx];
-                    let (title, msg) = self.shell.modules90.execute_module(spec.id);
+                    let (title, msg, linked) = crate::automation_links::execute_with_links(&mut self.shell.modules90, spec.id);
                     let col = crate::modules_90::ModuleFamily::ALL[fam % 6].accent_rgb();
                     self.shell.future.notifications.push(title, msg, col, 3.0);
+                    if linked > 0 {
+                        crate::notif_toast::push(&format!("{} (+{} liés)", title, linked), crate::notif_toast::NotifKind::Info);
+                    }
                     self.audio.trigger_door_open();
                 }
                 _ => {}
@@ -3512,7 +3545,7 @@ impl GaiaApp {
 
         let mod90_id = crate::modules_90::REMOTE_MOD90_TOGGLE.swap(0, Ordering::Relaxed);
         if (1..=90).contains(&mod90_id) {
-            let (title, msg) = self.shell.modules90.execute_module(mod90_id);
+            let (title, msg, _) = crate::automation_links::execute_with_links(&mut self.shell.modules90, mod90_id);
             log::info!("MOD90 -> {}: {}", title, msg);
             self.audio.trigger_chime();
             self.refresh_hud_buffers();

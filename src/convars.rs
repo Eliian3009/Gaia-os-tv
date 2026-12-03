@@ -272,6 +272,20 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             }
             "valeur invalide (0|1)"
         }
+        "gaia_links" => {
+            if let Some(b) = v_bool {
+                crate::automation_links::set_links_enabled(b);
+                return if b { "gaia_links ON (Synergies)" } else { "gaia_links OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_auto_rules" => {
+            if let Some(b) = v_bool {
+                crate::automation_links::set_auto_rules_enabled(b);
+                return if b { "gaia_auto_rules ON" } else { "gaia_auto_rules OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
         "night_mode" => {
             if let Some(b) = v_bool {
                 AUTO_NIGHT_ACTIVE.store(b, Ordering::Relaxed);
@@ -318,7 +332,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
 /// Sérialise l'état courant des ConVars en JSON pour l'endpoint `:8080/api/convars`.
 pub fn convars_json() -> String {
     format!(
-        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{},\"gaia_hdr10\":{},\"gaia_zen\":{},\"gaia_crt\":{},\"gaia_mire\":{},\"gaia_ambilight\":{}}}",
+        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{},\"gaia_hdr10\":{},\"gaia_zen\":{},\"gaia_crt\":{},\"gaia_mire\":{},\"gaia_ambilight\":{},\"gaia_links\":{},\"gaia_auto_rules\":{}}}",
         get_exposure_scale(),
         get_halflambert_weight(),
         CVAR_TARGET_FPS.load(Ordering::Relaxed),
@@ -341,6 +355,8 @@ pub fn convars_json() -> String {
         is_crt_enabled(),
         is_mire_enabled(),
         is_ambilight_enabled(),
+        crate::automation_links::is_links_enabled(),
+        crate::automation_links::is_auto_rules_enabled(),
     )
 }
 
