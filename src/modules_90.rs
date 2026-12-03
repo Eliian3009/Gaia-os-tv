@@ -649,11 +649,25 @@ impl Modules90State {
                             .filter(|s| !s.is_empty())
                             .unwrap_or_else(|| "Aucun média WatchNext récent".to_string());
                         crate::notif_toast::push(&format!("À suivre : {}", wn), crate::notif_toast::NotifKind::Info);
-                    } else if id == 21 || id == 68 || id == 71 {
+                    } else if id == 21 {
                         let txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/postit.txt")
                             .unwrap_or_else(|_| "Aucun pense-bête (éditer via :8080)".to_string());
                         let first = txt.lines().next().unwrap_or("Post-It vide").trim();
                         crate::notif_toast::push(&format!("Post-It : {}", first), crate::notif_toast::NotifKind::Info);
+                    } else if id == 68 || id == 71 {
+                        let (lbl, path) = if id == 68 {
+                            ("Courses", "/data/data/org.gaiatv.gaia/files/shop_list.txt")
+                        } else {
+                            ("Corvées", "/data/data/org.gaiatv.gaia/files/chores_list.txt")
+                        };
+                        let raw = std::fs::read_to_string(path).unwrap_or_default();
+                        let todo: Vec<&str> = raw.lines().filter_map(|l| l.trim().strip_prefix("[ ] ")).collect();
+                        if todo.is_empty() {
+                            crate::notif_toast::push(&format!("{} : tout est fait (éditer sur :8080)", lbl), crate::notif_toast::NotifKind::Success);
+                        } else {
+                            let preview: String = todo.iter().take(3).copied().collect::<Vec<_>>().join(", ");
+                            crate::notif_toast::push(&format!("{} ({}) : {}", lbl, todo.len(), preview), crate::notif_toast::NotifKind::Info);
+                        }
                     } else if id == 85 {
                         let ip = detect_lan_ip();
                         let ports = read_listening_ports_summary();
@@ -809,7 +823,7 @@ pub fn modules_90_json() -> String {
 }
 
 #[cfg(target_os = "android")]
-fn free_storage_gb() -> f64 {
+pub fn free_storage_gb() -> f64 {
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     let path = b"/sdcard\0";
     if unsafe { libc::statvfs(path.as_ptr() as *const libc::c_char, &mut stat) } == 0 {
@@ -821,7 +835,7 @@ fn free_storage_gb() -> f64 {
 
 #[cfg(not(target_os = "android"))]
 #[allow(dead_code)]
-fn free_storage_gb() -> f64 {
+pub fn free_storage_gb() -> f64 {
     0.0
 }
 
@@ -955,7 +969,7 @@ fn inspect_shader_cache(dir: &str) -> (usize, u64) {
 }
 
 #[allow(dead_code)]
-fn detect_usb_mounts_summary() -> String {
+pub fn detect_usb_mounts_summary() -> String {
     let Ok(mounts) = std::fs::read_to_string("/proc/mounts") else {
         return "USB : lecture /proc/mounts impossible".to_string();
     };
