@@ -554,6 +554,44 @@ fn send_ambilight_chalkboard(sock: &Option<UdpSocket>, continent_idx: usize, nig
     emit_gaia_ambilight_packet(s, rgb, night_mode);
 }
 
+pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
+    let exp = expected.trim();
+    if exp.is_empty() {
+        return true;
+    }
+    // Routes lecture seule (page d'accueil, health, SSE) restent accessibles pour afficher l'invite
+    let first_line = req_str.lines().next().unwrap_or("");
+    let is_mutating = first_line.starts_with("POST ")
+        || first_line.contains("/convar?")
+        || first_line.contains("/api/pin?")
+        || first_line.contains("/launch/");
+    if !is_mutating {
+        return true;
+    }
+    for line in req_str.lines() {
+        if let Some(rest) = line.strip_prefix("X-Gaia-Pin:").or_else(|| line.strip_prefix("x-gaia-pin:")) {
+            if rest.trim() == exp {
+                return true;
+            }
+        }
+    }
+    if let Some(pos) = first_line.find("pin=") {
+        let val = first_line[pos + 4..].split(|c| c == '&' || c == ' ').next().unwrap_or("");
+        if val == exp {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "android")]
+fn verify_http_pin_access(req_str: &str) -> bool {
+    let Ok(pin) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt") else {
+        return true;
+    };
+    verify_pin_match(&pin, req_str)
+}
+
 #[cfg(target_os = "android")]
 fn spawn_second_screen_server(tv_ip: String) {
     use std::sync::atomic::AtomicUsize;
@@ -589,6 +627,34 @@ fn spawn_second_screen_server(tv_ip: String) {
             let req_str = std::str::from_utf8(&req[..n]).unwrap_or("");
             LAN_CLIENT_HITS.fetch_add(1, Ordering::Relaxed);
             REAL_AUDIO_RMS_MILLI.store(650, Ordering::Relaxed);
+
+            if !verify_http_pin_access(req_str) {
+                let json = "{\"ok\":false,\"error\":\"PIN requis (header X-Gaia-Pin ou ?pin=XXXX)\"}";
+                let resp = format!(
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+
+            if let Some(pos) = req_str.find("GET /api/pin?set=") {
+                let raw_val = req_str[pos + 17..].split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next().unwrap_or("");
+                let pin_path = "/data/data/org.gaiatv.gaia/files/gaia_pin.txt";
+                let ok = if raw_val.is_empty() {
+                    let _ = std::fs::remove_file(pin_path);
+                    true
+                } else {
+                    std::fs::write(pin_path, raw_val.trim()).is_ok()
+                };
+                let json = format!("{{\"ok\":{},\"pin_enabled\":{}}}", ok, !raw_val.is_empty());
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
 
             if req_str.contains("GET /api/events") {
                 std::thread::spawn(move || {
@@ -904,6 +970,28 @@ fn spawn_second_screen_server(tv_ip: String) {
                     Some(format!("{{\"port\":\"{}\",\"label\":\"{}\"}}", k.trim(), v.trim().replace('"', "'")))
                 }).collect();
                 let json = format!("{{\"inputs\":[{}]}}", entries.join(","));
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/ha/status") {
+                let cfg = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/ha_config.txt").unwrap_or_default();
+                let configured = cfg.trim().contains('|');
+                let json = format!("{{\"ok\":true,\"configured\":{}}}", configured);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("POST /api/ha/config") {
+                let body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim();
+                let ok = body.contains('|') && std::fs::write("/data/data/org.gaiatv.gaia/files/ha_config.txt", body).is_ok();
+                let json = format!("{{\"ok\":{}}}", ok);
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
@@ -1649,6 +1737,9 @@ fn spawn_second_screen_server(tv_ip: String) {
                   <button class='pill mod p-purp' data-cvar='gaia_auto_night' data-on='1' data-off='0' onclick=\"toggleMod(this,'Nuit Auto')\"><span>🌙 Nuit Auto</span><span class='st'>ON</span></button>\
                   <button class='pill mod p-gold' data-cvar='gaia_hdr10' data-on='1' data-off='0' onclick=\"toggleMod(this,'HDR10 PQ')\"><span>🌈 HDR10 PQ</span><span class='st'>OFF</span></button>\
                   <button class='pill mod p-mint' data-cvar='gaia_zen' data-on='1' data-off='0' onclick=\"toggleMod(this,'Mode Zen')\"><span>🧘 Mode Zen</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod p-purp' data-cvar='gaia_crt' data-on='1' data-off='0' onclick=\"toggleMod(this,'CRT PVM')\"><span>📺 CRT PVM</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod p-cyan' data-cvar='gaia_mire' data-on='1' data-off='0' onclick=\"toggleMod(this,'Mire 4K')\"><span>📐 Mire 4K</span><span class='st'>OFF</span></button>\
+                  <button class='pill mod p-gold' data-cvar='gaia_ambilight' data-on='1' data-off='0' onclick=\"toggleMod(this,'Ambilight WLED')\"><span>💡 Ambilight</span><span class='st'>OFF</span></button>\
                 </div>\
                 <div class='sec-title'>🌌 Ciel Québec (Temps Réel · Carte Polaire)</div>\
                 <div class='glass' id='skycard'>\

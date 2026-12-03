@@ -366,6 +366,20 @@ impl Modules90State {
                     }
                 } else if id == 31 {
                     crate::mod_tracker::MOD_TRACKER_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
+                } else if id == 47 {
+                    crate::convars::set_crt_enabled(self.active_flags[idx]);
+                } else if id == 76 {
+                    crate::convars::set_mire_enabled(self.active_flags[idx]);
+                } else if id == 8 && self.active_flags[idx] {
+                    #[cfg(not(test))]
+                    probe_home_assistant_async();
+                } else if id == 78 {
+                    let on = self.active_flags[idx];
+                    crate::convars::set_ambilight_enabled(on);
+                    #[cfg(not(test))]
+                    if on {
+                        start_wled_ambilight_loop();
+                    }
                 } else if id == 48 {
                     crate::room_acoustics::DRC_NIGHT_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 49 {
@@ -498,7 +512,12 @@ impl Modules90State {
                         "Config binaire GAIA sauvegardée (32 octets)"
                     }
                     44 => "Libretro dlsym prêt (cœurs NES/SNES/GBA)",
+                    51 => {
+                        crate::audio::trigger_zen_chime();
+                        "Carillon / Jingle AAudio déclenché"
+                    }
                     54 => "Scan audio Hi-Res .FLAC/.WAV terminé",
+                    57 => "WatchNext lu depuis watch_next.txt",
                     58 => "Lecteur IPTV .M3U OES prêt (16 chaînes)",
                     62 => "Scan vidéos 4K .MP4/.MKV terminé",
                     65 => crate::jni_bridge::read_av_capabilities().summary_label(),
@@ -620,7 +639,17 @@ impl Modules90State {
                         let wad_mb = dir_size_mb("/data/data/org.gaiatv.gaia/files/wads")
                             + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/roms");
                         crate::notif_toast::push(&format!("Libre: {:.1} Go · KTX 4K: {:.0} Mo · Jeux: {:.0} Mo", free_gb, ktx_mb, wad_mb), crate::notif_toast::NotifKind::Info);
-                    } else if id == 21 || id == 68 {
+                    } else if id == 20 {
+                        let ip = detect_lan_ip();
+                        crate::notif_toast::push(&format!("Cast URL prêt sur http://{}:8080", ip), crate::notif_toast::NotifKind::Info);
+                    } else if id == 57 {
+                        let wn = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/watch_next.txt")
+                            .ok()
+                            .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| "Aucun média WatchNext récent".to_string());
+                        crate::notif_toast::push(&format!("À suivre : {}", wn), crate::notif_toast::NotifKind::Info);
+                    } else if id == 21 || id == 68 || id == 71 {
                         let txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/postit.txt")
                             .unwrap_or_else(|_| "Aucun pense-bête (éditer via :8080)".to_string());
                         let first = txt.lines().next().unwrap_or("Post-It vide").trim();
@@ -688,6 +717,14 @@ mod tests {
         crate::room_acoustics::set_eq_profile(crate::room_acoustics::EqProfile::Standard);
         crate::convars::CVAR_EXPOSURE_MILLI.store(1000, std::sync::atomic::Ordering::Relaxed);
         crate::convars::CVAR_TARGET_FPS.store(60, std::sync::atomic::Ordering::Relaxed);
+        crate::convars::set_crt_enabled(false);
+        crate::convars::set_mire_enabled(false);
+        crate::convars::set_ambilight_enabled(false);
+        let pkt = build_wled_drgb_packet([255, 128, 32], 10);
+        assert_eq!(pkt.len(), 2 + 10 * 3);
+        assert_eq!(pkt[0], 2);
+        assert_eq!(pkt[1], 2);
+        assert_eq!(&pkt[2..5], &[255, 128, 32]);
         let json = modules_90_json();
         assert!(json.contains("\"id\":1"));
         assert!(json.contains("\"id\":90"));
@@ -1004,4 +1041,72 @@ fn count_files_with_exts(dirs: &[&str], exts: &[&str]) -> (usize, u64) {
         }
     }
     (cnt, bytes / 1024)
+}
+
+/// Construit un paquet WLED DRGB (protocole UDP port 21324 : [0x02, timeout_2s, R,G,B...])
+pub fn build_wled_drgb_packet(rgb: [u8; 3], led_count: usize) -> Vec<u8> {
+    let n = led_count.min(490);
+    let mut pkt = Vec::with_capacity(2 + n * 3);
+    pkt.push(2); // DRGB protocol
+    pkt.push(2); // 2s timeout
+    for _ in 0..n {
+        pkt.extend_from_slice(&rgb);
+    }
+    pkt
+}
+
+#[allow(dead_code)]
+static WLED_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[allow(dead_code)]
+fn start_wled_ambilight_loop() {
+    if WLED_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    std::thread::Builder::new()
+        .name("gaia-wled-udp".into())
+        .spawn(|| {
+            let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") else {
+                WLED_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+                return;
+            };
+            let _ = sock.set_broadcast(true);
+            let mut bands = [0.0f32; 32];
+            while crate::convars::is_ambilight_enabled() {
+                crate::audio_spectrum::read_spectrum_bands(&mut bands);
+                let bass = (bands[0] + bands[1] + bands[2]) / 3.0;
+                let mid = (bands[8] + bands[9] + bands[10]) / 3.0;
+                let high = (bands[20] + bands[21] + bands[22]) / 3.0;
+                let r = ((0.25 + bass * 0.75).clamp(0.0, 1.0) * 255.0) as u8;
+                let g = ((0.18 + mid * 0.70).clamp(0.0, 1.0) * 255.0) as u8;
+                let b = ((0.35 + high * 0.65).clamp(0.0, 1.0) * 255.0) as u8;
+                let pkt = build_wled_drgb_packet([r, g, b], 60);
+                let _ = sock.send_to(&pkt, "255.255.255.255:21324");
+                std::thread::sleep(std::time::Duration::from_millis(33));
+            }
+            WLED_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+        })
+        .ok();
+}
+
+#[allow(dead_code)]
+fn probe_home_assistant_async() {
+    std::thread::spawn(|| {
+        let cfg = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/ha_config.txt").unwrap_or_default();
+        let Some((url, token)) = cfg.trim().split_once('|') else {
+            crate::notif_toast::push("Home Assistant : configurer via :8080/api/ha/config", crate::notif_toast::NotifKind::Info);
+            return;
+        };
+        let host = url.trim().trim_start_matches("http://").trim_start_matches("https://").split('/').next().unwrap_or("");
+        let target = if host.contains(':') { host.to_string() } else { format!("{}:8123", host) };
+        let ok = target.parse().ok().map_or(false, |sa| {
+            std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(900)).is_ok()
+        });
+        let _ = token;
+        if ok {
+            crate::notif_toast::push(&format!("Home Assistant en ligne ({})", target), crate::notif_toast::NotifKind::Success);
+        } else {
+            crate::notif_toast::push(&format!("Home Assistant injoignable ({})", target), crate::notif_toast::NotifKind::Warning);
+        }
+    });
 }

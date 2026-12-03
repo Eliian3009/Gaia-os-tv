@@ -18,6 +18,9 @@ static AUTO_NIGHT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::At
 static AUTO_NIGHT_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HDR10_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static ZEN_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CRT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MIRE_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static AMBILIGHT_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn is_hdr10_enabled() -> bool {
     HDR10_ENABLED.load(Ordering::Relaxed)
@@ -25,6 +28,30 @@ pub fn is_hdr10_enabled() -> bool {
 
 pub fn is_zen_mode() -> bool {
     ZEN_MODE.load(Ordering::Relaxed)
+}
+
+pub fn is_crt_enabled() -> bool {
+    CRT_ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn set_crt_enabled(v: bool) {
+    CRT_ENABLED.store(v, Ordering::Relaxed);
+}
+
+pub fn is_mire_enabled() -> bool {
+    MIRE_ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn set_mire_enabled(v: bool) {
+    MIRE_ENABLED.store(v, Ordering::Relaxed);
+}
+
+pub fn is_ambilight_enabled() -> bool {
+    AMBILIGHT_ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn set_ambilight_enabled(v: bool) {
+    AMBILIGHT_ENABLED.store(v, Ordering::Relaxed);
 }
 
 pub fn is_auto_night_enabled() -> bool {
@@ -224,6 +251,27 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             }
             "valeur invalide (0|1)"
         }
+        "gaia_crt" => {
+            if let Some(b) = v_bool {
+                CRT_ENABLED.store(b, Ordering::Relaxed);
+                return if b { "gaia_crt ON (PVM Scanlines)" } else { "gaia_crt OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_mire" => {
+            if let Some(b) = v_bool {
+                MIRE_ENABLED.store(b, Ordering::Relaxed);
+                return if b { "gaia_mire ON (Mire 4K)" } else { "gaia_mire OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "gaia_ambilight" => {
+            if let Some(b) = v_bool {
+                AMBILIGHT_ENABLED.store(b, Ordering::Relaxed);
+                return if b { "gaia_ambilight ON (WLED :21324)" } else { "gaia_ambilight OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
         "gaia_auto_night" => {
             if let Some(b) = v_bool {
                 AUTO_NIGHT_ENABLED.store(b, Ordering::Relaxed);
@@ -253,7 +301,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
 /// Sérialise l'état courant des ConVars en JSON pour l'endpoint `:8080/api/convars`.
 pub fn convars_json() -> String {
     format!(
-        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{},\"gaia_hdr10\":{},\"gaia_zen\":{}}}",
+        "{{\"gaia_exposure\":{:.2},\"gaia_halflambert\":{:.2},\"gaia_target_fps\":{},\"gaia_music\":{},\"gaia_binaural\":{},\"gaia_drc\":{},\"gaia_eq\":\"{}\",\"gaia_breath\":{},\"gaia_pomo\":{},\"gaia_theme\":{},\"gaia_colorblind\":{},\"gaia_virtual_bass\":{},\"gaia_ducking\":{},\"gaia_mod\":{},\"gaia_profile\":{},\"gaia_auto_night\":{},\"auto_night_active\":{},\"gaia_hdr10\":{},\"gaia_zen\":{},\"gaia_crt\":{},\"gaia_mire\":{},\"gaia_ambilight\":{}}}",
         get_exposure_scale(),
         get_halflambert_weight(),
         CVAR_TARGET_FPS.load(Ordering::Relaxed),
@@ -273,6 +321,9 @@ pub fn convars_json() -> String {
         is_auto_night_active(),
         is_hdr10_enabled(),
         is_zen_mode(),
+        is_crt_enabled(),
+        is_mire_enabled(),
+        is_ambilight_enabled(),
     )
 }
 

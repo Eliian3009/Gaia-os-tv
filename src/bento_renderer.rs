@@ -297,6 +297,8 @@ uniform float u_diffuse_nits;
 uniform float u_peak_nits;
 uniform float u_hdr_threshold;
 uniform float u_is_hdr;
+uniform float u_crt_mode;
+uniform float u_mire_mode;
 
 const mat3 REC709_TO_REC2020 = mat3(
     0.6274040, 0.0690970, 0.0163916,
@@ -630,6 +632,34 @@ void main() {
         col += rain.rgb * rain.a * u_rain_intensity * 0.45 * far_weather_occ * cal_clear;
     }
 
+    // 4. Simulateur CRT / PVM léger (Module #47 / gaia_crt)
+    if (u_crt_mode > 0.5) {
+        float scan = 0.88 + 0.12 * sin(gl_FragCoord.y * 1.5707963);
+        float grille = 0.96 + 0.04 * cos(gl_FragCoord.x * 2.0943951);
+        col *= scan * grille;
+    }
+
+    // 5. Mire de Calibrage 4K & Overscan 4% (Module #76 / gaia_mire)
+    if (u_mire_mode > 0.5) {
+        vec2 d_edge = min(v_uv, 1.0 - v_uv);
+        bool border_4 = (d_edge.x > 0.039 && d_edge.x < 0.041) || (d_edge.y > 0.039 && d_edge.y < 0.041);
+        bool cross = (abs(v_uv.x - 0.5) < 0.0012 && abs(v_uv.y - 0.5) < 0.08) || (abs(v_uv.y - 0.5) < 0.002 && abs(v_uv.x - 0.5) < 0.045);
+        if (border_4 || cross) {
+            col = vec3(0.25, 0.92, 1.0);
+        } else if (v_uv.y > 0.12 && v_uv.y < 0.20 && v_uv.x > 0.20 && v_uv.x < 0.80) {
+            float step10 = floor((v_uv.x - 0.20) / 0.06) / 9.0;
+            col = vec3(clamp(step10, 0.0, 1.0));
+        } else if (v_uv.y > 0.22 && v_uv.y < 0.28 && v_uv.x > 0.20 && v_uv.x < 0.80) {
+            int bar = int(floor((v_uv.x - 0.20) / 0.10));
+            if (bar == 0) col = vec3(1.0, 0.0, 0.0);
+            else if (bar == 1) col = vec3(0.0, 1.0, 0.0);
+            else if (bar == 2) col = vec3(0.0, 0.0, 1.0);
+            else if (bar == 3) col = vec3(0.0, 1.0, 1.0);
+            else if (bar == 4) col = vec3(1.0, 0.0, 1.0);
+            else col = vec3(1.0, 1.0, 0.0);
+        }
+    }
+
     // Tone-Mapping ACES Filmic + Accentuation Couleurs (Vibrance / Saturation / Contraste) + Micro-dithering IGN
     vec3 col_v2 = col * col;
     col = mix(col, (col_v2 * 2.51 + col * 0.12) / (col_v2 * 2.43 + col * 0.59 + 0.14), 0.42);
@@ -845,6 +875,8 @@ pub struct BgUniforms {
     pub u_peak_nits: Option<glow::UniformLocation>,
     pub u_hdr_threshold: Option<glow::UniformLocation>,
     pub u_is_hdr: Option<glow::UniformLocation>,
+    pub u_crt_mode: Option<glow::UniformLocation>,
+    pub u_mire_mode: Option<glow::UniformLocation>,
 }
 
 pub struct KawaseUniforms {
@@ -1017,6 +1049,8 @@ impl BentoRenderer {
             u_peak_nits: gl.get_uniform_location(prog_bg, "u_peak_nits"),
             u_hdr_threshold: gl.get_uniform_location(prog_bg, "u_hdr_threshold"),
             u_is_hdr: gl.get_uniform_location(prog_bg, "u_is_hdr"),
+            u_crt_mode: gl.get_uniform_location(prog_bg, "u_crt_mode"),
+            u_mire_mode: gl.get_uniform_location(prog_bg, "u_mire_mode"),
         };
         let u_down = KawaseUniforms {
             u_src: gl.get_uniform_location(prog_down, "u_src"),
@@ -1179,6 +1213,10 @@ impl BentoRenderer {
         if let Some(l) = self.u_bg.u_peak_nits.as_ref() { gl.uniform_1_f32(Some(l), peak_nits); }
         if let Some(l) = self.u_bg.u_hdr_threshold.as_ref() { gl.uniform_1_f32(Some(l), 0.70); }
         if let Some(l) = self.u_bg.u_is_hdr.as_ref() { gl.uniform_1_f32(Some(l), hdr_on); }
+        let crt_on = if crate::convars::is_crt_enabled() { 1.0 } else { 0.0 };
+        let mire_on = if crate::convars::is_mire_enabled() { 1.0 } else { 0.0 };
+        if let Some(l) = self.u_bg.u_crt_mode.as_ref() { gl.uniform_1_f32(Some(l), crt_on); }
+        if let Some(l) = self.u_bg.u_mire_mode.as_ref() { gl.uniform_1_f32(Some(l), mire_on); }
     }
 
     pub unsafe fn render(
