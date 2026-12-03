@@ -529,12 +529,13 @@ void main() {
         vec3 e_b = texture(u_bg_b, uv + vec2(tx.x, 0.0)).rgb;
         vec3 w_b = texture(u_bg_b, uv - vec2(tx.x, 0.0)).rgb;
 
-        // Transition continue et invisible entre les 52 phases morphées par flux optique
-        vec3 c = sqrt(mix(c_a * c_a, c_b * c_b, u_weight));
-        vec3 n = sqrt(mix(n_a * n_a, n_b * n_b, u_weight));
-        vec3 s = sqrt(mix(s_a * s_a, s_b * s_b, u_weight));
-        vec3 e = sqrt(mix(e_a * e_a, e_b * e_b, u_weight));
-        vec3 w = sqrt(mix(w_a * w_a, w_b * w_b, u_weight));
+        // Transition continue Hermite S(t)=3t^2-2t^3 en lumière linéaire
+        float w_h = u_weight * u_weight * (3.0 - 2.0 * u_weight);
+        vec3 c = sqrt(mix(c_a * c_a, c_b * c_b, w_h));
+        vec3 n = sqrt(mix(n_a * n_a, n_b * n_b, w_h));
+        vec3 s = sqrt(mix(s_a * s_a, s_b * s_b, w_h));
+        vec3 e = sqrt(mix(e_a * e_a, e_b * e_b, w_h));
+        vec3 w = sqrt(mix(w_a * w_a, w_b * w_b, w_h));
 
         vec3 mn = min(c, min(min(n, s), min(e, w)));
         vec3 mx = max(c, max(max(n, s), max(e, w)));
@@ -671,7 +672,8 @@ void main() {
     col = clamp(mix(vec3(bg_luma), col, vibrance), 0.0, 1.0);
     col = clamp((col - 0.5) * 1.08 + 0.5, 0.0, 1.0);
     if (u_is_hdr > 0.5) {
-        vec3 lin709 = pow(max(col, vec3(0.0)), vec3(2.2));
+        // Plancher de noir >= 0.008 linéaire (~1-1.5 nit) : évite pompage local-dimming & banding 8-bit
+        vec3 lin709 = max(pow(max(col, vec3(0.0)), vec3(2.2)), vec3(0.008));
         float luma = dot(lin709, vec3(0.2126, 0.7152, 0.0722));
         float highlightMask = smoothstep(u_hdr_threshold, 1.0, luma);
         float targetNits = mix(u_diffuse_nits, u_peak_nits, highlightMask * highlightMask);

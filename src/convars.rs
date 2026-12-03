@@ -265,12 +265,29 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
             }
             "valeur invalide (0|1)"
         }
-        "gaia_ambilight" => {
+        "gaia_ambilight" | "ambilight" => {
             if let Some(b) = v_bool {
                 AMBILIGHT_ENABLED.store(b, Ordering::Relaxed);
                 return if b { "gaia_ambilight ON (WLED :21324)" } else { "gaia_ambilight OFF" };
             }
             "valeur invalide (0|1)"
+        }
+        "night_mode" => {
+            if let Some(b) = v_bool {
+                AUTO_NIGHT_ACTIVE.store(b, Ordering::Relaxed);
+                return if b { "night_mode ON" } else { "night_mode OFF" };
+            }
+            "valeur invalide (0|1)"
+        }
+        "video_preset" => {
+            let (milli, label) = match val_str.trim().to_ascii_lowercase().as_str() {
+                "cinema" => (850, "video_preset=cinema (0.85x)"),
+                "vivid" | "hdr" => (1150, "video_preset=vivid (1.15x)"),
+                "night" => (750, "video_preset=night (0.75x)"),
+                _ => (1000, "video_preset=standard (1.00x)"),
+            };
+            CVAR_EXPOSURE_MILLI.store(milli, Ordering::Relaxed);
+            return label;
         }
         "gaia_auto_night" => {
             if let Some(b) = v_bool {

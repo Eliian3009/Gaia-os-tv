@@ -67,6 +67,59 @@ pub fn read_spectrum_bands(out: &mut [f32; 32]) {
     }
 }
 
+/// Désentrelace un buffer stéréo `[L0,R0,...]`, applique `gain` et la fenêtre de Hann (SIMD NEON sur ARMv7, scalaire sinon).
+pub fn downmix_window(stereo_in: &[f32], hann_win: &[f32], mono_out: &mut [f32], gain: f32) {
+    let n = mono_out.len().min(hann_win.len()).min(stereo_in.len() / 2);
+    #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+    unsafe {
+        use core::arch::arm::*;
+        let v_half_gain = vdupq_n_f32(gain * 0.5);
+        let mut i = 0;
+        while i + 4 <= n {
+            let lr = vld2q_f32(stereo_in.as_ptr().add(i * 2));
+            let w = vld1q_f32(hann_win.as_ptr().add(i));
+            let mono = vmulq_f32(vaddq_f32(lr.0, lr.1), v_half_gain);
+            vst1q_f32(mono_out.as_mut_ptr().add(i), vmulq_f32(mono, w));
+            i += 4;
+        }
+        while i < n {
+            mono_out[i] = (stereo_in[i * 2] + stereo_in[i * 2 + 1]) * 0.5 * gain * hann_win[i];
+            i += 1;
+        }
+        return;
+    }
+    #[cfg(not(all(target_arch = "arm", target_feature = "neon")))]
+    for i in 0..n {
+        mono_out[i] = (stereo_in[i * 2] + stereo_in[i * 2 + 1]) * 0.5 * gain * hann_win[i];
+    }
+}
+
+/// Calcule `re^2 + im^2` par paquets de 4 bins FFT (SIMD NEON sur ARMv7, scalaire sinon).
+pub fn fft_mag_sq(re: &[f32], im: &[f32], mag_sq: &mut [f32]) {
+    let n = mag_sq.len().min(re.len()).min(im.len());
+    #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+    unsafe {
+        use core::arch::arm::*;
+        let mut i = 0;
+        while i + 4 <= n {
+            let vr = vld1q_f32(re.as_ptr().add(i));
+            let vi = vld1q_f32(im.as_ptr().add(i));
+            let sq = vmlaq_f32(vmulq_f32(vr, vr), vi, vi);
+            vst1q_f32(mag_sq.as_mut_ptr().add(i), sq);
+            i += 4;
+        }
+        while i < n {
+            mag_sq[i] = re[i] * re[i] + im[i] * im[i];
+            i += 1;
+        }
+        return;
+    }
+    #[cfg(not(all(target_arch = "arm", target_feature = "neon")))]
+    for i in 0..n {
+        mag_sq[i] = re[i] * re[i] + im[i] * im[i];
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +137,18 @@ mod tests {
         assert!(bands.iter().any(|&v| v > 0.01));
         assert!(bands.iter().all(|&v| v >= 0.0 && v <= 1.0));
         SPECTRUM_ACTIVE.store(false, Ordering::Relaxed);
+
+        let stereo = [1.0f32, 0.0, 0.5, 0.5, -1.0, 1.0, 0.25, 0.75];
+        let win = [1.0f32; 4];
+        let mut mono = [0.0f32; 4];
+        downmix_window(&stereo, &win, &mut mono, 1.0);
+        assert!((mono[0] - 0.5).abs() < 1e-5);
+        assert!((mono[2] - 0.0).abs() < 1e-5);
+
+        let re = [3.0f32, 0.0, 1.0, 2.0];
+        let im = [4.0f32, 5.0, 1.0, 0.0];
+        let mut sq = [0.0f32; 4];
+        fft_mag_sq(&re, &im, &mut sq);
+        assert_eq!(sq, [25.0, 25.0, 2.0, 4.0]);
     }
 }

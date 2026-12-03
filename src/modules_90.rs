@@ -1072,6 +1072,9 @@ fn start_wled_ambilight_loop() {
             };
             let _ = sock.set_broadcast(true);
             let mut bands = [0.0f32; 32];
+            let mut pkt = [0u8; 182]; // 2 bytes header + 60 * 3 RGB (0 allocation)
+            pkt[0] = 2; // DRGB
+            pkt[1] = 2; // 2s timeout
             while crate::convars::is_ambilight_enabled() {
                 crate::audio_spectrum::read_spectrum_bands(&mut bands);
                 let bass = (bands[0] + bands[1] + bands[2]) / 3.0;
@@ -1080,7 +1083,12 @@ fn start_wled_ambilight_loop() {
                 let r = ((0.25 + bass * 0.75).clamp(0.0, 1.0) * 255.0) as u8;
                 let g = ((0.18 + mid * 0.70).clamp(0.0, 1.0) * 255.0) as u8;
                 let b = ((0.35 + high * 0.65).clamp(0.0, 1.0) * 255.0) as u8;
-                let pkt = build_wled_drgb_packet([r, g, b], 60);
+                for led in 0..60 {
+                    let off = 2 + led * 3;
+                    pkt[off] = r;
+                    pkt[off + 1] = g;
+                    pkt[off + 2] = b;
+                }
                 let _ = sock.send_to(&pkt, "255.255.255.255:21324");
                 std::thread::sleep(std::time::Duration::from_millis(33));
             }
