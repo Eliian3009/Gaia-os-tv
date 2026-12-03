@@ -1215,6 +1215,23 @@ fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/gemini/status") {
+                let p = if cfg!(target_os = "android") { "/data/data/org.gaiatv.gaia/files/gemini_key.txt" } else { "gemini_key.txt" };
+                let has_key = std::fs::read_to_string(p).map_or(false, |s| !s.trim().is_empty());
+                let json = format!("{{\"ok\":true,\"cloud_key_configured\":{}}}", has_key);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("POST /api/gemini/key") {
+                let body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim();
+                let p = if cfg!(target_os = "android") { "/data/data/org.gaiatv.gaia/files/gemini_key.txt" } else { "gemini_key.txt" };
+                let ok = if body.is_empty() { let _ = std::fs::remove_file(p); true } else { std::fs::write(p, body).is_ok() };
+                let json = format!("{{\"ok\":{}}}", ok);
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if let Some(pos) = req_str.find("GET /api/gemini/cmd?q=") {
                 let raw_q = req_str[pos + 22..].split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next().unwrap_or("");
                 let dec = crate::city_config::url_decode(raw_q);

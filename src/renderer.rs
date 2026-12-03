@@ -3443,6 +3443,21 @@ pub unsafe fn render_live_home_ui(
         };
         let vw = fonts.measure_text(vbuf.as_str(), 13.5 * sy);
         fonts.queue_text(vbuf.as_str(), (1896.0 * sx - vw).max(1720.0 * sx), 46.0 * sy, 13.5 * sy, vp_w, vp_h, v_col);
+
+        // Badges discrets d'état (WLED, CRT, HDR10, AUTO) à gauche de la télémétrie
+        let mut mbuf = StackBuf::<48>::new();
+        {
+            use core::fmt::Write;
+            if crate::convars::is_hdr10_enabled() { let _ = write!(mbuf, "HDR10 "); }
+            if crate::convars::is_ambilight_enabled() { let _ = write!(mbuf, "WLED "); }
+            if crate::convars::is_crt_enabled() { let _ = write!(mbuf, "CRT "); }
+            if crate::automation_links::is_auto_rules_enabled() { let _ = write!(mbuf, "AUTO"); }
+        }
+        let mtxt = mbuf.as_str().trim_end();
+        if !mtxt.is_empty() {
+            let mw = fonts.measure_text(mtxt, 12.5 * sy);
+            fonts.queue_text(mtxt, (1705.0 * sx - mw).max(1520.0 * sx), 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 0.88]);
+        }
     }
 
     // 2. Textes des 9 Tuiles Bento
@@ -3749,6 +3764,35 @@ pub unsafe fn render_live_home_ui(
         }
         fonts.queue_text(pbuf.as_str(), px + 12.0 * sx, py + 8.0 * sy, 13.0 * sy, vp_w, vp_h, [0.95, 0.97, 1.0, 0.96]);
         fonts.flush(gl);
+    }
+
+    // Encart Post-It Familial discret sous le dock gauche (rafraîchi toutes les 2s)
+    {
+        static POSTIT_CACHE: std::sync::Mutex<(f32, String)> = std::sync::Mutex::new((-10.0, String::new()));
+        let mut postit_line = String::new();
+        if let Ok(mut g) = POSTIT_CACHE.lock() {
+            if t - g.0 > 2.0 {
+                g.0 = t;
+                let p = if cfg!(target_os = "android") { "/data/data/org.gaiatv.gaia/files/postit.txt" } else { "postit.txt" };
+                g.1 = std::fs::read_to_string(p).unwrap_or_default().lines().next().unwrap_or("").trim().to_string();
+            }
+            postit_line = g.1.clone();
+        }
+        if !postit_line.is_empty() {
+            let px = 36.0 * sx;
+            let py = 486.0 * sy;
+            let pw = 488.0 * sx;
+            let ph = 46.0 * sy;
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            batcher.begin();
+            batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.03, 0.05, 0.11, 0.78]);
+            batcher.push_px_quad(px, py, 4.0 * sx, ph, vp_w, vp_h, [0.98, 0.78, 0.30, 0.95]);
+            batcher.flush(gl);
+            fonts.begin();
+            fonts.queue_text(&postit_line, px + 14.0 * sx, py + 13.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 0.96, 0.85, 0.96]);
+            fonts.flush(gl);
+        }
     }
 
     if shell.modules90.sleep_timer_secs > 0.0 {

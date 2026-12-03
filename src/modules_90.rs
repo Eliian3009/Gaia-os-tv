@@ -649,6 +649,14 @@ impl Modules90State {
                             .filter(|s| !s.is_empty())
                             .unwrap_or_else(|| "Aucun média WatchNext récent".to_string());
                         crate::notif_toast::push(&format!("À suivre : {}", wn), crate::notif_toast::NotifKind::Info);
+                    } else if id == 58 {
+                        let custom = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/iptv_custom.m3u").unwrap_or_default();
+                        let ch_cnt = custom.lines().filter(|l| l.trim_start().starts_with("#EXTINF")).count();
+                        if ch_cnt > 0 {
+                            crate::notif_toast::push(&format!("IPTV .M3U : {} chaînes custom prêtes", ch_cnt), crate::notif_toast::NotifKind::Success);
+                        } else {
+                            crate::notif_toast::push("IPTV .M3U OES prêt (16 chaînes)", crate::notif_toast::NotifKind::Info);
+                        }
                     } else if id == 21 {
                         let txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/postit.txt")
                             .unwrap_or_else(|_| "Aucun pense-bête (éditer via :8080)".to_string());
