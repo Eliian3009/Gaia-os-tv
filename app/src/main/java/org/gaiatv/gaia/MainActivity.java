@@ -1044,13 +1044,17 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == 7743 && resultCode == RESULT_OK) {
-            Intent vi = new Intent(this, GaiaVpnService.class);
-            vi.setAction(GaiaVpnService.ACTION_START);
-            vi.putExtra("region", pendingVpnRegion);
-            vi.putExtra("address", pendingVpnAddress);
-            vi.putExtra("dns", pendingVpnDns);
-            startService(vi);
+        if (requestCode == 7743) {
+            if (resultCode == RESULT_OK) {
+                Intent vi = new Intent(this, GaiaVpnService.class);
+                vi.setAction(GaiaVpnService.ACTION_START);
+                vi.putExtra("region", pendingVpnRegion);
+                vi.putExtra("address", pendingVpnAddress);
+                vi.putExtra("dns", pendingVpnDns);
+                startService(vi);
+            } else {
+                try { nativeStopVpn(); } catch (Throwable ignored) {}
+            }
             return;
         }
         if (requestCode == 7742 && resultCode == RESULT_OK && data != null) {

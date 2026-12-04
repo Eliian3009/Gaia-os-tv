@@ -298,22 +298,39 @@ where
     stop_tunnel();
     std::thread::sleep(Duration::from_millis(80));
 
-    let cfg = load_config(region)?;
-    let addr: SocketAddr = cfg
-        .endpoint
-        .to_socket_addrs()
-        .map_err(|_| "Endpoint DNS invalide")?
-        .next()
-        .ok_or("Endpoint introuvable")?;
+    let cfg = match load_config(region) {
+        Ok(c) => c,
+        Err(e) => {
+            unsafe { libc::close(tun_fd); }
+            return Err(e);
+        }
+    };
+    let addr: SocketAddr = match cfg.endpoint.to_socket_addrs().map_err(|_| "Endpoint DNS invalide").and_then(|mut it| it.next().ok_or("Endpoint introuvable")) {
+        Ok(a) => a,
+        Err(e) => {
+            unsafe { libc::close(tun_fd); }
+            return Err(e);
+        }
+    };
 
-    let udp = UdpSocket::bind("0.0.0.0:0").map_err(|_| "Bind UDP échoué")?;
+    let udp = match UdpSocket::bind("0.0.0.0:0") {
+        Ok(u) => u,
+        Err(_) => {
+            unsafe { libc::close(tun_fd); }
+            return Err("Bind UDP échoué");
+        }
+    };
     {
         use std::os::unix::io::AsRawFd;
         if !protect_socket(udp.as_raw_fd()) {
+            unsafe { libc::close(tun_fd); }
             return Err("Protect socket VpnService refusé");
         }
     }
-    udp.connect(addr).map_err(|_| "Connect UDP échoué")?;
+    if udp.connect(addr).is_err() {
+        unsafe { libc::close(tun_fd); }
+        return Err("Connect UDP échoué");
+    }
     let _ = udp.set_nonblocking(true);
 
     // Rendre tun_fd non-bloquant
@@ -324,8 +341,13 @@ where
 
     let priv_k = StaticSecret::from(cfg.private_key);
     let pub_k = PublicKey::from(cfg.peer_public_key);
-    let mut tunn = Tunn::new(priv_k, pub_k, cfg.preshared_key, cfg.keepalive, 0, None)
-        .map_err(|_| "Init BoringTun échouée")?;
+    let mut tunn = match Tunn::new(priv_k, pub_k, cfg.preshared_key, cfg.keepalive, 0, None) {
+        Ok(t) => t,
+        Err(_) => {
+            unsafe { libc::close(tun_fd); }
+            return Err("Init BoringTun échouée");
+        }
+    };
 
     RX_BYTES.store(0, Ordering::Relaxed);
     TX_BYTES.store(0, Ordering::Relaxed);

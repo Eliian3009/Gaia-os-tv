@@ -53,9 +53,10 @@ public class GaiaVpnService extends VpnService {
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            int fd = pfd.detachFd();
-            Log.i(TAG, "TUN établi fd=" + fd + " region=" + region + " ip=" + ip + "/" + prefix);
-            MainActivity.nativeStartVpn(fd, region);
+            final int fd = pfd.detachFd();
+            final String regFinal = region;
+            Log.i(TAG, "TUN établi fd=" + fd + " region=" + regFinal + " ip=" + ip + "/" + prefix);
+            new Thread(() -> MainActivity.nativeStartVpn(fd, regFinal), "gaia-vpn-init").start();
         } catch (Throwable e) {
             Log.e(TAG, "Erreur démarrage VPN: " + e.getMessage());
             stopSelf();
