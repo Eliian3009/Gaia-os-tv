@@ -597,9 +597,17 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     .and_then(|v| v.trim().parse().ok())
                     .unwrap_or(0);
                 if clen > 0 && body.len() < clen {
-                    let mut extra = vec![0u8; (clen - body.len()).min(16384)];
-                    let _ = s.read(&mut extra);
-                    body.push_str(&String::from_utf8_lossy(&extra));
+                    if req_str.to_ascii_lowercase().contains("expect: 100-continue") {
+                        let _ = s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+                    }
+                    let _ = s.set_read_timeout(Some(Duration::from_millis(1200)));
+                    let mut buf = [0u8; 2048];
+                    while body.len() < clen && body.len() < 16384 {
+                        match s.read(&mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(rn) => body.push_str(&String::from_utf8_lossy(&buf[..rn])),
+                        }
+                    }
                 }
                 let json = match crate::vpn_tunnel::save_config(reg, &body) {
                     Ok(()) => {
