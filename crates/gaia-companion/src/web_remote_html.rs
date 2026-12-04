@@ -280,7 +280,11 @@ pub fn render_remote_page(
                     <input id='wled_ip' class='search' type='text' placeholder='IP WLED (ex: 192.168.2.50 ou broadcast)' style='margin:0;flex:1'>\
                     <button class='pill p-gold' style='padding:6px 10px' onclick=\"fetch('/api/wled/ip?ip='+encodeURIComponent(document.getElementById('wled_ip').value)).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?'WLED → '+d.ip:'IP invalide');}})\">💡 IP</button>\
                   </div>\
-                  <label class='pill p-mint' style='cursor:pointer'>🖼️ Envoyer Photo TV<input type='file' accept='image/*' style='display:none' onchange=\"var f=this.files[0];if(f){{fetch('/api/upload?name='+encodeURIComponent(f.name),{{method:'POST',body:f}}).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?'Cadre Photo affiché ✓':'Erreur photo');}});}}\"></label>\
+                  <label class='pill p-mint' style='cursor:pointer;margin-bottom:8px'>🖼️ Envoyer Photo TV<input type='file' accept='image/*' style='display:none' onchange=\"var f=this.files[0];if(f){{fetch('/api/upload?name='+encodeURIComponent(f.name),{{method:'POST',body:f}}).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?'Cadre Photo affiché ✓':'Erreur photo');}});}}\"></label>\
+                  <div style='display:flex;gap:6px'>\
+                    <input id='clip_txt' class='search' type='text' placeholder='Presse-papiers LAN (code, URL...)' style='margin:0;flex:1'>\
+                    <button class='pill p-cyan' style='padding:6px 10px' onclick=\"fetch('/api/clipboard',{{method:'POST',body:JSON.stringify({{text:document.getElementById('clip_txt').value}})}}).then(function(){{toast('Copié sur TV ✓');}})\">📋</button>\
+                  </div>\
                 </div>\
                 <div class='sec-title'>📊 Télémétrie Live (FPS · P99 · SoC · RAM)</div>\
                 <div class='glass' style='margin-top:8px'>\

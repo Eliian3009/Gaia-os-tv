@@ -195,3 +195,230 @@ pub unsafe fn render_weather_detail(
     }
     fonts.flush(gl);
 }
+
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn render_tv_inputs_detail(
+    gl: &glow::Context,
+    hud_overlay: &mut crate::hud_overlay::HudOverlay,
+    batcher: &mut ZeroAllocUiBatcher,
+    fonts: &mut crate::font_renderer::FontRenderer,
+    draw_glass_card: &dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]),
+    px0: f32,
+    py0: f32,
+    panel_w: f32,
+    sx: f32,
+    sy: f32,
+    vp_w: f32,
+    vp_h: f32,
+    sel: usize,
+    t: f32,
+) {
+    use crate::folders::TV_INPUT_ITEMS;
+    let cw = 300.0 * sx;
+    let ch = 320.0 * sy;
+    let gx = 20.0 * sx;
+    let grid_x0 = px0 + (panel_w - (cw * 3.0 + gx * 2.0)) * 0.5;
+    let grid_y0 = py0 + 104.0 * sy;
+
+    for (i, item) in TV_INPUT_ITEMS.iter().enumerate() {
+        let lift = if i == sel { 6.0 * sy } else { 0.0 };
+        let x = grid_x0 + (i as f32) * (cw + gx);
+        let y = grid_y0 - lift;
+        draw_glass_card(batcher, x, y, cw, ch, 18.0 * sy, i == sel, item.accent_rgb);
+
+        let bx = x + cw - 104.0 * sx;
+        let by = y + 14.0 * sy;
+        draw_glass_card(batcher, bx, by, 90.0 * sx, 22.0 * sy, 8.0 * sy, i == sel, item.accent_rgb);
+    }
+
+    let iw = 68.0 * sx;
+    let ih = 68.0 * sy;
+    hud_overlay.begin();
+    for (i, _) in TV_INPUT_ITEMS.iter().enumerate() {
+        let lift = if i == sel { 6.0 * sy } else { 0.0 };
+        let x = grid_x0 + (i as f32) * (cw + gx);
+        let y = grid_y0 - lift;
+        hud_overlay.push_icon(crate::hud_data::UiIcon::Hdmi, x + (cw - iw) * 0.5, y + 32.0 * sy, iw, ih, [0, 0, 0, 0]);
+    }
+    hud_overlay.flush(gl, vp_w, vp_h);
+
+    fonts.begin();
+    fonts.queue_text("SOURCES TV  ·  COMMUTATION HDMI & AUDIO", px0 + 36.0 * sx, py0 + 26.0 * sy, 25.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+    fonts.queue_text("[D-PAD] CHOISIR  [OK] COMMUTER  [B] RETOUR", px0 + panel_w - 430.0 * sx, py0 + 30.0 * sy, 16.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+
+    for (i, item) in TV_INPUT_ITEMS.iter().enumerate() {
+        let lift = if i == sel { 6.0 * sy } else { 0.0 };
+        let x = grid_x0 + (i as f32) * (cw + gx);
+        let y = grid_y0 - lift;
+
+        let bx = x + cw - 104.0 * sx;
+        let bw = 90.0 * sx;
+        let by = y + 14.0 * sy;
+        let bh = 22.0 * sy;
+        let tw = fonts.measure_text(item.badge, 12.0 * sy);
+        fonts.queue_text(item.badge, bx + (bw - tw) * 0.5, by + (bh - 12.0 * sy) * 0.5, 12.0 * sy, vp_w, vp_h, [item.accent_rgb[0], item.accent_rgb[1], item.accent_rgb[2], 0.98]);
+
+        let cec_lbl = crate::renderer::read_hdmi_cec_label(item.id, t);
+        let title_disp = if let Some(ref lbl) = cec_lbl {
+            if !lbl.eq_ignore_ascii_case(item.title) {
+                format!("{} · {}", item.title, lbl.chars().take(14).collect::<String>())
+            } else {
+                item.title.to_string()
+            }
+        } else {
+            item.title.to_string()
+        };
+        fonts.queue_text(&title_disp, x + 22.0 * sx, y + 122.0 * sy, 21.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(item.subtitle, x + 22.0 * sx, y + 156.0 * sy, 14.0 * sy, vp_w, vp_h, [0.85, 0.90, 0.98, 0.88]);
+
+        let desc = match i {
+            0 => "Signal Direct 144Hz · Latence < 1ms\nVRR FreeSync Premium · HDR 10+",
+            1 => "Signal Consoles 60Hz HDR · Surround\nDétection Automatique ALLM",
+            _ => "Canal Audio eARC · Passthrough\nDolby Atmos & DTS-HD Master Audio",
+        };
+        for (ln_i, ln) in desc.lines().enumerate() {
+            fonts.queue_text(ln, x + 22.0 * sx, y + 202.0 * sy + (ln_i as f32) * 20.0 * sy, 12.5 * sy, vp_w, vp_h, [0.72, 0.78, 0.88, 0.80]);
+        }
+
+        if i == sel {
+            fonts.queue_text(">> ENTRÉE SÉLECTIONNÉE <<", x + 22.0 * sx, y + ch - 28.0 * sy, 13.5 * sy, vp_w, vp_h, [item.accent_rgb[0], item.accent_rgb[1], item.accent_rgb[2], 0.98]);
+        } else {
+            fonts.queue_text("Appuyer sur OK pour basculer", x + 22.0 * sx, y + ch - 28.0 * sy, 12.0 * sy, vp_w, vp_h, [0.55, 0.62, 0.72, 0.70]);
+        }
+    }
+    fonts.flush(gl);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn render_apps_detail(
+    gl: &glow::Context,
+    hud_overlay: &mut crate::hud_overlay::HudOverlay,
+    batcher: &mut ZeroAllocUiBatcher,
+    fonts: &mut crate::font_renderer::FontRenderer,
+    draw_glass_card: &dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]),
+    px0: f32,
+    py0: f32,
+    panel_w: f32,
+    sx: f32,
+    sy: f32,
+    vp_w: f32,
+    vp_h: f32,
+    sel: usize,
+    t: f32,
+) {
+    crate::folders::with_apps_and_store_items(|items| {
+        const PAGE_SIZE: usize = 12;
+        let total = items.len();
+        let total_pages = total.max(1).div_ceil(PAGE_SIZE);
+        let sel_clamped = sel.min(total.saturating_sub(1));
+        let page = (sel_clamped / PAGE_SIZE).min(total_pages.saturating_sub(1));
+        let start = page * PAGE_SIZE;
+        let cols = 4usize;
+        let cw = 228.0 * sx;
+        let ch = 124.0 * sy;
+        let gx = 16.0 * sx;
+        let gy = 14.0 * sy;
+        let grid_x0 = px0 + (panel_w - (cw * 4.0 + gx * 3.0)) * 0.5;
+        let grid_y0 = py0 + 82.0 * sy;
+
+        for slot in 0..PAGE_SIZE {
+            let idx = start + slot;
+            if idx >= total { break; }
+            let item = &items[idx];
+            let c = slot % cols;
+            let r = slot / cols;
+            let lift = if idx == sel_clamped { 7.0 * sy } else { 0.0 };
+            let x = grid_x0 + (c as f32) * (cw + gx);
+            let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+            let accent = if item.is_store_dl { [0.96, 0.72, 0.22] } else { [0.22, 0.78, 0.96] };
+            draw_glass_card(batcher, x, y, cw, ch, 14.0 * sy, idx == sel_clamped, accent);
+            let bx = x + cw - 78.0 * sx;
+            let by = y + 16.0 * sy;
+            draw_glass_card(batcher, bx, by, 64.0 * sx, 26.0 * sy, 8.0 * sy, idx == sel_clamped, accent);
+        }
+
+        hud_overlay.begin();
+        for slot in 0..PAGE_SIZE {
+            let idx = start + slot;
+            if idx >= total { break; }
+            let item = &items[idx];
+            let c = slot % cols;
+            let r = slot / cols;
+            let lift = if idx == sel_clamped { 7.0 * sy } else { 0.0 };
+            let x = grid_x0 + (c as f32) * (cw + gx);
+            let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+            let p_low = item.target.to_ascii_lowercase();
+            let icon = if p_low.contains("netflix") {
+                crate::hud_data::UiIcon::Netflix
+            } else if p_low.contains("youtube") || p_low.contains("smarttube") {
+                crate::hud_data::UiIcon::YouTube
+            } else if p_low.contains("stremio") || p_low.contains("vlc") || p_low.contains("kodi") {
+                crate::hud_data::UiIcon::Stremio
+            } else if p_low.contains("jellyfin") || p_low.contains("plex") || p_low.contains("media") {
+                crate::hud_data::UiIcon::Jellyfin
+            } else if p_low.contains("retroarch") || p_low.contains("moonlight") || p_low.contains("limelight") {
+                crate::hud_data::UiIcon::Arcade
+            } else if p_low.contains("freedoom") || p_low.contains("doom") {
+                crate::hud_data::UiIcon::Doom
+            } else if p_low.contains("settings") {
+                crate::hud_data::UiIcon::Settings
+            } else if p_low.contains("browser") {
+                crate::hud_data::UiIcon::GlassEarth
+            } else if item.is_store_dl {
+                crate::hud_data::UiIcon::SmartHome
+            } else {
+                crate::hud_data::UiIcon::LogoGaia
+            };
+            hud_overlay.push_icon(icon, x + 14.0 * sx, y + 30.0 * sy, 46.0 * sx, 46.0 * sy, [0, 0, 0, 0]);
+        }
+        hud_overlay.flush(gl, vp_w, vp_h);
+
+        fonts.begin();
+        let mut hbuf = [0u8; 96];
+        let htxt = crate::renderer::fmt_stack_str(&mut hbuf, format_args!("APPS & STORE  ·  PAGE {}/{}  ({} ÉLÉMENTS)", page + 1, total_pages, total));
+        fonts.queue_text(htxt, px0 + 36.0 * sx, py0 + 26.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        let store_st = crate::renderer::read_store_status_parsed(t);
+        if let Some(ref st) = store_st {
+            let st_txt = crate::renderer::format_store_banner(st);
+            fonts.queue_text(&st_txt, px0 + panel_w - 520.0 * sx, py0 + 30.0 * sy, 15.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+        } else {
+            fonts.queue_text("[D-PAD] CHOISIR  [OK] LANCER / INSTALLER  [B] FERMER", px0 + panel_w - 470.0 * sx, py0 + 30.0 * sy, 15.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+        }
+
+        for slot in 0..PAGE_SIZE {
+            let idx = start + slot;
+            if idx >= total { break; }
+            let item = &items[idx];
+            let c = slot % cols;
+            let r = slot / cols;
+            let lift = if idx == sel_clamped { 6.0 * sy } else { 0.0 };
+            let x = grid_x0 + (c as f32) * (cw + gx);
+            let y = grid_y0 + (r as f32) * (ch + gy) - lift;
+            let active_dl = item.is_store_dl
+                .then(|| item.target.strip_prefix("store_dl:"))
+                .flatten()
+                .and_then(|sid| store_st.as_ref().filter(|st| st.id == sid));
+            let (badge_owned, bcol) = if let Some(st) = active_dl {
+                if st.state == "downloading" {
+                    (format!("{}%", st.pct), [0.40, 0.92, 1.0, 0.98])
+                } else if st.state == "error" {
+                    ("ERR".to_string(), [1.0, 0.45, 0.45, 0.98])
+                } else {
+                    ("OK".to_string(), [0.45, 1.0, 0.65, 0.98])
+                }
+            } else if item.is_store_dl {
+                ("STORE".to_string(), [1.0, 0.85, 0.40, 0.98])
+            } else {
+                ("APP".to_string(), [0.55, 0.92, 1.0, 0.98])
+            };
+            fonts.queue_text(&badge_owned, x + cw - 66.0 * sx, y + 21.0 * sy, 12.5 * sy, vp_w, vp_h, bcol);
+
+            let t_short: String = item.title.chars().take(18).collect();
+            fonts.queue_text(&t_short, x + 70.0 * sx, y + 48.0 * sy, 15.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            let sub_src = active_dl.map(|st| st.msg.as_str()).unwrap_or(item.subtitle.as_str());
+            let s_short: String = sub_src.chars().take(24).collect();
+            fonts.queue_text(&s_short, x + 16.0 * sx, y + 88.0 * sy, 11.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.94, 0.82]);
+        }
+        fonts.flush(gl);
+    });
+}

@@ -12,4 +12,9 @@ try {
 }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+Write-Host "=== 3. Cargo Clippy (gaia-core, gaia-audio, gaia-companion, gaia-retro) ===" -ForegroundColor Cyan
+cargo clippy -p gaia-core -p gaia-audio -p gaia-companion -p gaia-retro --lib --manifest-path "C:\GAIA-TV\gaia-native\Cargo.toml"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 Write-Host "=== OK : Tests + ARMv7 Check passes ===" -ForegroundColor Green

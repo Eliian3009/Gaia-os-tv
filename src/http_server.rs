@@ -1045,6 +1045,38 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/clipboard") {
+                let txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_clipboard.txt").unwrap_or_default();
+                let esc = txt.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "");
+                let json = format!("{{\"ok\":true,\"text\":\"{}\"}}", esc);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("POST /api/clipboard") {
+                let mut body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim().to_string();
+                if body.starts_with('{') {
+                    if let Some(t) = body.split("\"text\"").nth(1).and_then(|v| v.split('"').nth(1)) {
+                        body = t.to_string();
+                    }
+                }
+                let ok = !body.is_empty();
+                if ok {
+                    let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/gaia_clipboard.txt", &body);
+                    crate::ipc_ram::send_abstract_ipc(&format!("KBD_TEXT:{}", body));
+                    crate::notif_toast::push("📋 Presse-papiers TV mis à jour", crate::notif_toast::NotifKind::Info);
+                }
+                let json = format!("{{\"ok\":{}}}", ok);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("POST /api/handoff") || req_str.contains("GET /api/handoff") {
                 let mut body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim().to_string();
                 if body.is_empty() {
