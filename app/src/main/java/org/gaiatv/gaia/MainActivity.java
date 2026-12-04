@@ -185,14 +185,16 @@ public class MainActivity extends NativeActivity {
         boolean muted = false;
         try {
             if (android.os.Build.VERSION.SDK_INT >= 24) {
-                android.view.Display disp = getWindowManager().getDefaultDisplay();
-                android.view.Display.HdrCapabilities hdr = disp.getHdrCapabilities();
-                if (hdr != null) {
-                    for (int t : hdr.getSupportedHdrTypes()) {
-                        if (t == 1) hdrMask |= 1;      // Dolby Vision
-                        else if (t == 2) hdrMask |= 2; // HDR10
-                        else if (t == 3) hdrMask |= 4; // HLG
-                        else if (t == 4) hdrMask |= 8; // HDR10+
+                android.view.Display disp = getCurrentDisplayCompat();
+                if (disp != null) {
+                    android.view.Display.HdrCapabilities hdr = disp.getHdrCapabilities();
+                    if (hdr != null) {
+                        for (int t : hdr.getSupportedHdrTypes()) {
+                            if (t == 1) hdrMask |= 1;      // Dolby Vision
+                            else if (t == 2) hdrMask |= 2; // HDR10
+                            else if (t == 3) hdrMask |= 4; // HLG
+                            else if (t == 4) hdrMask |= 8; // HDR10+
+                        }
                     }
                 }
             }
@@ -681,6 +683,15 @@ public class MainActivity extends NativeActivity {
         super.onDestroy();
     }
 
+    @SuppressWarnings("deprecation")
+    private android.view.Display getCurrentDisplayCompat() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            return getDisplay();
+        }
+        return getWindowManager().getDefaultDisplay();
+    }
+
+    @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
         // Ne ferme jamais GAIA-TV OS : géré en temps réel par le loop natif Rust (D-Pad / Escape / Back)
