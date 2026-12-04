@@ -262,15 +262,25 @@ pub unsafe fn render_tv_inputs_detail(
 
         let cec_lbl = crate::renderer::read_hdmi_cec_label(item.id, t);
         let title_disp = if let Some(ref lbl) = cec_lbl {
-            if !lbl.eq_ignore_ascii_case(item.title) {
-                format!("{} · {}", item.title, lbl.chars().take(14).collect::<String>())
+            let trimmed = lbl.trim();
+            if !trimmed.is_empty()
+                && !lbl.eq_ignore_ascii_case(item.title)
+                && !item.title.to_ascii_lowercase().starts_with(&trimmed.to_ascii_lowercase())
+            {
+                format!("{} · {}", item.title, trimmed.chars().take(14).collect::<String>())
             } else {
                 item.title.to_string()
             }
         } else {
             item.title.to_string()
         };
-        fonts.queue_text(&title_disp, x + 22.0 * sx, y + 122.0 * sy, 21.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        let max_tw = cw - 44.0 * sx;
+        let mut t_sz = 20.0 * sy;
+        let measured = fonts.measure_text(&title_disp, t_sz);
+        if measured > max_tw && measured > 1.0 {
+            t_sz = (t_sz * (max_tw / measured)).max(14.5 * sy);
+        }
+        fonts.queue_text(&title_disp, x + 22.0 * sx, y + 122.0 * sy, t_sz, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         fonts.queue_text(item.subtitle, x + 22.0 * sx, y + 156.0 * sy, 14.0 * sy, vp_w, vp_h, [0.85, 0.90, 0.98, 0.88]);
 
         let desc = match i {
