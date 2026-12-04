@@ -4,8 +4,8 @@
 //! - 55-65°C : mode Équilibré (60 FPS, 3 octaves FBM, effets réduits)
 //! - 65-72°C : mode Éco (30 FPS V-Sync double, shader simplifié)
 //! - >72°C : mode Urgence (15 FPS, shader minimal, alerte toast)
-//! Transition fluide par hystérésis ±2°C pour éviter l'oscillation.
-//! Zéro allocation dynamique.
+//!   > Transition fluide par hystérésis ±2°C pour éviter l'oscillation.
+//!   > Zéro allocation dynamique.
 
 #![allow(dead_code)]
 
@@ -196,7 +196,7 @@ impl ThermalGovernor {
     pub fn should_render_frame(&self, frame_counter: u64) -> bool {
         let skip = self.current_tier.frame_skip();
         if skip == 0 { return true; }
-        (frame_counter % (skip as u64 + 1)) == 0
+        frame_counter.is_multiple_of(skip as u64 + 1)
     }
 
     /// Génère une ligne de statut compacte pour le HUD (0-alloc, StackBuf)

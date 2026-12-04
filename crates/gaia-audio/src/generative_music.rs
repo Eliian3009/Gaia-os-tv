@@ -3,6 +3,7 @@
 //! - L'heure du jour (aube calme → midi énergique → soir méditatif → nuit onirique)
 //! - La saison (harmoniques chaudes été, mélancoliques automne, cristallines hiver)
 //! - La température SoC (rythme ralenti si chaud, plus vif si frais)
+//!
 //! Zéro allocation dynamique. Budget CPU : <0.5% d'un cœur A55 à 48 kHz mono.
 
 #![allow(dead_code)]
@@ -124,7 +125,7 @@ pub fn fill_generative_music(out: &mut [f32], state: &mut GenerativeState) {
             state.seq_step = (state.seq_step + 1) % 16;
             // Redéclenche les enveloppes
             for i in 0..4 {
-                if (state.seq_step + i as u32) % 4 == 0 {
+                if (state.seq_step + i as u32).is_multiple_of(4) {
                     state.osc_env[i] = 1.0;
                 }
             }

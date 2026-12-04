@@ -4,6 +4,7 @@
 //! - Prédire les heures d'utilisation et pré-chauffer le shader cache
 //! - Auto-dimmer si absence prolongée (> 10 min sans input)
 //! - Profiler les routines : "Cinéma 20h", "Jeux 14h samedi", etc.
+//!
 //! Stockage local, zéro allocation dynamique dans la boucle de rendu.
 
 #![allow(dead_code)]

@@ -93,7 +93,7 @@ pub fn detected_compatible_games() -> &'static [usize] {
     DETECTED.get_or_init(|| {
         #[cfg(not(target_os = "android"))]
         {
-            return (0..GAME_HUB_ITEMS.len()).collect();
+            (0..GAME_HUB_ITEMS.len()).collect()
         }
         #[cfg(target_os = "android")]
         {
@@ -233,6 +233,7 @@ fn push_quad(v: &mut Vec<f32>, p0: (f32, f32, f32), p1: (f32, f32, f32), p2: (f3
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_box(v: &mut Vec<f32>, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32, mat: f32) {
     push_quad(v, (x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0), mat);
     push_quad(v, (x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), mat);

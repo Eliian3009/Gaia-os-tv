@@ -49,13 +49,13 @@ pub fn push_audio_spectrum_samples(samples: &[f32]) {
         mag16[k] = rms.clamp(0.0, 1.0);
     }
 
-    for b in 0..32 {
+    for (b, slot) in BANDS_MILLI.iter().enumerate() {
         let k0 = b / 2;
         let k1 = (k0 + 1).min(15);
         let norm = if b % 2 == 0 { mag16[k0] } else { (mag16[k0] + mag16[k1]) * 0.5 };
-        let prev_m = BANDS_MILLI[b].load(Ordering::Relaxed) as f32 / 1000.0;
+        let prev_m = slot.load(Ordering::Relaxed) as f32 / 1000.0;
         let smoothed = prev_m * 0.68 + norm * 0.32;
-        BANDS_MILLI[b].store((smoothed * 1000.0) as u32, Ordering::Relaxed);
+        slot.store((smoothed * 1000.0) as u32, Ordering::Relaxed);
     }
 }
 

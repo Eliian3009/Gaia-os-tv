@@ -21,21 +21,13 @@ pub struct RetroCoreStats {
     pub frames_run: u64,
 }
 
+#[derive(Default)]
 pub struct LibretroCoreHandle {
     #[cfg(target_os = "android")]
     dl_handle: *mut core::ffi::c_void,
     pub stats: RetroCoreStats,
 }
 
-impl Default for LibretroCoreHandle {
-    fn default() -> Self {
-        Self {
-            #[cfg(target_os = "android")]
-            dl_handle: core::ptr::null_mut(),
-            stats: RetroCoreStats::default(),
-        }
-    }
-}
 
 impl LibretroCoreHandle {
     /// Sonde dynamique d'un cœur Libretro `.so` sur Android TV (`dlopen` + `dlsym`).

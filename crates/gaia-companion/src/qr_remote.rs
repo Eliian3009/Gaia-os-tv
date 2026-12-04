@@ -78,13 +78,13 @@ pub fn encode_qr_v2_l(url: &str) -> [u32; 25] {
     // Terminateur (jusqu'à 4 zéros)
     let rem_bits = 272 - bp;
     push_bits(&mut bits, &mut bp, 0, rem_bits.min(4));
-    while bp % 8 != 0 && bp < 272 {
+    while !bp.is_multiple_of(8) && bp < 272 {
         bits[bp] = false;
         bp += 1;
     }
 
     let mut data_cw = [0u8; 34];
-    for i in 0..34 {
+    for (i, slot) in data_cw.iter_mut().enumerate() {
         let off = i * 8;
         if off < bp {
             let mut v = 0u8;
@@ -93,11 +93,11 @@ pub fn encode_qr_v2_l(url: &str) -> [u32; 25] {
                     v |= 1 << (7 - k);
                 }
             }
-            data_cw[i] = v;
+            *slot = v;
         } else {
             // Padding alterné 0xEC / 0x11
             let pad_idx = i - (bp / 8);
-            data_cw[i] = if pad_idx % 2 == 0 { 0xEC } else { 0x11 };
+            *slot = if pad_idx.is_multiple_of(2) { 0xEC } else { 0x11 };
         }
     }
 
@@ -191,7 +191,7 @@ pub fn encode_qr_v2_l(url: &str) -> [u32; 25] {
                 if !res[r][c] {
                     let raw = if bi < 359 { full_bits[bi] } else { false };
                     bi += 1;
-                    let dark = if (r + c) % 2 == 0 { !raw } else { raw };
+                    let dark = if (r + c).is_multiple_of(2) { !raw } else { raw };
                     set(r, c, dark, true, &mut rows, &mut res);
                 }
             }

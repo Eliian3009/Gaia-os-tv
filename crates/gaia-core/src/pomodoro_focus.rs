@@ -3,6 +3,7 @@
 //! - 25 min de travail → paysage sonore Focus (binaural beta ou pink noise)
 //! - 5 min de pause → paysage sonore relaxation (binaural alpha + chime)
 //! - Après 4 cycles : pause longue de 15 min
+//!
 //! Affichage discret en coin d'écran avec barre de progression.
 //! Zéro allocation dynamique.
 

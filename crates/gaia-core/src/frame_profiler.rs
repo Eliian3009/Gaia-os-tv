@@ -43,7 +43,7 @@ impl FrameProfiler {
         }
 
         // Recalcule avg et max/P99 toutes les 15 frames pour économiser le CPU
-        if self.idx % 15 == 0 && self.filled > 0 {
+        if self.idx.is_multiple_of(15) && self.filled > 0 {
             let mut sum = 0.0f32;
             let mut max1 = 0.0f32;
             let mut max2 = 0.0f32;

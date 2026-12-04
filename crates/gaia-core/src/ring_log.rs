@@ -121,9 +121,9 @@ impl RingLog {
         } else {
             0
         };
-        for i in 0..self.count {
+        for (i, slot) in out.iter_mut().enumerate().take(self.count) {
             let idx = (start + i) % RING_LOG_CAP;
-            out[i] = self.entries[idx];
+            *slot = self.entries[idx];
         }
         self.count
     }

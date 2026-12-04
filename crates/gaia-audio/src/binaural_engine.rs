@@ -122,9 +122,7 @@ pub fn fill_binaural_stereo(out: &mut [f32], state: &mut BinauralState) {
 
     // En mono (1 canal), on simule le binaural par modulation d'amplitude
     // car les deux oreilles reçoivent le même signal
-    let num_samples = out.len();
-
-    for i in 0..num_samples {
+    for slot in out.iter_mut() {
         state.fade_in = (state.fade_in + fade_rate).min(1.0);
 
         // Canal gauche : porteuse pure
@@ -144,7 +142,7 @@ pub fn fill_binaural_stereo(out: &mut [f32], state: &mut BinauralState) {
 
         // Mix mono : somme pondérée (la somme L+R crée naturellement un battement d'amplitude)
         let mono = (left * 0.5 + right * 0.5 + drone) * state.fade_in * 0.15;
-        out[i] = mono.clamp(-0.85, 0.85);
+        *slot = mono.clamp(-0.85, 0.85);
     }
 }
 
