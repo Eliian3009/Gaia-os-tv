@@ -1988,6 +1988,7 @@ impl GaiaApp {
         let fps_elapsed = now.duration_since(self.fps_last_tick).as_secs_f32();
         if fps_elapsed >= 1.0 {
             self.current_fps = ((self.fps_frames as f32) / fps_elapsed).round() as u32;
+            LAST_MEASURED_FPS.store(self.current_fps, std::sync::atomic::Ordering::Relaxed);
             self.fps_frames = 0;
             self.fps_last_tick = now;
             log::info!("GAIA-PERF: {} FPS mesurés", self.current_fps);
@@ -2646,6 +2647,13 @@ use jni::sys::{jint, jlong, jboolean, jstring};
 use jni::JNIEnv;
 
 use std::sync::Mutex;
+pub static LAST_MEASURED_FPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(60);
+
+#[inline]
+pub fn read_last_measured_fps() -> u32 {
+    LAST_MEASURED_FPS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub static BOOT_WATCHDOG: Mutex<Option<crate::fail_safe::BootWatchdog>> = Mutex::new(None);
 pub static PANIC_COMBO: Mutex<crate::fail_safe::PanicKeyCombo> = Mutex::new(crate::fail_safe::PanicKeyCombo::new());
 pub static RAM_IPC: Mutex<Option<crate::fail_safe::RamOnlyIpc>> = Mutex::new(None);

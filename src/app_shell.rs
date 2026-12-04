@@ -595,7 +595,7 @@ impl AppShellState {
 
         if self.view_mode == ViewMode::HomeGrid {
             if let Some(hf) = self.header_focus {
-                self.header_focus = Some((hf + 2) % 3);
+                self.header_focus = Some((hf + 3) % 4);
             } else {
                 self.selected_tile = crate::tile_config::navigate_bento_custom(self.selected_tile, crate::bento_layout::Dir::Left);
             }
@@ -628,7 +628,7 @@ impl AppShellState {
 
         if self.view_mode == ViewMode::HomeGrid {
             if let Some(hf) = self.header_focus {
-                self.header_focus = Some((hf + 1) % 3);
+                self.header_focus = Some((hf + 1) % 4);
             } else {
                 self.selected_tile = crate::tile_config::navigate_bento_custom(self.selected_tile, crate::bento_layout::Dir::Right);
             }
@@ -672,7 +672,8 @@ impl AppShellState {
                         7 => self.selected_tile = 2, // Apps → Sources TV
                         0 => self.header_focus = Some(0),
                         1 => self.header_focus = Some(1),
-                        _ => self.header_focus = Some(2),
+                        2 => self.header_focus = Some(2),
+                        _ => self.header_focus = Some(3),
                     }
                 } else {
                     self.selected_tile = next;
@@ -705,7 +706,8 @@ impl AppShellState {
                 self.selected_tile = match hf {
                     0 => 0, // QR   → Vidéos
                     1 => 1, // 24h  → Jeux
-                    _ => 2, // 3D   → Sources TV
+                    2 => 2, // 3D   → Sources TV
+                    _ => 4, // VPN  → Météo Québec
                 };
             } else {
                 self.selected_tile = crate::tile_config::navigate_bento_custom(self.selected_tile, crate::bento_layout::Dir::Down);
@@ -784,13 +786,22 @@ impl AppShellState {
                 match hf {
                     0 => self.toggle_qr_modal(),
                     1 => self.trigger_solar_tour(),
-                    _ => {
+                    2 => {
                         self.view_mode = ViewMode::ChalkboardScreensaver;
                         self.selected_note = 6;
                         self.detail_view.open = true;
                         self.detail_view.selected_note = 6;
                         self.solar.active = true;
                         self.header_focus = None;
+                    }
+                    _ => {
+                        let cur = crate::vpn_tunnel::get_status().region;
+                        let next = match cur {
+                            crate::vpn_tunnel::VpnRegion::Off => crate::vpn_tunnel::VpnRegion::Qc,
+                            crate::vpn_tunnel::VpnRegion::Qc => crate::vpn_tunnel::VpnRegion::Fr,
+                            crate::vpn_tunnel::VpnRegion::Fr => crate::vpn_tunnel::VpnRegion::Off,
+                        };
+                        let _ = crate::vpn_tunnel::request_switch(next);
                     }
                 }
                 self.focus_energy = 1.0;
@@ -951,6 +962,8 @@ mod tests {
         shell.selected_tile = 4;
         shell.header_focus = None;
         shell.nav_up();
+        assert_eq!(shell.header_focus, Some(3));
+        shell.nav_left();
         assert_eq!(shell.header_focus, Some(2));
         shell.nav_left();
         assert_eq!(shell.header_focus, Some(1));

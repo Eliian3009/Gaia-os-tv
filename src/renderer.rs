@@ -2620,6 +2620,36 @@ fn read_watch_next_cached(t: f32) -> Option<String> {
 
 static NOW_PLAYING_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+fn read_net_online_cached(t: f32) -> bool {
+    static NET_CACHE: std::sync::Mutex<(f32, bool)> = std::sync::Mutex::new((-99.0, false));
+    if let Ok(mut g) = NET_CACHE.lock() {
+        if (t - g.0).abs() < 5.0 && g.0 >= 0.0 {
+            return g.1;
+        }
+        let online = std::fs::read_to_string("/proc/net/route")
+            .map(|s| s.lines().skip(1).any(|l| l.split_whitespace().nth(1) == Some("00000000")))
+            .unwrap_or(!crate::vpn_tunnel::get_status().exit_ip.is_empty());
+        *g = (t, online);
+        return online;
+    }
+    false
+}
+
+fn read_ha_indoor_temp_cached(t: f32) -> Option<f32> {
+    static HA_CACHE: std::sync::Mutex<(f32, Option<f32>)> = std::sync::Mutex::new((-99.0, None));
+    if let Ok(mut g) = HA_CACHE.lock() {
+        if (t - g.0).abs() < 5.0 && g.0 >= 0.0 {
+            return g.1;
+        }
+        let val = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/ha_temp.txt")
+            .ok()
+            .and_then(|s| s.trim().parse::<f32>().ok());
+        *g = (t, val);
+        return val;
+    }
+    None
+}
+
 fn read_hud_telemetry_cached(t: f32) -> (f32, u64) {
     static TELEM_CACHE: std::sync::Mutex<(f32, f32, u64)> = std::sync::Mutex::new((-99.0, 42.0, 512));
     let Ok(mut g) = TELEM_CACHE.try_lock() else { return (42.0, 512); };
@@ -3242,6 +3272,38 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         batcher.push_px_quad(gx, gy, gw, gh, vp_w, vp_h, [0.04, 0.08, 0.16, g_a]);
         batcher.flush_with_current_program(gl);
+
+        // Switch VPN CA | FR en haut à droite (1480, 16, 118, 44, r=18)
+        let vx = 1480.0 * sx;
+        let vy = 16.0 * sy;
+        let vw = 118.0 * sx;
+        let vh = 44.0 * sy;
+        let vst = crate::vpn_tunnel::get_status();
+        let v_sel = shell.header_focus == Some(3);
+        let v_focus = if v_sel { 0.96 } else if vst.region != crate::vpn_tunnel::VpnRegion::Off { 0.72 } else { 0.36 };
+        let v_tint = match vst.region {
+            crate::vpn_tunnel::VpnRegion::Qc => [0.32, 0.94, 0.74],
+            crate::vpn_tunnel::VpnRegion::Fr => [0.38, 0.82, 1.00],
+            crate::vpn_tunnel::VpnRegion::Off => if v_sel { [0.35, 0.88, 1.00] } else { [0.88, 0.94, 1.00] },
+        };
+        let v_a = if v_sel { 0.48 } else { 0.36 };
+        pipe.glass_u.upload(gl, t, v_focus, v_tint, vw, vh, 18.0 * sy, vp_w, vp_h);
+        batcher.begin();
+        batcher.push_px_quad(vx, vy, vw, vh, vp_w, vp_h, [0.04, 0.08, 0.16, v_a]);
+        batcher.flush_with_current_program(gl);
+
+        if vst.region != crate::vpn_tunnel::VpnRegion::Off {
+            let seg_x = if vst.region == crate::vpn_tunnel::VpnRegion::Qc { vx + 4.0 * sx } else { vx + 60.0 * sx };
+            let seg_col = if vst.state == crate::vpn_tunnel::VpnConnState::Connected {
+                [0.14, 0.72, 0.56, 0.72]
+            } else {
+                [0.85, 0.62, 0.22, 0.68]
+            };
+            pipe.glass_u.upload(gl, t, 0.85, v_tint, 54.0 * sx, vh - 8.0 * sy, 14.0 * sy, vp_w, vp_h);
+            batcher.begin();
+            batcher.push_px_quad(seg_x, vy + 4.0 * sy, 54.0 * sx, vh - 8.0 * sy, vp_w, vp_h, seg_col);
+            batcher.flush_with_current_program(gl);
+        }
     }
 
     // --- PASSE 4B : Icônes vectorielles UI & Médaillons diamant transparents ---
@@ -3399,6 +3461,24 @@ pub unsafe fn render_live_home_ui(
         let gx = 368.0 * sx;
         let gy = 12.0 * sy;
         fonts.queue_text("3D", gx + 52.0 * sx, gy + 18.0 * sy, 23.0 * sy, vp_w, vp_h, [0.78, 0.95, 1.0, 0.99]);
+
+        // Libellés Switch VPN CA | FR en haut à droite
+        let vst = crate::vpn_tunnel::get_status();
+        let vx = 1480.0 * sx;
+        let vy = 16.0 * sy;
+        let ca_col = if vst.region == crate::vpn_tunnel::VpnRegion::Qc {
+            [0.98, 1.0, 0.98, 1.0]
+        } else {
+            [0.72, 0.80, 0.92, 0.72]
+        };
+        let fr_col = if vst.region == crate::vpn_tunnel::VpnRegion::Fr {
+            [0.98, 1.0, 0.98, 1.0]
+        } else {
+            [0.72, 0.80, 0.92, 0.72]
+        };
+        fonts.queue_text("CA", vx + 17.0 * sx, vy + 12.0 * sy, 18.0 * sy, vp_w, vp_h, ca_col);
+        fonts.queue_text("|", vx + 56.0 * sx, vy + 12.0 * sy, 17.0 * sy, vp_w, vp_h, [0.55, 0.65, 0.80, 0.45]);
+        fonts.queue_text("FR", vx + 73.0 * sx, vy + 12.0 * sy, 18.0 * sy, vp_w, vp_h, fr_col);
     }
 
 
@@ -3480,7 +3560,7 @@ pub unsafe fn render_live_home_ui(
         let mtxt = mbuf.as_str().trim_end();
         if !mtxt.is_empty() {
             let mw = fonts.measure_text(mtxt, 12.5 * sy);
-            fonts.queue_text(mtxt, (1600.0 * sx - mw).max(1460.0 * sx), 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 0.88]);
+            fonts.queue_text(mtxt, (1464.0 * sx - mw).max(1310.0 * sx), 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 0.88]);
         }
         if let Some((kind, target)) = crate::gaia_persist::load_last_target() {
             let first_part = target.split(',').next().unwrap_or(&target);
@@ -3726,11 +3806,31 @@ pub unsafe fn render_live_home_ui(
         let t5 = crate::tile_config::effective_title(5, "Modules");
         fonts.queue_text(&t5, (r.x + 12.0) * sx, (r.y + 8.0) * sy, 19.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
 
-        fonts.queue_text("Maison", (r.x + 18.0) * sx, (r.y + 38.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
-        fonts.queue_text("21.5°C", (r.x + 18.0) * sx, (r.y + 56.0) * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        if let Some(ha_t) = read_ha_indoor_temp_cached(t) {
+            let mut hbuf = StackBuf::<16>::new();
+            {
+                use core::fmt::Write;
+                let _ = write!(hbuf, "{:.1}°C", ha_t);
+            }
+            fonts.queue_text("Maison", (r.x + 18.0) * sx, (r.y + 38.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+            fonts.queue_text(hbuf.as_str(), (r.x + 18.0) * sx, (r.y + 56.0) * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        } else {
+            let ext_str = if weather.ready { weather.current_temp_text.as_str() } else { "--°C" };
+            fonts.queue_text("Québec", (r.x + 18.0) * sx, (r.y + 38.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+            fonts.queue_text(ext_str, (r.x + 18.0) * sx, (r.y + 56.0) * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        }
 
-        fonts.queue_text("Wi-Fi 6", (r.x + 18.0) * sx, (r.y + 96.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text("Actif", (r.x + 18.0) * sx, (r.y + 114.0) * sy, 15.0 * sy, vp_w, vp_h, [0.45, 0.95, 0.65, 0.98]);
+        let vst_m = crate::vpn_tunnel::get_status();
+        let online = read_net_online_cached(t);
+        let (net_lbl, net_col) = if vst_m.state == crate::vpn_tunnel::VpnConnState::Connected {
+            (vst_m.region.badge(), [0.35, 0.94, 0.72, 0.98])
+        } else if online {
+            ("Connecté", [0.45, 0.95, 0.65, 0.98])
+        } else {
+            ("Hors ligne", [0.98, 0.52, 0.35, 0.95])
+        };
+        fonts.queue_text("Réseau", (r.x + 18.0) * sx, (r.y + 96.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(net_lbl, (r.x + 18.0) * sx, (r.y + 114.0) * sy, 15.0 * sy, vp_w, vp_h, net_col);
     }
 
     // 6: Paramètres (carré 152×152)
@@ -3738,9 +3838,15 @@ pub unsafe fn render_live_home_ui(
         let r = crate::tile_config::effective_rect(6);
         let t6 = crate::tile_config::effective_title(6, "Paramètres");
         fonts.queue_text(&t6, (r.x + 12.0) * sx, (r.y + 8.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        let badge = if cfg!(target_os = "android") { "4K · 60 FPS" } else { "GL 3.3 · 60Hz" };
-        let bw = fonts.measure_text(badge, 14.5 * sy);
-        fonts.queue_text(badge, (r.x + r.w * 0.5) * sx - bw * 0.5, (r.y + 120.0) * sy, 14.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
+        let res_tag = if vp_w >= 3800.0 { "4K" } else { "1080p" };
+        let fps_live = crate::read_last_measured_fps();
+        let mut pbuf = StackBuf::<24>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(pbuf, "{} · {} FPS", res_tag, fps_live);
+        }
+        let bw = fonts.measure_text(pbuf.as_str(), 14.5 * sy);
+        fonts.queue_text(pbuf.as_str(), (r.x + r.w * 0.5) * sx - bw * 0.5, (r.y + 120.0) * sy, 14.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
     }
 
     // 7: Apps & Store (carré 152×152)
