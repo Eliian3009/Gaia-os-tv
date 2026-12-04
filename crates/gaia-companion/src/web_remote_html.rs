@@ -3,7 +3,7 @@
 
 #[cfg(target_os = "android")]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_remote_page(
+pub fn render_remote_page(
     h: u32,
     m: u32,
     temp: f32,

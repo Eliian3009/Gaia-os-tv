@@ -19,7 +19,6 @@ pub mod audio_music;
 mod doom_fps;
 pub mod hd_textures;
 pub mod wad_textures;
-pub mod second_screen;
 pub mod renderer;
 pub mod spatial_os;
 pub mod hardware;
@@ -42,7 +41,6 @@ pub mod earth_screensaver;
 pub mod solar_globe;
 pub mod ipc_ram;
 pub mod spring2d;
-pub mod wol;
 pub mod shader_hotreload;
 pub mod bento_layout;
 pub mod bento_renderer;
@@ -55,6 +53,9 @@ pub use gaia_core::{
 pub use gaia_audio::{
     audio_spectrum, binaural_engine, breathing_zen, generative_music, mod_tracker, room_acoustics,
 };
+pub use gaia_companion::{
+    mdns_responder, mqtt_lite, qr_remote, second_screen, web_remote_html, wol,
+};
 pub mod vpn_tunnel;
 pub mod accounts;
 pub mod hud_data;
@@ -63,15 +64,12 @@ pub mod fail_safe;
 pub mod powervr_cache;
 pub mod usb_scanner;
 pub mod jni_bridge;
-pub mod qr_remote;
 pub mod modules_90;
 pub mod astro_events;
 pub mod procedural_art;
 pub mod sumie_physics;
 pub mod convars;
 pub mod pvs_culling;
-pub mod mdns_responder;
-pub mod mqtt_lite;
 pub mod gaia_persist;
 pub mod color_grading;
 pub mod media_oes;
@@ -82,7 +80,6 @@ pub mod engine3d_core;
 pub mod folder_navigation;
 pub mod folder_catalog;
 pub mod ambilight_udp;
-pub mod web_remote_html;
 pub mod folder_view_renderer;
 pub mod gaia_main_loop;
 pub use font_renderer::WeatherDay;

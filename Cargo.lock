@@ -674,6 +674,7 @@ dependencies = [
  "bytemuck",
  "env_logger 0.11.11",
  "gaia-audio",
+ "gaia-companion",
  "gaia-core",
  "glam",
  "glow",
@@ -692,6 +693,13 @@ dependencies = [
 [[package]]
 name = "gaia-audio"
 version = "0.1.0"
+
+[[package]]
+name = "gaia-companion"
+version = "0.1.0"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "gaia-core"

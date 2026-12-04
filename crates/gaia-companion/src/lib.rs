@@ -1,0 +1,10 @@
+//! GAIA-TV OS — `gaia-companion`
+//! Couche réseau compagnon : mDNS (`gaia-tv.local`), MQTT, Wake-on-LAN,
+//! QR Code télécommande, Second Écran et UI Web `:8080`.
+
+pub mod mdns_responder;
+pub mod mqtt_lite;
+pub mod qr_remote;
+pub mod second_screen;
+pub mod web_remote_html;
+pub mod wol;
