@@ -1485,3 +1485,27 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_verify_pin_match_and_mutating_routes() {
+        assert!(verify_pin_match("", "POST /api/handoff HTTP/1.1\r\n\r\n"));
+        assert!(verify_pin_match("1234", "GET /api/telemetry HTTP/1.1\r\n\r\n"));
+        assert!(!verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\n\r\n"));
+        assert!(verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\nX-Gaia-Pin: 1234\r\n\r\n"));
+        assert!(verify_pin_match("1234", "GET /convar?set=gaia_blackout&val=1&pin=1234 HTTP/1.1\r\n\r\n"));
+        assert!(!verify_pin_match("1234", "GET /convar?set=gaia_blackout&val=1 HTTP/1.1\r\n\r\n"));
+    }
+
+    #[test]
+    fn test_extract_ha_entities_json() {
+        let raw = r#"[{"entity_id":"light.salon","state":"on"},{"entity_id":"sensor.temp","state":"21"},{"entity_id":"switch.tv","state":"off"}]"#;
+        let out = extract_ha_entities_json(raw);
+        assert_eq!(out.len(), 2);
+        assert!(out[0].contains("light.salon"));
+        assert!(out[1].contains("switch.tv"));
+    }
+}

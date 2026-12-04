@@ -79,6 +79,7 @@ pub mod engine3d_core;
 pub mod folder_navigation;
 pub mod folder_catalog;
 pub mod ambilight_udp;
+pub mod blackout_view;
 pub mod http_server;
 pub mod folder_view_renderer;
 pub mod gaia_main_loop;

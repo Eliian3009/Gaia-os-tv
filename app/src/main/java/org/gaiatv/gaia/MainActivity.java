@@ -509,57 +509,7 @@ public class MainActivity extends NativeActivity {
     }
 
     private void startLiveCalendarWorker() {
-        new Thread(() -> {
-            java.io.File urlFile = new java.io.File(getFilesDir(), "calendar_ics_url.txt");
-            final java.io.File outFile = new java.io.File(getFilesDir(), "calendar_live.txt");
-            while (bridgeRunning && !isFinishing()) {
-                try {
-                    java.io.File targetFile = urlFile;
-                    if (!targetFile.exists()) {
-                        java.io.File sdFile = new java.io.File("/sdcard/calendar_ics_url.txt");
-                        if (sdFile.exists()) targetFile = sdFile;
-                    }
-                    if (targetFile.exists()) {
-                        String icsUrl = new String(java.nio.file.Files.readAllBytes(targetFile.toPath())).trim();
-                        if (icsUrl.startsWith("https://")) {
-                            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(icsUrl).openConnection();
-                            conn.setConnectTimeout(6000);
-                            conn.setReadTimeout(8000);
-                            if (conn.getResponseCode() == 200) {
-                                java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(conn.getInputStream()));
-                                java.util.List<String> events = new java.util.ArrayList<>();
-                                String line, curTime = "", curSummary = "";
-                                boolean inEvent = false;
-                                while ((line = br.readLine()) != null) {
-                                    if (line.equals("BEGIN:VEVENT")) { inEvent = true; curTime = ""; curSummary = ""; }
-                                    else if (line.equals("END:VEVENT") && inEvent) {
-                                        if (!curSummary.isEmpty() && !curTime.isEmpty()) events.add(curTime + "|" + curSummary);
-                                        inEvent = false;
-                                    } else if (inEvent && line.startsWith("DTSTART")) {
-                                        int tIdx = line.indexOf('T');
-                                        curTime = (tIdx > 0 && tIdx + 5 <= line.length())
-                                            ? line.substring(tIdx + 1, tIdx + 3) + ":" + line.substring(tIdx + 3, tIdx + 5)
-                                            : "Jour";
-                                    } else if (inEvent && line.startsWith("SUMMARY:")) {
-                                        curSummary = line.substring(8).trim();
-                                    }
-                                }
-                                br.close();
-                                StringBuilder sb = new StringBuilder();
-                                int start = Math.max(0, events.size() - 6);
-                                for (int i = start; i < events.size(); i++) sb.append(events.get(i)).append('\n');
-                                java.nio.file.Files.write(outFile.toPath(), sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                                android.util.Log.i("GAIA-CAL", "Google Calendar synchronisé (" + events.size() + " événements)");
-                            }
-                            conn.disconnect();
-                        }
-                    }
-                } catch (Exception e) {
-                    android.util.Log.w("GAIA-CAL", "Sync agenda: " + e.getMessage());
-                }
-                try { Thread.sleep(30 * 60 * 1000L); } catch (InterruptedException ignored) { break; }
-            }
-        }, "gaia-calendar-sync").start();
+        CalendarSyncHelper.startWorker(this, () -> bridgeRunning);
     }
 
     private void exportAppIconsAtlasAndMedia() {
