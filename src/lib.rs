@@ -81,6 +81,7 @@ pub mod folder_catalog;
 pub mod ambilight_udp;
 pub mod blackout_view;
 pub mod http_server;
+pub mod panel_details;
 pub mod folder_view_renderer;
 pub mod gaia_main_loop;
 pub use font_renderer::WeatherDay;
