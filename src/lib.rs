@@ -52,6 +52,9 @@ pub use gaia_core::{
     frame_profiler, notif_toast, pomodoro_focus, presence_habits, profiles, ring_log, sleep_timer,
     thermal_governor,
 };
+pub use gaia_audio::{
+    audio_spectrum, binaural_engine, breathing_zen, generative_music, mod_tracker, room_acoustics,
+};
 pub mod vpn_tunnel;
 pub mod accounts;
 pub mod hud_data;
@@ -62,21 +65,15 @@ pub mod usb_scanner;
 pub mod jni_bridge;
 pub mod qr_remote;
 pub mod modules_90;
-pub mod generative_music;
 pub mod astro_events;
-pub mod binaural_engine;
 pub mod procedural_art;
-pub mod room_acoustics;
 pub mod sumie_physics;
-pub mod breathing_zen;
 pub mod convars;
 pub mod pvs_culling;
 pub mod mdns_responder;
 pub mod mqtt_lite;
 pub mod gaia_persist;
-pub mod audio_spectrum;
 pub mod color_grading;
-pub mod mod_tracker;
 pub mod media_oes;
 pub mod libretro_bridge;
 pub mod render_advanced;

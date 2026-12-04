@@ -673,6 +673,7 @@ dependencies = [
  "boringtun",
  "bytemuck",
  "env_logger 0.11.11",
+ "gaia-audio",
  "gaia-core",
  "glam",
  "glow",
@@ -687,6 +688,10 @@ dependencies = [
  "raw-window-handle",
  "winit",
 ]
+
+[[package]]
+name = "gaia-audio"
+version = "0.1.0"
 
 [[package]]
 name = "gaia-core"
