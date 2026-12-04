@@ -3510,13 +3510,25 @@ pub unsafe fn render_live_home_ui(
             fonts.queue_text(mtxt, (1705.0 * sx - mw).max(1520.0 * sx), 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 0.88]);
         }
         if let Some((kind, target)) = crate::gaia_persist::load_last_target() {
-            let short_lbl = target.rsplit(['/', ':']).next().unwrap_or(&target);
-            let mut rbuf = StackBuf::<48>::new();
+            let first_part = target.split(',').next().unwrap_or(&target);
+            let raw_lbl = first_part.rsplit(['/', ':']).next().unwrap_or(first_part);
+            let nice = if raw_lbl.contains("smarttube") {
+                "SmartTube"
+            } else if raw_lbl.contains("netflix") {
+                "Netflix"
+            } else if raw_lbl.contains("youtube") {
+                "YouTube"
+            } else if raw_lbl.contains("vlc") {
+                "VLC"
+            } else {
+                raw_lbl.split('.').nth(1).unwrap_or(raw_lbl)
+            };
+            let mut rbuf = StackBuf::<32>::new();
             {
                 use core::fmt::Write;
-                let _ = write!(rbuf, "▶ {}: {}", kind, short_lbl);
+                let _ = write!(rbuf, "▶ {}: {:.14}", kind, nice);
             }
-            fonts.queue_text(rbuf.as_str(), 1180.0 * sx, 33.0 * sy, 13.0 * sy, vp_w, vp_h, [0.96, 0.72, 0.36, 0.92]);
+            fonts.queue_text(rbuf.as_str(), 1300.0 * sx, 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.96, 0.72, 0.36, 0.92]);
         }
     }
 
