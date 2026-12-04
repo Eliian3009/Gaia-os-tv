@@ -62,3 +62,9 @@ impl ShaderHotReloader {
         Ok(prog)
     }
 }
+
+impl Default for ShaderHotReloader {
+    fn default() -> Self {
+        Self::new()
+    }
+}

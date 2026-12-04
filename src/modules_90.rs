@@ -302,8 +302,8 @@ impl Modules90State {
     pub fn sync_global_bits(&self) {
         let mut lo = 0u64;
         let mut hi = 0u64;
-        for id in 1..=90usize {
-            if self.active_flags[id] {
+        for (id, &active) in self.active_flags.iter().enumerate().take(91).skip(1) {
+            if active {
                 if id < 64 { lo |= 1u64 << id; } else { hi |= 1u64 << (id - 64); }
             }
         }
@@ -370,6 +370,10 @@ impl Modules90State {
                     crate::convars::set_crt_enabled(self.active_flags[idx]);
                 } else if id == 76 {
                     crate::convars::set_mire_enabled(self.active_flags[idx]);
+                    crate::renderer::CALIB_PATTERN_MODE.store(
+                        if self.active_flags[idx] { 1 } else { 0 },
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                 } else if id == 8 && self.active_flags[idx] {
                     #[cfg(not(test))]
                     probe_home_assistant_async();
@@ -395,11 +399,6 @@ impl Modules90State {
                     crate::audio::trigger_zen_chime();
                 } else if id == 55 {
                     crate::binaural_engine::BINAURAL_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
-                } else if id == 76 {
-                    crate::renderer::CALIB_PATTERN_MODE.store(
-                        if self.active_flags[idx] { 1 } else { 0 },
-                        std::sync::atomic::Ordering::Relaxed,
-                    );
                 } else if id == 79 {
                     crate::pomodoro_focus::POMODORO_ACTIVE.store(self.active_flags[idx], std::sync::atomic::Ordering::Relaxed);
                 } else if id == 80 {
@@ -543,7 +542,7 @@ impl Modules90State {
                         crate::notif_toast::push("WOL envoyé · Vérification Sunshine 10.0.0.1...", crate::notif_toast::NotifKind::Info);
                         std::thread::spawn(|| {
                             let online = ["10.0.0.1:47989", "10.0.0.1:47999"].iter().any(|addr| {
-                                addr.parse().ok().map_or(false, |sa| {
+                                addr.parse().ok().is_some_and(|sa| {
                                     std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(600)).is_ok()
                                 })
                             });
@@ -590,8 +589,8 @@ impl Modules90State {
                     } else if id == 13 {
                         crate::notif_toast::push("Sonde SMB/DLNA sur 10.0.0.1...", crate::notif_toast::NotifKind::Info);
                         std::thread::spawn(|| {
-                            let smb = "10.0.0.1:445".parse().ok().map_or(false, |sa| std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(700)).is_ok());
-                            let dlna = ["10.0.0.1:32400", "10.0.0.1:8200"].iter().any(|a| a.parse().ok().map_or(false, |sa| std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(700)).is_ok()));
+                            let smb = "10.0.0.1:445".parse().ok().is_some_and(|sa| std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(700)).is_ok());
+                            let dlna = ["10.0.0.1:32400", "10.0.0.1:8200"].iter().any(|a| a.parse().ok().is_some_and(|sa| std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(700)).is_ok()));
                             if smb || dlna {
                                 crate::notif_toast::push(&format!("10.0.0.1 : SMB {} · DLNA/Plex {}", if smb { "OK" } else { "OFF" }, if dlna { "OK" } else { "OFF" }), crate::notif_toast::NotifKind::Success);
                             } else {
@@ -1139,7 +1138,7 @@ fn probe_home_assistant_async() {
         };
         let host = url.trim().trim_start_matches("http://").trim_start_matches("https://").split('/').next().unwrap_or("");
         let target = if host.contains(':') { host.to_string() } else { format!("{}:8123", host) };
-        let ok = target.parse().ok().map_or(false, |sa| {
+        let ok = target.parse().ok().is_some_and(|sa| {
             std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(900)).is_ok()
         });
         let _ = token;

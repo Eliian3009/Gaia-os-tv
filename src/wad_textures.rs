@@ -179,7 +179,7 @@ impl DoomWadTextureManager {
         let mut directory = Vec::with_capacity(num_lumps);
         let mut lump_map: HashMap<String, usize> = HashMap::with_capacity(num_lumps);
 
-        for (idx, chunk) in dir_bytes.chunks_exact(16).enumerate() {
+        for (idx, chunk) in dir_bytes.as_chunks::<16>().0.iter().enumerate() {
             let offset = u32::from_le_bytes(chunk[0..4].try_into().unwrap()) as u64;
             let size = u32::from_le_bytes(chunk[4..8].try_into().unwrap()) as usize;
             let end = chunk[8..16].iter().position(|&b| b == 0).unwrap_or(8);
@@ -435,8 +435,8 @@ impl DoomWadTextureManager {
             if entry.name == "F_END" || entry.name == "FF_END" {
                 break;
             }
-            if in_flats && entry.size == 4096 && (flat_layer as usize) < MAX_TEX_LAYERS {
-                if file.seek(SeekFrom::Start(entry.offset)).is_ok() {
+            if in_flats && entry.size == 4096 && (flat_layer as usize) < MAX_TEX_LAYERS
+                && file.seek(SeekFrom::Start(entry.offset)).is_ok() {
                     let mut raw_flat = [0u8; 4096];
                     if file.read_exact(&mut raw_flat).is_ok() {
                         let base = (flat_layer as usize) * TEX_WIDTH * TEX_HEIGHT * 4;
@@ -455,7 +455,6 @@ impl DoomWadTextureManager {
                         flat_layer += 1;
                     }
                 }
-            }
         }
     }
 
@@ -481,7 +480,7 @@ impl DoomWadTextureManager {
         // Injection directe des 4 logos officiels M_DOOM id Software (DOOM I, DOOM II, Plutonia, TNT)
         const TILES_BYTES: &[u8] = include_bytes!("wad_official_tiles.bin");
         let copy_len = TILES_BYTES.len().min(4 * TEX_WIDTH * TEX_HEIGHT * 4);
-        let start_dst = 1 * TEX_WIDTH * TEX_HEIGHT * 4;
+        let start_dst = TEX_WIDTH * TEX_HEIGHT * 4;
         all_layers[start_dst..start_dst + copy_len].copy_from_slice(&TILES_BYTES[..copy_len]);
 
         for layer in 5..MAX_TEX_LAYERS {

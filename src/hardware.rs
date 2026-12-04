@@ -55,6 +55,12 @@ impl DiagnosticRingBuffer {
     }
 }
 
+impl Default for DiagnosticRingBuffer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub static DIAG_LOG: std::sync::Mutex<DiagnosticRingBuffer> = std::sync::Mutex::new(DiagnosticRingBuffer::new());
 
 pub fn log_diag(msg: &str) {

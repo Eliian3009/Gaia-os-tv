@@ -112,17 +112,11 @@ impl Default for GlassNotification {
     }
 }
 
+#[derive(Default)]
 pub struct NotificationQueue {
     pub items: [GlassNotification; 4],
 }
 
-impl Default for NotificationQueue {
-    fn default() -> Self {
-        Self {
-            items: [GlassNotification::default(); 4],
-        }
-    }
-}
 
 impl NotificationQueue {
     pub fn push(&mut self, title: &str, body: &str, accent: [f32; 3], ttl_sec: f32) {
@@ -130,12 +124,14 @@ impl NotificationQueue {
         for i in (1..self.items.len()).rev() {
             self.items[i] = self.items[i - 1];
         }
-        let mut n = GlassNotification::default();
-        n.active = true;
+        let mut n = GlassNotification {
+            active: true,
+            ttl_sec,
+            accent,
+            ..Default::default()
+        };
         n.title.set_str(title);
         n.body.set_str(body);
-        n.ttl_sec = ttl_sec;
-        n.accent = accent;
         self.items[0] = n;
     }
 

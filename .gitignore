@@ -20,6 +20,7 @@ src.bak_*/
 quake_src/
 
 # Local runtime state
+gaia_state.bin
 *.txt
 !CMakeLists.txt
 !docs/*.txt

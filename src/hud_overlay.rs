@@ -149,7 +149,7 @@ unsafe fn load_disk_or_fallback_texture(
     }
     if !loaded {
         log::warn!("GAIA-HUD-TEX: Fallback procédural compact pour {}x{}", expected_w, expected_h);
-        let dummy = vec![fallback_color[0], fallback_color[1], fallback_color[2], fallback_color[3]].repeat(16 * 16);
+        let dummy = [fallback_color[0], fallback_color[1], fallback_color[2], fallback_color[3]].repeat(16 * 16);
         gl.tex_image_2d(
             glow::TEXTURE_2D,
             0,

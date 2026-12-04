@@ -368,7 +368,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
                 _ => (0, "Météo FX : Auto (Open-Meteo)"),
             };
             WEATHER_FX_OVERRIDE.store(code, Ordering::Relaxed);
-            return lbl;
+            lbl
         }
         "gaia_blackout" => {
             let next = match val_str.trim().to_ascii_lowercase().as_str() {
@@ -376,7 +376,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
                 _ => v_bool.unwrap_or(false),
             };
             set_audio_blackout(next);
-            return if next { "Écran Noir Audio ON (15 FPS)" } else { "Écran Noir Audio OFF" };
+            if next { "Écran Noir Audio ON (15 FPS)" } else { "Écran Noir Audio OFF" }
         }
         "night_mode" => {
             if let Some(b) = v_bool {
@@ -393,7 +393,7 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
                 _ => (1000, "video_preset=standard (1.00x)"),
             };
             CVAR_EXPOSURE_MILLI.store(milli, Ordering::Relaxed);
-            return label;
+            label
         }
         "gaia_auto_night" => {
             if let Some(b) = v_bool {

@@ -120,7 +120,7 @@ pub fn wmo_to_label_and_icon(code: u16) -> (&'static str, usize, [f32; 4]) {
 
 fn extract_f32_after(src: &str, key: &str) -> Option<f32> {
     let idx = src.find(key)? + key.len();
-    let rest = src[idx..].trim_start_matches(|c: char| c == ':' || c == ' ' || c == '[');
+    let rest = src[idx..].trim_start_matches([':', ' ', '[']);
     let end = rest.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(rest.len());
     rest[..end].parse::<f32>().ok()
 }
@@ -148,12 +148,14 @@ pub fn parse_open_meteo_json(json: &str) -> Option<LiveWeatherSnapshot> {
     let prec_arr = extract_3_f32_array(daily_sec, "\"precipitation_sum\"").unwrap_or([0.0, 0.0, 0.0]);
     let uv_arr = extract_3_f32_array(daily_sec, "\"uv_index_max\"").unwrap_or([2.0, 2.0, 2.0]);
 
-    let mut snap = LiveWeatherSnapshot::default();
-    snap.ready = true;
+    let mut snap = LiveWeatherSnapshot {
+        ready: true,
+        current_temp_c: extract_f32_after(cur_sec, "\"temperature_2m\"").unwrap_or(cur_temp as f32),
+        current_wmo: cur_wmo,
+        current_condition: wmo_to_label_and_icon(cur_wmo).0,
+        ..Default::default()
+    };
     snap.current_temp_text.set_temp_c(cur_temp);
-    snap.current_temp_c = extract_f32_after(cur_sec, "\"temperature_2m\"").unwrap_or(cur_temp as f32);
-    snap.current_wmo = cur_wmo;
-    snap.current_condition = wmo_to_label_and_icon(cur_wmo).0;
 
     let labels = ["Aujourd'hui", "Demain", "Après-demain"];
     for i in 0..3 {

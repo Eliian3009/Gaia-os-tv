@@ -47,6 +47,7 @@ pub struct FixedStr<const N: usize> {
 
 impl<const N: usize> FixedStr<N> {
     pub const fn empty() -> Self { Self { buf: [0; N], len: 0 } }
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         let mut res = Self::empty();
         res.set(s);
@@ -156,6 +157,12 @@ impl HudDoubleBuffer {
             dst.generation = dst.generation.wrapping_add(1);
         }
         self.active.store(next, Ordering::Release);
+    }
+}
+
+impl Default for HudDoubleBuffer {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

@@ -5,6 +5,8 @@
 //! - Phase 4 : Braises Manga 3D, Gouttes d'huile sous le cube actif, Impact Frame Noir & Blanc
 //! - Phase 5 : Cache Binaire Shader PowerVR (GL_PROGRAM_BINARY_OES) & Config .gaia
 
+#![allow(clippy::missing_safety_doc, clippy::too_many_arguments)]
+
 pub mod gaia_phases_1_20;
 pub mod gaia_phases_21_30;
 pub mod gaia_future;
@@ -320,7 +322,7 @@ pub fn read_realtek_soc_temp_celsius() -> f32 {
 
 /// Met à jour la température SoC toutes les 120 frames (~2s à 60 FPS) sans allocation
 pub fn poll_soc_temp_throttled(frame_counter: u64, cached_temp_c: &mut f32) -> f32 {
-    if frame_counter % 120 == 0 {
+    if frame_counter.is_multiple_of(120) {
         *cached_temp_c = read_realtek_soc_temp_celsius();
     }
     *cached_temp_c

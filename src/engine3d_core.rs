@@ -643,18 +643,18 @@ pub fn compute_aurora_and_night_uniforms(
     // - 17h30..20h30 : montée progressive vers 0.85
     // - 20h30..05h30 : 0.85..1.0 (nuit)
     // - 05h30..06h30 : descente vers 0.0 (aube)
-    let circadian_night = if h >= 17.5 && h < 20.5 {
+    let circadian_night = if (17.5..20.5).contains(&h) {
         let t = ((h - 17.5) / 3.0).clamp(0.0, 1.0);
         let smooth = t * t * (3.0 - 2.0 * t);
         smooth * 0.85
     } else if h >= 20.5 || h < 5.5 {
-        if h >= 20.5 && h < 22.0 {
+        if (20.5..22.0).contains(&h) {
             let t = ((h - 20.5) / 1.5).clamp(0.0, 1.0);
             0.85 + 0.15 * (t * t * (3.0 - 2.0 * t))
         } else {
             1.0
         }
-    } else if h >= 5.5 && h < 6.5 {
+    } else if (5.5..6.5).contains(&h) {
         let t = ((h - 5.5) / 1.0).clamp(0.0, 1.0);
         let smooth = t * t * (3.0 - 2.0 * t);
         1.0 * (1.0 - smooth)

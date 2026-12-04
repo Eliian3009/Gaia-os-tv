@@ -41,7 +41,7 @@ impl BootWatchdog {
             1
         };
 
-        let mode = if crashes >= BOOTLOOP_MAX_CRASHES + 1 {
+        let mode = if crashes > BOOTLOOP_MAX_CRASHES {
             RecoveryMode::FallbackSystemLauncher
         } else if crashes >= BOOTLOOP_MAX_CRASHES {
             RecoveryMode::SafeModeMinimal
@@ -122,6 +122,12 @@ impl PanicKeyCombo {
         self.vol_down = false;
         self.hold_started = None;
         self.triggered = false;
+    }
+}
+
+impl Default for PanicKeyCombo {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

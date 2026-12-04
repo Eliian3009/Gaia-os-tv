@@ -100,6 +100,12 @@ impl FolderTransition {
     }
 }
 
+impl Default for FolderTransition {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct FolderNavigationState {
     pub active_folder: Option<CategoryFolder>,

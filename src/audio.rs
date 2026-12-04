@@ -203,8 +203,7 @@ pub fn compute_buffer_rms_simd(samples: &[f32]) -> f32 {
         let mut sum2 = 0.0f32;
         let mut sum3 = 0.0f32;
 
-        let chunks = samples.chunks_exact(4);
-        let rem = chunks.remainder();
+        let (chunks, rem) = samples.as_chunks::<4>();
 
         for chunk in chunks {
             sum0 += chunk[0] * chunk[0];

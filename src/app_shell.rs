@@ -2,7 +2,7 @@
 //! - Colonne Gauche (3 tuiles) : Vidéos, Jeux, TV Inputs
 //! - Colonne Centre (2 tuiles) : Google Calendar (julien.dlh@gmail.com), Météo Québec (3-day)
 //! - Colonne Droite (3 tuiles) : GAIA OS, Settings, Photos / Veille Zen
-//! 0 allocation dynamique dans la boucle de rendu, 0 discard dans les shaders.
+//!   0 allocation dynamique dans la boucle de rendu, 0 discard dans les shaders.
 
 use std::time::Instant;
 pub use crate::hud_data::read_local_time;
@@ -126,19 +126,12 @@ pub const SCREENSAVER_DETAILS: [&str; 7] = [
 ];
 
 #[derive(Clone, Copy, Debug)]
+#[derive(Default)]
 pub struct ChalkboardDetailView {
     pub open: bool,
     pub selected_note: usize,
 }
 
-impl Default for ChalkboardDetailView {
-    fn default() -> Self {
-        Self {
-            open: false,
-            selected_note: 0,
-        }
-    }
-}
 
 impl ChalkboardDetailView {
     pub fn on_key(&mut self, key_code: i32, state: &mut AppShellState) -> bool {
@@ -557,13 +550,12 @@ impl AppShellState {
             self.hdmi_focus_secs = 0.0;
         }
 
-        if self.view_mode == ViewMode::HomeGrid && !self.folders.is_open() && !self.qr_modal_open && !self.modules90.open {
-            if self.last_activity.elapsed().as_secs_f32() >= self.idle_timeout_secs {
+        if self.view_mode == ViewMode::HomeGrid && !self.folders.is_open() && !self.qr_modal_open && !self.modules90.open
+            && self.last_activity.elapsed().as_secs_f32() >= self.idle_timeout_secs {
                 self.view_mode = ViewMode::ChalkboardScreensaver;
                 self.detail_view.open = false;
                 self.focus_energy = 1.0;
             }
-        }
     }
 
     pub fn notify_activity(&mut self) {

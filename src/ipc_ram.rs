@@ -45,7 +45,7 @@ pub fn send_abstract_ipc(cmd: &str) -> bool {
     {
         // Fallback fichier si socket abstrait non dispo et feature non bloquante
         let ipc_path = "/data/data/org.gaiatv.gaia/files/launch_cmd.txt";
-        if let Ok(_) = std::fs::write(ipc_path, format!("{}\n", cmd)) {
+        if std::fs::write(ipc_path, format!("{}\n", cmd)).is_ok() {
             log::info!("GAIA-IPC-FILE-FALLBACK : Envoi fichier -> {}", cmd);
             return true;
         }

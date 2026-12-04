@@ -45,6 +45,12 @@ impl<const N: usize> StackBuf<N> {
     pub fn new() -> Self { Self { buf: [0u8; N], len: 0 } }
     pub fn as_str(&self) -> &str { core::str::from_utf8(&self.buf[..self.len]).unwrap_or("") }
 }
+
+impl<const N: usize> Default for StackBuf<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl<const N: usize> core::fmt::Write for StackBuf<N> {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         let b = s.as_bytes();
@@ -825,17 +831,11 @@ impl ZeroAllocUiBatcher {
 
 
     #[inline(always)]
-
     pub fn begin(&mut self) {
-
         self.count = 0;
-
     }
 
-
-
     #[inline(always)]
-
     pub fn push_px_quad(
 
         &mut self,
@@ -1501,7 +1501,6 @@ void main() {
 
 
 #[inline]
-
 pub fn wmo_to_weather_fx(code: u16) -> (f32, f32, f32) {
     match code {
         0 => (0.0, 0.0, 0.05),                  // Ciel dégagé (aurore/halo nocturne actif)
@@ -2327,6 +2326,8 @@ impl UiTransitionState {
     }
 }
 
+pub type UiCacheKey = (usize, Option<u8>, i64, i32, usize, usize, u32, u8, u64);
+
 pub struct LiveHomePipeline {
     pub glass_prog: glow::Program,
     pub glass_u: GlassCardUniforms,
@@ -2347,7 +2348,7 @@ pub struct LiveHomePipeline {
     pub last_frame_inst: Option<std::time::Instant>,
     pub ui_cache_fbo: glow::Framebuffer,
     pub ui_cache_tex: glow::Texture,
-    pub ui_cache_key: Option<(usize, Option<u8>, i64, i32, usize, usize, u32, u8, u64)>,
+    pub ui_cache_key: Option<UiCacheKey>,
 }
 
 impl LiveHomePipeline {
@@ -2546,15 +2547,14 @@ fn is_upcoming_cal_event(date_str: &str, cal_month: u32, cal_today: u32) -> bool
     }
 }
 
-fn collect_upcoming_cal_events<'a>(
-    live_cal: &'a crate::live_calendar::LiveCalendarSnapshot,
+fn collect_upcoming_cal_events(
+    live_cal: &crate::live_calendar::LiveCalendarSnapshot,
     cal_month: u32,
     cal_today: u32,
-) -> Vec<(&'a str, &'a str, &'a str, &'a str)> {
+) -> Vec<(&str, &str, &str, &str)> {
     let mut upcoming = Vec::with_capacity(6);
     if live_cal.count > 0 {
-        for i in 0..live_cal.count.min(live_cal.events.len()) {
-            let ev = &live_cal.events[i];
+        for ev in live_cal.events.iter().take(live_cal.count.min(live_cal.events.len())) {
             if ev.title.as_str().is_empty() { continue; }
             let d = ev.date.as_str();
             if is_upcoming_cal_event(d, cal_month, cal_today) {
@@ -2709,7 +2709,7 @@ pub(crate) fn read_store_status_parsed(t: f32) -> Option<StoreStatusView> {
                         let end = s.find('"')?;
                         Some(s[..end].to_string())
                     } else {
-                        let end = rest.find(|c: char| c == ',' || c == '}').unwrap_or(rest.len());
+                        let end = rest.find([',', '}']).unwrap_or(rest.len());
                         Some(rest[..end].trim().to_string())
                     }
                 };
@@ -3684,8 +3684,7 @@ pub unsafe fn render_live_home_ui(
         }
 
         let col_w = (r.w - 32.0) / 3.0 * sx;
-        for c in 0..3 {
-            let day = &weather.days[c];
+        for (c, day) in weather.days.iter().enumerate().take(3) {
             let (cond_label, _icon_idx, _icon_col) = crate::live_weather::wmo_to_label_and_icon(day.wmo_code);
             let col_x = x0 + 16.0 * sx + (c as f32) * col_w;
             let center_x = col_x + col_w * 0.5;
@@ -4038,8 +4037,7 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         batcher.push_px_quad(qx0, qy0, q_box, q_box, vp_w, vp_h, [0.99, 0.99, 1.0, 1.0]);
         batcher.flush(gl);
-        for r in 0..25usize {
-            let row_bits = shell.qr_matrix[r];
+        for (r, &row_bits) in shell.qr_matrix.iter().enumerate().take(25) {
             batcher.begin();
             for c in 0..25usize {
                 if ((row_bits >> c) & 1) != 0 {
@@ -4577,9 +4575,7 @@ unsafe fn render_floating_toast(
 
 
 /// Rendu en GRANDE TUILE translucide des dossiers (VIDEOS, JEUX 36 titres, GAIA)
-
 /// avec icônes réelles à l'intérieur (0 allocation/frame, 0 discard, batching TBDR optimisé).
-
 pub unsafe fn render_large_glass_folder_modal(
     gl: &glow::Context,
     pipe: &mut LiveHomePipeline,
@@ -4832,8 +4828,6 @@ pub unsafe fn render_large_glass_folder_modal(
                     crate::hud_data::UiIcon::Arcade
                 } else if game.system == "SNES" {
                     crate::hud_data::UiIcon::Snes
-                } else if game.system == "Genesis" {
-                    crate::hud_data::UiIcon::Arcade
                 } else {
                     crate::hud_data::UiIcon::Arcade
                 };
@@ -5548,8 +5542,7 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
         draw_text_fn("Aucun événement imminent", card_x + 32.0, ag_y + 105.0, 1.22, ivory_soft);
     } else {
         let max_ev = cal.count.min(4);
-        for i in 0..max_ev {
-            let ev = &cal.events[i];
+        for (i, ev) in cal.events.iter().enumerate().take(max_ev) {
             let ey = ag_y + 96.0 + (i as f32) * 86.0;
             let t_txt = if ev.time.as_str().is_empty() { ev.date.as_str() } else { ev.time.as_str() };
             draw_text_fn(t_txt, card_x + 32.0, ey, 1.24, gold_txt);
@@ -6057,10 +6050,9 @@ pub unsafe fn render_interactive_screensaver<FText>(
         draw_text_fn(&astro_line, map_x + 24.0, ep_y + 134.0, 0.78, [0.55, 0.82, 0.98, 0.92]);
 
         draw_text_fn("PRÉVISIONS QUÉBEC · OPEN-METEO (3 JOURS)", map_x + 24.0, ep_y + 200.0, 0.86, [0.35, 0.82, 0.98, 1.0]);
-        for d in 0..3 {
+        for (d, day) in live_wx.days.iter().enumerate().take(3) {
             let dc_x = map_x + 20.0 + (d as f32) * 240.0;
             let dc_y = ep_y + 232.0;
-            let day = &live_wx.days[d];
             let day_col = if d == 0 { [0.35, 0.85, 1.0, 1.0] } else { [0.88, 0.90, 0.95, 0.92] };
             draw_text_fn(day.label, dc_x + 14.0, dc_y + 16.0, 0.80, day_col);
             draw_text_fn(day.temp_text.as_str(), dc_x + 14.0, dc_y + 48.0, 1.30, [0.98, 0.98, 0.98, 1.0]);

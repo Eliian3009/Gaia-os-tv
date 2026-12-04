@@ -48,7 +48,7 @@ pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
         }
     }
     if let Some(pos) = first_line.find("pin=") {
-        let val = first_line[pos + 4..].split(|c| c == '&' || c == ' ').next().unwrap_or("");
+        let val = first_line[pos + 4..].split(['&', ' ']).next().unwrap_or("");
         if val == exp {
             return true;
         }

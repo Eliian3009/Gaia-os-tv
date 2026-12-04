@@ -209,7 +209,7 @@ impl ChalkboardScreensaverState {
         if !self.active {
             return false;
         }
-        self.chalk_dust_phase = (self.chalk_dust_phase + dt_secs.clamp(0.0, 0.1) * 0.8) % 6.2831853;
+        self.chalk_dust_phase = (self.chalk_dust_phase + dt_secs.clamp(0.0, 0.1) * 0.8) % std::f32::consts::TAU;
         if self.wipe_progress < 1.0 {
             self.wipe_progress = (self.wipe_progress + dt_secs.clamp(0.0, 0.1) / 0.70).min(1.0);
         }
@@ -453,15 +453,13 @@ fn split_two_lines(prefix: &str, text: &str, max_len: usize) -> (String, String)
     }
     let target = max_len.saturating_sub(2);
     let mut best_split = 0;
-    let mut count = 0;
-    for (idx, ch) in full.char_indices() {
+    for (count, (idx, ch)) in full.char_indices().enumerate() {
         if count > target {
             break;
         }
         if ch == ' ' && count >= prefix.len() + 6 {
             best_split = idx;
         }
-        count += 1;
     }
     if best_split > prefix.len() {
         let line1 = full[..best_split].trim().to_string();
@@ -470,11 +468,9 @@ fn split_two_lines(prefix: &str, text: &str, max_len: usize) -> (String, String)
             rest.to_string()
         } else {
             let mut cut = 0;
-            let mut c2 = 0;
-            for (idx, ch) in rest.char_indices() {
+            for (c2, (idx, ch)) in rest.char_indices().enumerate() {
                 if c2 > max_len.saturating_sub(3) { break; }
                 if ch == ' ' { cut = idx; }
-                c2 += 1;
             }
             if cut > 0 {
                 format!("{}...", &rest[..cut])
@@ -754,12 +750,12 @@ pub fn split_news_two_lines(text: &str, max_len: usize) -> (String, String) {
 pub fn wrap_news_4_lines(text: &str, max_len: usize) -> [String; 4] {
     let mut lines: [String; 4] = Default::default();
     let mut rest = text.trim();
-    for idx in 0..4 {
+    for (idx, line_slot) in lines.iter_mut().enumerate() {
         if rest.is_empty() {
             break;
         }
         if rest.chars().count() <= max_len {
-            lines[idx] = rest.to_string();
+            *line_slot = rest.to_string();
             break;
         }
         if idx == 3 {
@@ -771,7 +767,7 @@ pub fn wrap_news_4_lines(text: &str, max_len: usize) -> [String; 4] {
                 if ch == ' ' { cut = b_idx; }
             }
             let end = if cut > 12 { cut } else { rest.char_indices().nth(limit).map(|(b, _)| b).unwrap_or(rest.len()) };
-            lines[idx] = format!("{}...", rest[..end].trim());
+            *line_slot = format!("{}...", rest[..end].trim());
             break;
         }
         let mut cut = 0;
@@ -780,7 +776,7 @@ pub fn wrap_news_4_lines(text: &str, max_len: usize) -> [String; 4] {
             if ch == ' ' { cut = b_idx; }
         }
         let end = if cut > 10 { cut } else { rest.char_indices().nth(max_len).map(|(b, _)| b).unwrap_or(rest.len()) };
-        lines[idx] = rest[..end].trim().to_string();
+        *line_slot = rest[..end].trim().to_string();
         rest = rest[end..].trim();
     }
     lines

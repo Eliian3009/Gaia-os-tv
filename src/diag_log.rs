@@ -224,3 +224,9 @@ impl<const N: usize> DiagRingBuffer<N> {
         }
     }
 }
+
+impl<const N: usize> Default for DiagRingBuffer<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}

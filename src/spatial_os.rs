@@ -29,8 +29,8 @@ pub struct SeasonalPalette {
 pub fn get_quebec_seasonal_palette(month: u32, profile: VisualProfile) -> SeasonalPalette {
     let (base_accent, name) = match month {
         12 | 1 | 2 => ([0.75, 0.85, 0.95], "Hiver Québécois"),
-        3 | 4 | 5  => ([0.45, 0.95, 0.65], "Printemps Saint-Laurent"),
-        6 | 7 | 8  => ([1.00, 0.65, 0.15], "Été Boréal"),
+        3..=5  => ([0.45, 0.95, 0.65], "Printemps Saint-Laurent"),
+        6..=8  => ([1.00, 0.65, 0.15], "Été Boréal"),
         _          => ([0.94, 0.38, 0.18], "Automne Érable"),
     };
 
@@ -387,7 +387,7 @@ impl GaiaState {
 
     pub fn tick_frame(&mut self, now: Instant, rms_energy: f32) {
         self.frame_count = self.frame_count.wrapping_add(1);
-        if self.frame_count % 120 == 0 {
+        if self.frame_count.is_multiple_of(120) {
             self.cached_temp_c = read_soc_temp_celsius();
         }
         if self.mode != ScreenMode::ChalkboardScreensaver

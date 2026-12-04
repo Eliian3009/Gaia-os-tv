@@ -3,12 +3,14 @@
 
 use crate::renderer::{StackBuf, ZeroAllocUiBatcher};
 
+pub type DrawGlassCardFn<'a> = &'a dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]);
+
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn render_calendar_detail(
     gl: &glow::Context,
     batcher: &mut ZeroAllocUiBatcher,
     fonts: &mut crate::font_renderer::FontRenderer,
-    draw_glass_card: &dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]),
+    draw_glass_card: DrawGlassCardFn<'_>,
     px0: f32,
     py0: f32,
     panel_w: f32,
@@ -82,7 +84,7 @@ pub unsafe fn render_weather_detail(
     batcher: &mut ZeroAllocUiBatcher,
     fonts: &mut crate::font_renderer::FontRenderer,
     atmo: &crate::day_cycle::DayAtmosphere,
-    draw_glass_card: &dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]),
+    draw_glass_card: DrawGlassCardFn<'_>,
     px0: f32,
     py0: f32,
     panel_w: f32,
@@ -202,7 +204,7 @@ pub unsafe fn render_tv_inputs_detail(
     hud_overlay: &mut crate::hud_overlay::HudOverlay,
     batcher: &mut ZeroAllocUiBatcher,
     fonts: &mut crate::font_renderer::FontRenderer,
-    draw_glass_card: &dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]),
+    draw_glass_card: DrawGlassCardFn<'_>,
     px0: f32,
     py0: f32,
     panel_w: f32,
@@ -295,7 +297,7 @@ pub unsafe fn render_apps_detail(
     hud_overlay: &mut crate::hud_overlay::HudOverlay,
     batcher: &mut ZeroAllocUiBatcher,
     fonts: &mut crate::font_renderer::FontRenderer,
-    draw_glass_card: &dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]),
+    draw_glass_card: DrawGlassCardFn<'_>,
     px0: f32,
     py0: f32,
     panel_w: f32,

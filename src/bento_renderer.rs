@@ -948,6 +948,8 @@ pub struct GlassUniforms {
 }
 
 // ─── Renderer Bento Complet ──────────────────────────────────────────────────
+type PreloadSlot = std::sync::Arc<std::sync::Mutex<Option<(String, Vec<u8>)>>>;
+
 pub struct BentoRenderer {
     base_dir: String,
     bg_tex: [glow::Texture; 2],
@@ -980,7 +982,7 @@ pub struct BentoRenderer {
     focus_springs: [Spring1D; 8],
     pub cam_spring: Spring2D,
     last_fx_sig: [f32; 6],
-    preload_slot: std::sync::Arc<std::sync::Mutex<Option<(String, Vec<u8>)>>>,
+    preload_slot: PreloadSlot,
     preload_target: std::sync::Arc<std::sync::Mutex<String>>,
 }
 

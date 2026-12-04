@@ -145,7 +145,7 @@ impl GaiaPhasesController {
                 self.quality = QualityMode::Detaille;
             }
         }
-        let _ = self.save_persistent_profile();
+        self.save_persistent_profile();
         log::info!("GAIA-SCENE [PHASE 28] -> Scène activée : {}", scene.name());
     }
 

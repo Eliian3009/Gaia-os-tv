@@ -6,7 +6,7 @@
 //! - Phases lunaires exactes (Nouvelle, Premier Quartier, Pleine, Dernier)
 //! - Éclipses solaires/lunaires approximatives (nœuds lunaires ± 15 jours)
 //! - Conjonctions planétaires majeures (approximation orbites circulaires)
-//! Zéro allocation dynamique. Éphémérides VSOP87-simplifiées.
+//!   Zéro allocation dynamique. Éphémérides VSOP87-simplifiées.
 
 #![allow(dead_code)]
 
@@ -139,8 +139,8 @@ pub fn predict_events(current_doy: u16, year_approx: u32, lookahead_days: u16) -
         let phase = lunar_phase_at_doy(check_doy, year_approx);
 
         // Nouvelle Lune
-        if phase < 0.02 || phase > 0.98 {
-            if count < 16 {
+        if (phase < 0.02 || phase > 0.98)
+            && count < 16 {
                 events[count] = AstroEvent {
                     kind: AstroEventKind::LunarPhase,
                     day_of_year: check_doy,
@@ -151,10 +151,9 @@ pub fn predict_events(current_doy: u16, year_approx: u32, lookahead_days: u16) -
                 };
                 count += 1;
             }
-        }
         // Pleine Lune
-        if (phase - 0.5).abs() < 0.02 {
-            if count < 16 {
+        if (phase - 0.5).abs() < 0.02
+            && count < 16 {
                 events[count] = AstroEvent {
                     kind: AstroEventKind::LunarPhase,
                     day_of_year: check_doy,
@@ -165,7 +164,6 @@ pub fn predict_events(current_doy: u16, year_approx: u32, lookahead_days: u16) -
                 };
                 count += 1;
             }
-        }
     }
 
     // --- Solstices et Équinoxes ---
@@ -216,7 +214,7 @@ pub fn predict_events(current_doy: u16, year_approx: u32, lookahead_days: u16) -
 /// Distance cyclique entre deux jours de l'année
 #[inline]
 fn doy_distance(a: u16, b: u16) -> u16 {
-    let d1 = if a >= b { a - b } else { b - a };
+    let d1 = a.abs_diff(b);
     let d2 = 365 - d1;
     d1.min(d2)
 }
@@ -227,8 +225,7 @@ pub fn next_major_event(current_doy: u16, year_approx: u32) -> Option<AstroEvent
     let mut best: Option<AstroEvent> = None;
     let mut best_dist = u16::MAX;
 
-    for i in 0..count {
-        let ev = &events[i];
+    for ev in events.iter().take(count) {
         if ev.magnitude >= 0.5 {
             let dist = doy_distance(current_doy, ev.day_of_year);
             if dist < best_dist {

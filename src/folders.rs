@@ -5,6 +5,7 @@
 //! 4. Vue Détaillée CALENDRIER (Agenda Google complet 6 événements, horaires & lieux)
 //! 5. Vue Détaillée MÉTÉO (Éphéméride Solaire Québec, Équation du Temps, 3-Day Forecast)
 //! 6. Dossier GAIA (Modules Système : Ambilight, Télémétrie, Second Écran, Audio Zen, Coffre)
+//!
 //! 0 allocation dynamique par frame, navigation fluide au D-Pad / Clavier.
 
 use crate::app_grid::{detected_compatible_games, GameHubItem, GAME_HUB_ITEMS};
@@ -63,7 +64,7 @@ pub fn get_apps_and_store_items() -> Vec<AppOrStoreItem> {
             installed: true,
         });
     }
-    items.sort_by(|a, b| a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()));
+    items.sort_by_key(|a| a.title.to_ascii_lowercase());
 
     let store_catalog = [
         ("store_dl:smarttube", "SmartTube (Store)",    "YouTube sans pub · Open Source", "smarttube"),
@@ -319,6 +320,12 @@ impl FolderTransition {
 
     pub fn is_visible(&self) -> bool {
         self.progress > 0.005
+    }
+}
+
+impl Default for FolderTransition {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

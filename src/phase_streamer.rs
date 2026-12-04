@@ -98,8 +98,8 @@ impl PhaseStreamer {
                 if f.seek(SeekFrom::Start(60)).is_ok() && f.read_exact(&mut kv_bytes).is_ok() {
                     let kv_len = u32::from_le_bytes(kv_bytes) as u64;
                     // Sauter l'en-tête (64) + KV + imageSize (4)
-                    if f.seek(SeekFrom::Start(64 + kv_len + 4)).is_ok() {
-                        if f.read_exact(&mut self.scratch[..KTX_ETC2_1080P_BYTES]).is_ok() {
+                    if f.seek(SeekFrom::Start(64 + kv_len + 4)).is_ok()
+                        && f.read_exact(&mut self.scratch[..KTX_ETC2_1080P_BYTES]).is_ok() {
                             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
                             gl.compressed_tex_sub_image_2d(
                                 glow::TEXTURE_2D,
@@ -114,7 +114,6 @@ impl PhaseStreamer {
                             log::info!("GAIA-KTX-OK : Phase {} chargée ({})", filename, path);
                             return true;
                         }
-                    }
                 }
             }
         }

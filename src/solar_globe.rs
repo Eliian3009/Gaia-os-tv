@@ -91,9 +91,9 @@ pub const COUNTRIES: [CountryInfo; 24] = [
     CountryInfo { id: 17, name: "INDE",              capital: "New Delhi",         continent: "Asie",             lat_deg:  28.6139, lon_deg:   77.2090, utc_offset_hours:  5 },
     CountryInfo { id: 18, name: "CHINE",             capital: "Pékin",             continent: "Asie",             lat_deg:  39.9042, lon_deg:  116.4074, utc_offset_hours:  8 },
     CountryInfo { id: 19, name: "JAPON",             capital: "Tokyo",             continent: "Asie",             lat_deg:  35.6762, lon_deg:  139.6503, utc_offset_hours:  9 },
-    CountryInfo { id: 20, name: "CORÉE DU SUD",      capital: "Séoul",             continent: "Asie",             lat_deg:  37.5665, lon_deg:  126.9780, utc_offset_hours:  9 },
+    CountryInfo { id: 20, name: "CORÉE DU SUD",      capital: "Séoul",             continent: "Asie",             lat_deg:  37.5665, lon_deg:  126.978, utc_offset_hours:  9 },
     CountryInfo { id: 21, name: "INDONÉSIE",         capital: "Jakarta",           continent: "Asie",             lat_deg:  -6.2088, lon_deg:  106.8456, utc_offset_hours:  7 },
-    CountryInfo { id: 22, name: "AUSTRALIE",         capital: "Canberra",          continent: "Océanie",          lat_deg: -35.2809, lon_deg:  149.1300, utc_offset_hours: 10 },
+    CountryInfo { id: 22, name: "AUSTRALIE",         capital: "Canberra",          continent: "Océanie",          lat_deg: -35.2809, lon_deg:  149.13, utc_offset_hours: 10 },
     CountryInfo { id: 23, name: "NOUVELLE-ZÉLANDE",  capital: "Wellington",        continent: "Océanie",          lat_deg: -41.2865, lon_deg:  174.7762, utc_offset_hours: 12 },
     CountryInfo { id: 24, name: "ISLANDE",           capital: "Reykjavik",         continent: "Europe",           lat_deg:  64.1466, lon_deg:  -21.9426, utc_offset_hours:  0 },
 ];
@@ -171,8 +171,9 @@ pub fn predict_next_iss_pass_quebec(d_j2000: f64) -> (u32, f32) {
 
 /// Éphémérides képlériennes J2000 réelles des 7 planètes + altitude/azimut à Québec (46.81°N, 71.21°O)
 pub fn compute_planets_quebec(d_j2000: f64, utc_hours: f64) -> [PlanetEphemeris; 7] {
+    type OrbitalElems<'a> = (&'a str, f64, f64, f64, f64, f64, f64, f64);
     // (nom, a_UA, e, i_deg, Omega_deg, w_bar_deg, L0_deg, n_deg_per_day)
-    const ELEMS: [(&str, f64, f64, f64, f64, f64, f64, f64); 8] = [
+    const ELEMS: [OrbitalElems<'static>; 8] = [
         ("Terre",   1.00000, 0.01671, 0.000,   0.00, 102.937, 100.464, 0.985609),
         ("Mercure", 0.38710, 0.20563, 7.005,  48.33,  77.456, 252.251, 4.092339),
         ("Vénus",   0.72333, 0.00677, 3.395,  76.68, 131.533, 181.980, 1.602130),
@@ -1910,21 +1911,13 @@ impl SolarHudBannerBuf {
     }
 }
 
+#[derive(Default)]
 pub struct SolarGlobeHost {
     pub state: SolarGlobeState,
     pub hud_buf: SolarHudBannerBuf,
     pub renderer: Option<SolarGlobeRenderer>,
 }
 
-impl Default for SolarGlobeHost {
-    fn default() -> Self {
-        Self {
-            state: SolarGlobeState::default(),
-            hud_buf: SolarHudBannerBuf::new(),
-            renderer: None,
-        }
-    }
-}
 
 impl SolarGlobeHost {
     /// À appeler une fois lors de l'initialisation OpenGL ES 3.2
@@ -2001,6 +1994,12 @@ impl<const N: usize> SolarStackBuf<N> {
     }
     pub fn as_str(&self) -> &str {
         core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+impl<const N: usize> Default for SolarStackBuf<N> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -2135,15 +2134,12 @@ pub unsafe fn render_solar_hud<FText>(
 
     // Panneau droit : Top planètes observables au Québec ce soir
     draw_text_fn("CIEL QUEBEC · PLANETES", rc_x + 18.0 * sx, rc_y + 22.0 * sy, 0.85, [0.96, 0.78, 0.36, 0.95]);
-    let mut row_i = 0usize;
-    for &pl in &planets {
-        if row_i >= 5 { break; }
+    for (row_i, &pl) in planets.iter().enumerate().take(5) {
         let mut pbuf = SolarStackBuf::<64>::new();
         let st_txt = if pl.visible_above_horizon { "VIS" } else { "---" };
         let _ = write!(pbuf, "{:<8} {:>4.0} deg  {:.2} UA  {}", pl.name, pl.alt_quebec_deg, pl.dist_au, st_txt);
         let pcol = if pl.visible_above_horizon { [0.55, 0.95, 0.75, 0.95] } else { [0.65, 0.70, 0.80, 0.65] };
         draw_text_fn(pbuf.as_str(), rc_x + 18.0 * sx, rc_y + (54.0 + (row_i as f32) * 28.0) * sy, 0.82, pcol);
-        row_i += 1;
     }
 
     // Légende de commandes en bas
@@ -2303,8 +2299,7 @@ pub unsafe fn render_solar_hud<FText>(
 
         let mut placed = [(0.0f32, 0.0f32); 24];
         let mut placed_cnt = 0usize;
-        for idx in 0..vis_cnt {
-            let city = &vis_cities[idx];
+        for city in vis_cities.iter().take(vis_cnt) {
             let alpha = (((city.facing.clamp(0.20, 0.70) - 0.20) / 0.50).clamp(0.0, 1.0)).max(0.55);
             let mut tx = city.sx + 8.0 * sx;
             let mut ty = city.sy - 8.0 * sy;

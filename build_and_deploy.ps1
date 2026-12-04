@@ -45,9 +45,9 @@ if ($pidVal) {
     } else {
         Write-Host "[ATTENTION] Atlas HUD ETC2 non détectés dans les logs !" -ForegroundColor Yellow
     }
-    $safeMode = $bootLogs | Select-String "GAIA-SAFE-MODE|GAIA-FAILSAFE-TRIGGERED"
+    $safeMode = $bootLogs | Select-String "GAIA-SAFE-MODE|GAIA-FAILSAFE-TRIGGERED|RecreationAttempt"
     if ($safeMode) {
-        Write-Host "[ALERTE] Watchdog Safe Mode déclenché :" -ForegroundColor Red
+        Write-Host "[ALERTE] Watchdog Safe Mode / RecreationAttempt détecté :" -ForegroundColor Red
         $safeMode | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
     }
     $fatalLogs = $bootLogs | Select-String "panic|GLSL|FATAL|AndroidRuntime|UnsatisfiedLinkError"
