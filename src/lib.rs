@@ -5,7 +5,6 @@
 //! - Phase 4 : Braises Manga 3D, Gouttes d'huile sous le cube actif, Impact Frame Noir & Blanc
 //! - Phase 5 : Cache Binaire Shader PowerVR (GL_PROGRAM_BINARY_OES) & Config .gaia
 
-pub mod app_grid;
 pub mod gaia_phases_1_20;
 pub mod gaia_phases_21_30;
 pub mod gaia_future;
@@ -56,6 +55,7 @@ pub use gaia_audio::{
 pub use gaia_companion::{
     mdns_responder, mqtt_lite, qr_remote, second_screen, web_remote_html, wol,
 };
+pub use gaia_retro::{app_grid, libretro_bridge};
 pub mod vpn_tunnel;
 pub mod accounts;
 pub mod hud_data;
@@ -73,7 +73,6 @@ pub mod pvs_culling;
 pub mod gaia_persist;
 pub mod color_grading;
 pub mod media_oes;
-pub mod libretro_bridge;
 pub mod render_advanced;
 pub mod world_news_bridge;
 pub mod engine3d_core;

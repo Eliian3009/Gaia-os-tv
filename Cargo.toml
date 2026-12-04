@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/gaia-core", "crates/gaia-audio", "crates/gaia-companion"]
+members = [".", "crates/gaia-core", "crates/gaia-audio", "crates/gaia-companion", "crates/gaia-retro"]
 resolver = "2"
 
 [package]
@@ -20,6 +20,7 @@ path = "src/bin/gaia_pc.rs"
 gaia-core = { path = "crates/gaia-core" }
 gaia-audio = { path = "crates/gaia-audio" }
 gaia-companion = { path = "crates/gaia-companion" }
+gaia-retro = { path = "crates/gaia-retro" }
 glam = "0.29"
 glow = "0.14"
 log = "0.4"

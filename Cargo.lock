@@ -676,6 +676,7 @@ dependencies = [
  "gaia-audio",
  "gaia-companion",
  "gaia-core",
+ "gaia-retro",
  "glam",
  "glow",
  "glutin",
@@ -704,6 +705,13 @@ dependencies = [
 [[package]]
 name = "gaia-core"
 version = "0.1.0"
+
+[[package]]
+name = "gaia-retro"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "generic-array"
