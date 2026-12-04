@@ -3435,7 +3435,7 @@ pub unsafe fn render_live_home_ui(
             [0.74, 0.84, 0.96, 0.76]
         };
         let tw = fonts.measure_text(tbuf.as_str(), 15.0 * sy);
-        fonts.queue_text(tbuf.as_str(), (1896.0 * sx - tw).max(1765.0 * sx), 22.0 * sy, 15.0 * sy, vp_w, vp_h, t_col);
+        fonts.queue_text(tbuf.as_str(), (1828.0 * sx - tw).max(1660.0 * sx), 22.0 * sy, 15.0 * sy, vp_w, vp_h, t_col);
 
         // Badge VPN live sous la télémétrie
         let vst = crate::vpn_tunnel::get_status();
@@ -3466,7 +3466,7 @@ pub unsafe fn render_live_home_ui(
             crate::vpn_tunnel::VpnConnState::Disconnected => [0.68, 0.78, 0.90, 0.72],
         };
         let vw = fonts.measure_text(vbuf.as_str(), 13.5 * sy);
-        fonts.queue_text(vbuf.as_str(), (1896.0 * sx - vw).max(1720.0 * sx), 46.0 * sy, 13.5 * sy, vp_w, vp_h, v_col);
+        fonts.queue_text(vbuf.as_str(), (1828.0 * sx - vw).max(1610.0 * sx), 46.0 * sy, 13.5 * sy, vp_w, vp_h, v_col);
 
         // Badges discrets d'état (WLED, CRT, HDR10, AUTO) à gauche de la télémétrie
         let mut mbuf = StackBuf::<48>::new();
@@ -3480,7 +3480,7 @@ pub unsafe fn render_live_home_ui(
         let mtxt = mbuf.as_str().trim_end();
         if !mtxt.is_empty() {
             let mw = fonts.measure_text(mtxt, 12.5 * sy);
-            fonts.queue_text(mtxt, (1705.0 * sx - mw).max(1520.0 * sx), 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 0.88]);
+            fonts.queue_text(mtxt, (1600.0 * sx - mw).max(1460.0 * sx), 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 0.88]);
         }
         if let Some((kind, target)) = crate::gaia_persist::load_last_target() {
             let first_part = target.split(',').next().unwrap_or(&target);
