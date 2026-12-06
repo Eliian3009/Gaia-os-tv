@@ -353,6 +353,7 @@ where
     TX_BYTES.store(0, Ordering::Relaxed);
     RUNNING.store(true, Ordering::SeqCst);
     set_status(region, VpnConnState::Connecting, "Handshake WireGuard...");
+    log::info!("GAIA-VPN-TUN: start region={} endpoint={}", region.code(), addr);
 
     std::thread::Builder::new()
         .name("gaia-wg-tun".to_string())
@@ -362,6 +363,14 @@ where
             let mut out_buf = [0u8; 2176];
             let mut last_tick = Instant::now();
             let mut handshake_ok = false;
+
+            // Envoi immédiat du premier Handshake Initiation WireGuard
+            if let TunnResult::WriteToNetwork(hs) = tunn.format_handshake_initiation(&mut out_buf, false) {
+                match udp.send(hs) {
+                    Ok(sent) => log::info!("GAIA-VPN-TUN: handshake_init sent {}B -> {}", sent, addr),
+                    Err(e) => log::error!("GAIA-VPN-TUN: handshake_init send err: {}", e),
+                }
+            }
 
             while RUNNING.load(Ordering::Relaxed) {
                 let mut did_work = false;
