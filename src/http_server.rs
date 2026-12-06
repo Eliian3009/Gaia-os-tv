@@ -411,6 +411,59 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/freedoom") {
+                let wad_dir = std::path::Path::new("/data/data/org.gaiatv.gaia/files/wads");
+                let json = gaia_retro::freedoom_pack::manifest_json_with_dir(wad_dir);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/clipboard/set?") {
+                let line = req_str[pos + 23..].lines().next().unwrap_or("");
+                let raw_t = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("text="))
+                    .unwrap_or("");
+                let dec = crate::city_config::url_decode(raw_t);
+                gaia_companion::local_drop::set_lan_clipboard(&dec);
+                let json = "{\"ok\":true}";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/clipboard ") || req_str.contains("GET /api/clipboard\r") {
+                let txt = gaia_companion::local_drop::get_lan_clipboard().replace('"', "'");
+                let json = format!("{{\"text\":\"{}\"}}", txt);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/rules/eval") {
+                let off = crate::city_config::get().utc_offset_hours();
+                let hf = crate::day_cycle::compute_real_day_atmosphere(off, 0.0).hour_f;
+                let temp_c = crate::hardware::read_soc_temp_celsius();
+                let acts = gaia_core::rituals::eval_rules(
+                    &gaia_core::rituals::DEFAULT_LOCAL_RULES,
+                    (hf.clamp(0.0, 23.0)) as u8,
+                    temp_c,
+                    false,
+                );
+                let json = format!("{{\"hour\":{},\"temp_c\":{:.1},\"triggered\":{}}}", hf as u8, temp_c, acts.len());
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/dlna") {
                 let servers = gaia_companion::upnp_dlna::discover_media_servers(600);
                 let json = gaia_companion::upnp_dlna::servers_json(&servers);

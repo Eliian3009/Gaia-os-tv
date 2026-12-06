@@ -5,6 +5,7 @@
 pub mod audio_spectrum;
 pub mod binaural_engine;
 pub mod breathing_zen;
+pub mod content_dsp;
 pub mod generative_music;
 pub mod karplus;
 pub mod mod_tracker;
