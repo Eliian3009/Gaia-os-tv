@@ -30,3 +30,8 @@ gaia_state.bin
 *.txt
 !CMakeLists.txt
 !docs/*.txt
+
+# Backups & compiled libs
+*.gaia_bak
+libs/*.lib
+src/tile_ref_*.png

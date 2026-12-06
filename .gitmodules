@@ -1,0 +1,3 @@
+[submodule "doomgeneric_src"]
+	path = doomgeneric_src
+	url = https://github.com/ozkl/doomgeneric.git
