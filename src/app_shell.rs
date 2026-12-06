@@ -469,17 +469,19 @@ impl AppShellState {
             crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 101, "Boot stable 15s (SafeMode OK)");
         }
         self.profiler.record_frame_ms(dt_c * 1000.0);
-        match self.stutter_guard.record_frame(dt_c * 1000.0) {
-            gaia_core::stutter_guard::StutterAction::EnableEcoVram => {
-                crate::ring_log::push_log(crate::ring_log::LogLevel::Warn, 201, "StutterGuard: Eco-VRAM ON (>33ms)");
+        if self.last_activity.elapsed().as_secs() < 15 {
+            match self.stutter_guard.record_frame(dt_c * 1000.0) {
+                gaia_core::stutter_guard::StutterAction::EnableEcoVram => {
+                    crate::ring_log::push_log(crate::ring_log::LogLevel::Warn, 201, "StutterGuard: Eco-VRAM ON (>33ms)");
+                }
+                gaia_core::stutter_guard::StutterAction::RequestTrimMemory => {
+                    crate::ring_log::push_log(crate::ring_log::LogLevel::Warn, 202, "StutterGuard: TrimMemory requested");
+                }
+                gaia_core::stutter_guard::StutterAction::Recovered => {
+                    crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 203, "StutterGuard: FPS recovered");
+                }
+                gaia_core::stutter_guard::StutterAction::None => {}
             }
-            gaia_core::stutter_guard::StutterAction::RequestTrimMemory => {
-                crate::ring_log::push_log(crate::ring_log::LogLevel::Warn, 202, "StutterGuard: TrimMemory requested");
-            }
-            gaia_core::stutter_guard::StutterAction::Recovered => {
-                crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 203, "StutterGuard: FPS recovered");
-            }
-            gaia_core::stutter_guard::StutterAction::None => {}
         }
         crate::convars::publish_frame_telemetry(self.profiler.avg_fps(), self.profiler.p99_ms);
         self.drs.update(self.profiler.avg_ms);

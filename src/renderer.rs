@@ -4609,6 +4609,7 @@ pub unsafe fn render_live_home_ui(
     }
 
     render_floating_toast(gl, pipe, batcher, fonts, vp_w, vp_h, sx, sy, t);
+    render_dev_console_overlay(gl, pipe, batcher, fonts, shell, vp_w, vp_h, sx, sy, t);
     gl.disable(glow::DEPTH_TEST);
 
 }
@@ -4650,6 +4651,71 @@ unsafe fn render_floating_toast(
 
     gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
     fonts.queue_text(&msg, px + 26.0 * sx, py + 11.0 * sy, 18.0 * sy, vp_w, vp_h, [0.98, 0.99, 1.0, alpha]);
+    fonts.flush(gl);
+}
+
+unsafe fn render_dev_console_overlay(
+    gl: &glow::Context,
+    pipe: &LiveHomePipeline,
+    batcher: &mut ZeroAllocUiBatcher,
+    fonts: &mut crate::font_renderer::FontRenderer,
+    shell: &crate::app_shell::AppShellState,
+    vp_w: f32,
+    vp_h: f32,
+    sx: f32,
+    sy: f32,
+    t: f32,
+) {
+    use core::fmt::Write;
+    use glow::HasContext;
+    if !gaia_core::dev_console::is_open() {
+        return;
+    }
+    let pw = 760.0 * sx;
+    let ph = 290.0 * sy;
+    let px = 48.0 * sx;
+    let py = vp_h - ph - 44.0 * sy;
+    let accent = [0.22, 0.92, 0.56];
+
+    gl.enable(glow::BLEND);
+    gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+    gl.use_program(Some(pipe.glass_prog));
+    gl.active_texture(glow::TEXTURE0);
+    gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+    pipe.glass_u.upload_weather(gl, t, 0.0, 0.0);
+    pipe.glass_u.upload(gl, t, 0.94, accent, pw, ph, 16.0 * sy, vp_w, vp_h);
+    batcher.begin();
+    batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.02, 0.05, 0.04, 0.90]);
+    batcher.flush_with_current_program(gl);
+
+    gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+    fonts.begin();
+    fonts.queue_text("GAIA DEV CONSOLE · KONAMI", px + 22.0 * sx, py + 16.0 * sy, 18.0 * sy, vp_w, vp_h, [0.22, 0.96, 0.60, 0.98]);
+
+    let mut vit = StackBuf::<96>::new();
+    let eco = gaia_core::stutter_guard::ECO_VRAM_AUTO.load(std::sync::atomic::Ordering::Relaxed);
+    let heals = gaia_core::stutter_guard::STUTTER_HEAL_COUNT.load(std::sync::atomic::Ordering::Relaxed);
+    let _ = write!(
+        vit,
+        "FPS: {:.1} | p99: {:.1} ms | EcoVRAM: {} | Heals: {}",
+        shell.profiler.avg_fps(),
+        shell.profiler.p99_ms,
+        if eco { "ON" } else { "OFF" },
+        heals
+    );
+    fonts.queue_text(vit.as_str(), px + 22.0 * sx, py + 46.0 * sy, 14.5 * sy, vp_w, vp_h, [0.84, 0.95, 0.90, 0.94]);
+
+    if let Ok(guard) = crate::ring_log::RING_LOG.try_lock() {
+        let mut buf = [gaia_core::ring_log::RingLogEntry::empty(); gaia_core::ring_log::RING_LOG_CAP];
+        let count = guard.snapshot_ordered(&mut buf);
+        let start = count.saturating_sub(6);
+        for (row, entry) in buf[start..count].iter().rev().enumerate() {
+            let mut lbuf = StackBuf::<96>::new();
+            let _ = write!(lbuf, "[{}] {}: {}", entry.level.as_str(), entry.code, entry.message_str());
+            let ly = py + (78.0 + (row as f32) * 30.0) * sy;
+            fonts.queue_text(lbuf.as_str(), px + 22.0 * sx, ly, 13.5 * sy, vp_w, vp_h, [0.70, 0.88, 0.78, 0.88]);
+        }
+    }
     fonts.flush(gl);
 }
 
