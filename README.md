@@ -4,15 +4,35 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`S1-stable` · `cargo check --target armv7-linux-androideabi --lib` : **0 erreur / 0 warning** · tests unitaires : **69/69 passés** · PSS stable : **~112 Mo** (gate recalibré à 125 Mo).
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **80/80 passés** (`44 + 14 + 2 + 18 + 2`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
 
 ---
 
-## 📸 Captures réelles (TV & WebRemote `:8080`)
+## 📸 Captures réelles (TV `1920×1080` & WebRemote `:8080`)
 
-| Écran d'accueil (thème Dan Da Dan) | Veille Washi Sumi-e + Tableau des Nouvelles |
+| Accueil Bento · Switch VPN `CA` actif (`104.28.212.176`) | Cycle Solaire 24h synchronisé (`06h` Aube) |
 | :---: | :---: |
-| ![Accueil TV Bento](docs/screenshots/home_bento_tv.png) | ![Veille Washi Sumi-e](docs/screenshots/screensaver_washi_news.png) |
+| ![Accueil TV VPN CA](docs/screenshots/home_vpn_ca_live.png) | ![Tour Solaire 24h](docs/screenshots/home_solar_tour_06h.png) |
+
+| Vidéos (Streaming) | Jeux Rétro & DOOM (`libdoom1993.so`) |
+| :---: | :---: |
+| ![Modale Vidéos](docs/screenshots/modal_videos.png) | ![Modale Jeux](docs/screenshots/modal_jeux.png) |
+
+| Sources HDMI & eARC | GAIA · Modules Système |
+| :---: | :---: |
+| ![Modale HDMI](docs/screenshots/modal_hdmi.png) | ![Modale Modules](docs/screenshots/modal_modules.png) |
+
+| Observatoire Météo & Éphéméride Québec | Agenda Google Calendar |
+| :---: | :---: |
+| ![Modale Météo](docs/screenshots/modal_meteo.png) | ![Modale Calendrier](docs/screenshots/modal_calendrier.png) |
+
+| Apps & GAIA Open Store | Télécommande QR & WebRemote `:8080` |
+| :---: | :---: |
+| ![Modale Apps & Store](docs/screenshots/modal_apps_store.png) | ![Modale QR](docs/screenshots/modal_qr_webremote.png) |
+
+| Globe 3D J2000 & Aurores Boréales | Veille Washi Sumi-e + Tableau des Nouvelles |
+| :---: | :---: |
+| ![Globe 3D](docs/screenshots/globe_3d_aurora.png) | ![Veille Washi Sumi-e](docs/screenshots/screensaver_washi_news.png) |
 
 | Télécommande `:8080` (D-Pad, Volume/HDMI, Cast) | Toolbox, Open Store & 90 modules (`ON`/`OFF` vs `▶`) |
 | :---: | :---: |
@@ -63,16 +83,17 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 | Contrôle | Valeur réelle |
 |---|---|
 | Modules Rust actifs | **76 déclarés**, 77 fichiers `.rs`, ~34 000 lignes |
-| `cargo check` ARM | **EXIT 0 — 0 erreur, 0 warning** |
-| `cargo test --lib` | **69/69 passés**, 0 échec |
-| Build release / APK | `RC=0` · `BUILD SUCCESSFUL` |
+| `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** |
+| `cargo test --workspace --lib` | **80/80 passés**, 0 échec |
+| Build release / APK | `BUILD SUCCESSFUL` (`build_and_deploy.ps1`) |
 | Stabilité FFI | **20/20 cycles** `am force-stop` + `am start`, 0 `GAIA PANIC FFI` |
-| PSS stable | **112 749 Ko** (dérive −4 % vs baseline 118 124) |
+| PSS mesuré sur TV | **103 269 Ko (~100,8 Mo)** (`Native` 9,7 Mo · `Graphics` 60,5 Mo) |
 | Latence D-Pad | **~45 ms** (33–53 ms, `ViewRootImpl` → `GAIA-RUST-KEY`) |
-| Thème | **Dan Da Dan** actif, 52/52 KTX chargés, 0 échec `BENTO-KTX` |
+| Thème & Cycle Solaire | **Dan Da Dan V2** actif, 52/52 KTX chargés et synchronisés sur `hour_f` |
+| VPN WireGuard natif | **`boringtun` + `GaiaVpnService`** (`CA \| FR` switch), changement d'IP réel vérifié |
 | Jeux | **9 cores** RetroArch + **24 WAD** (63 Mo) |
 | Reprise | `last_target` persisté, `GET /resume` prouvé après reboot |
-| Dépôt | propre, tags `S0-baseline` et `S1-stable` |
+| Dépôt | propre, workspace modulaire (`crates/*`) |
 
 ---
 
@@ -121,9 +142,16 @@ C:\GAIA-TV\gaia-native/
 ├── Cargo.toml / Cargo.lock          # ARMv7 + LTO fat + panic=unwind
 ├── .cargo/config.toml               # clang.exe NDK + cortex-a55 (versionné, 0 warning)
 ├── .github/workflows/verify.yml     # CI : cargo check + build release ARM
+├── build_and_deploy.ps1             # Build Rust ARMv7 + Gradle APK + deploy TV + check logcat
+├── check.ps1                        # Vérification rapide locale
 ├── README.md
-├── deploy.ps1 / deploy_and_verify.ps1
+├── crates/
+│   ├── gaia-core/                   # Profiler, gouverneur thermique, Pomodoro, toasts, ring_log
+│   ├── gaia-audio/                  # DSP 0-alloc (EQ, DRC, V-Bass, binaural, musique générative)
+│   ├── gaia-companion/              # WebRemote HTML, mDNS, MQTT lite
+│   └── gaia-retro/                  # Bridge libretro & scanner ROMs/WADs
 ├── scripts/
+│   ├── legacy/                      # Anciens scripts de patch/migration archivés
 │   ├── check_memory_gate.sh         # PSS < 125 Mo + alerte dérive 5 %
 │   ├── verify_local.sh              # check + gate + git propre
 │   ├── measure_dpad.sh              # latence de touche
@@ -184,6 +212,7 @@ C:\GAIA-TV\gaia-native/
 | `/api/roms`, `/api/launch_path?path=` | ROMs/WADs et lancement direct |
 | `/api/upload?name=` | Envoi ROM/WAD depuis téléphone |
 | `/api/store`, `/api/store/dl?id=`, `/api/store/status` | GAIA Open Store |
+| `/api/vpn/status`, `/api/vpn/switch`, `/api/vpn/config` | État, bascule `CA \| FR \| OFF` et upload `.conf` WireGuard |
 | `/api/vol?pct=`, `/nav/hdmi/{1,2,3}`, `/api/wol` | Volume, HDMI, Wake-on-LAN |
 | `/api/kbd?text=`, `/api/cast?url=` | Clavier et Cast |
 
