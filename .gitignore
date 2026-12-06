@@ -18,6 +18,12 @@ backups/
 backup_*/
 src.bak_*/
 quake_src/
+wads/
+*.wad
+*.WAD
+shader_cache/
+real_texture_db/
+assets/diurnal_pc_bak/
 
 # Local runtime state
 gaia_state.bin

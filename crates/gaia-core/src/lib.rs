@@ -4,7 +4,9 @@
 //! les profils utilisateurs, les toasts et les logs circulaires.
 
 pub mod frame_profiler;
+pub mod i18n;
 pub mod notif_toast;
+pub mod onboarding;
 pub mod pomodoro_focus;
 pub mod presence_habits;
 pub mod profiles;

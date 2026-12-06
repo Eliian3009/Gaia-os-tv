@@ -13,22 +13,47 @@ import android.util.Log;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Contrôleur HDMI TCL Android TV (TvInputManager passthrough + export des labels).
+ * Contrôleur HDMI multi-marques Android TV (TvInputManager passthrough + profils constructeur).
  */
 public final class HdmiController {
     private static final String TAG = "GAIA";
 
     private HdmiController() {}
 
+    public static String resolveBrand(Activity act) {
+        try {
+            File f = new File(act.getFilesDir(), "hdmi_brand.txt");
+            if (f.exists()) {
+                String saved = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim().toLowerCase();
+                if (!saved.isEmpty() && !"auto".equals(saved)) {
+                    return saved;
+                }
+            }
+        } catch (Throwable ignored) {}
+        String m = ((Build.MANUFACTURER != null ? Build.MANUFACTURER : "") + " "
+                + (Build.BRAND != null ? Build.BRAND : "")).toLowerCase();
+        if (m.contains("tcl")) return "tcl";
+        if (m.contains("sony")) return "sony";
+        if (m.contains("philips") || m.contains("tpv")) return "philips";
+        if (m.contains("hisense")) return "hisense";
+        if (m.contains("samsung")) return "samsung";
+        return "generic";
+    }
+
     public static void switchInput(Activity act, String port, Runnable fallbackApp) {
+        String num = port.replaceAll("[^0-9]", "");
+        int portIdx = Math.max(0, (num.isEmpty() ? 1 : Integer.parseInt(num)) - 1);
         try {
             TvInputManager tim = (TvInputManager) act.getSystemService(Context.TV_INPUT_SERVICE);
             if (tim != null) {
-                String num = port.replaceAll("[^0-9]", "");
+                List<TvInputInfo> hdmiInputs = new ArrayList<>();
                 for (TvInputInfo info : tim.getTvInputList()) {
                     if (info.getType() == TvInputInfo.TYPE_HDMI) {
+                        hdmiInputs.add(info);
                         CharSequence cl = (Build.VERSION.SDK_INT >= 24) ? info.loadCustomLabel(act) : null;
                         CharSequence lb = info.loadLabel(act);
                         String idUp = info.getId().toUpperCase();
@@ -45,22 +70,59 @@ public final class HdmiController {
                         }
                     }
                 }
+                if (portIdx < hdmiInputs.size()) {
+                    TvInputInfo info = hdmiInputs.get(portIdx);
+                    Uri passthrough = TvContract.buildChannelUriForPassthroughInput(info.getId());
+                    act.startActivity(new Intent(Intent.ACTION_VIEW, passthrough).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    Log.i(TAG, "GAIA-HDMI-OK [IndexFallback] -> " + port + " (" + info.getId() + ")");
+                    return;
+                }
             }
         } catch (Throwable e) {
             Log.w(TAG, "TvInputManager fallback: " + e.getMessage());
         }
 
-        String uriStr = "HDMI1".equals(port)
-            ? "content://android.media.tv/passthrough/com.tcl.tvinput%2F.hdmi.HdmiInputService%2FHW1413744128"
-            : "HDMI2".equals(port)
-            ? "content://android.media.tv/passthrough/com.tcl.tvinput%2F.hdmi.HdmiInputService%2FHW1413744384"
-            : "content://android.media.tv/passthrough/com.tcl.tvinput%2F.hdmi.HdmiInputService%2FHW1413744640";
-        try {
-            act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            Log.i(TAG, "GAIA-HDMI-OK -> " + port);
-        } catch (Throwable e) {
-            if (fallbackApp != null) fallbackApp.run();
+        String brand = resolveBrand(act);
+        String uriStr = brandFallbackUri(brand, port);
+        if (uriStr != null) {
+            try {
+                act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                Log.i(TAG, "GAIA-HDMI-OK [" + brand + "] -> " + port);
+                return;
+            } catch (Throwable ignored) {}
         }
+        if (fallbackApp != null) {
+            fallbackApp.run();
+        } else {
+            try {
+                act.startActivity(new Intent(Intent.ACTION_VIEW, TvContract.Channels.CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static String brandFallbackUri(String brand, String port) {
+        if ("tcl".equals(brand)) {
+            return "HDMI1".equals(port)
+                ? "content://android.media.tv/passthrough/com.tcl.tvinput%2F.hdmi.HdmiInputService%2FHW1413744128"
+                : "HDMI2".equals(port)
+                ? "content://android.media.tv/passthrough/com.tcl.tvinput%2F.hdmi.HdmiInputService%2FHW1413744384"
+                : "content://android.media.tv/passthrough/com.tcl.tvinput%2F.hdmi.HdmiInputService%2FHW1413744640";
+        }
+        if ("sony".equals(brand)) {
+            return "HDMI1".equals(port)
+                ? "content://android.media.tv/passthrough/com.sony.dtv.tvinput.external%2F.ExternalTvInputService%2FHW0"
+                : "HDMI2".equals(port)
+                ? "content://android.media.tv/passthrough/com.sony.dtv.tvinput.external%2F.ExternalTvInputService%2FHW1"
+                : "content://android.media.tv/passthrough/com.sony.dtv.tvinput.external%2F.ExternalTvInputService%2FHW2";
+        }
+        if ("philips".equals(brand)) {
+            return "HDMI1".equals(port)
+                ? "content://android.media.tv/passthrough/org.droidtv.tvinput%2F.hdmi.HdmiInputService%2FHW0"
+                : "HDMI2".equals(port)
+                ? "content://android.media.tv/passthrough/org.droidtv.tvinput%2F.hdmi.HdmiInputService%2FHW1"
+                : "content://android.media.tv/passthrough/org.droidtv.tvinput%2F.hdmi.HdmiInputService%2FHW2";
+        }
+        return null;
     }
 
     public static void exportInputs(Activity act) {

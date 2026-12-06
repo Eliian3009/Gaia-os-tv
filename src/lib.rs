@@ -13,6 +13,7 @@ pub mod gaia_future;
 pub mod radial_ui;
 pub mod chalkboard_news;
 mod city_config;
+mod prefs;
 pub mod audio;
 #[cfg(target_os = "android")]
 pub mod audio_music;
@@ -594,6 +595,7 @@ fn android_main(app: AndroidApp) {
 #[cfg(target_os = "android")]
 fn android_main_impl(app: AndroidApp) {
     crate::city_config::load_from_disk();
+    crate::prefs::load_from_disk();
     crate::live_weather::start_live_weather_sync();
     crate::live_calendar::start_live_calendar_sync();
 

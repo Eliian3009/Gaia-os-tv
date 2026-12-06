@@ -360,6 +360,58 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/prefs") {
+                let json = crate::prefs::prefs_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /prefs/lang?") {
+                let line = req_str[pos + 16..].lines().next().unwrap_or("");
+                let code = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("v="))
+                    .unwrap_or("fr");
+                let lang = gaia_core::i18n::Lang::from_code(code);
+                crate::prefs::set_lang(lang);
+                let json = crate::prefs::prefs_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /prefs/hdmi?") {
+                let line = req_str[pos + 16..].lines().next().unwrap_or("");
+                let b = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("brand="))
+                    .unwrap_or("auto");
+                crate::prefs::set_hdmi_brand(gaia_core::onboarding::HdmiBrand::from_code(b));
+                let json = crate::prefs::prefs_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /prefs/onboarding?") {
+                let line = req_str[pos + 22..].lines().next().unwrap_or("");
+                let act = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("action="))
+                    .unwrap_or("next");
+                let _ = crate::prefs::handle_onboarding_action(act);
+                let json = crate::prefs::prefs_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if let Some(pos) = req_str.find("GET /city/set?") {
                 let line = req_str[pos + 14..].lines().next().unwrap_or("");
                 let mut name = ""; let mut lat = ""; let mut lon = ""; let mut tz = ""; let mut email = "";
