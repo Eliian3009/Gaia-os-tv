@@ -10,6 +10,24 @@ android {
         versionName "0.1.0"
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
     }
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("GAIA_KEYSTORE_PATH")
+            if (ksPath != null && !ksPath.isEmpty()) {
+                storeFile file(ksPath)
+                storePassword System.getenv("GAIA_STORE_PASS") ?: ""
+                keyAlias System.getenv("GAIA_KEY_ALIAS") ?: ""
+                keyPassword System.getenv("GAIA_KEY_PASS") ?: ""
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv("GAIA_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
     sourceSets {
         main {
             jniLibs.srcDirs = ['src/main/jniLibs']

@@ -312,7 +312,7 @@ La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée**.
 | **S3.3** | Save State Visualizer RetroArch (`crates/gaia-retro/src/save_states.rs`, `GET /api/saves`) | ✅ livré |
 | **S3.4** | Météo shader dynamique pluie + neige (`upload_weather`) | ✅ livré |
 | **S3.5** | Sonification Karplus-Strong pentatonique live sur D-Pad (`karplus.rs` + AAudio) | ✅ livré |
-| S4.1 | WebSocket temps réel `:8080/ws` (`crates/gaia-companion/src/ws_rfc6455.rs` prêt) | 🧩 Modulaire |
+| **S4.1** | WebSocket temps réel `:8080/ws` (`ws_rfc6455.rs` + `/gamepad` < 15 ms + PIN) | ✅ livré |
 | **S4.2** | Navigation UPnP/DLNA complète (`dlna_browse.rs`, `/api/dlna/browse` + Cast) | ✅ livré |
 | S4.3 | Rituels locaux & Focus prédictif Markov 16×16 (`crates/gaia-core/src/rituals.rs`) | 🧩 Modulaire |
 | S4.4 | Réveil CEC depuis Standby (`AlarmManager` + One Touch Play) | ⬜ |

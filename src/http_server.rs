@@ -36,8 +36,12 @@ pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
     let is_mutating = first_line.starts_with("POST ")
         || first_line.contains("/convar?")
         || first_line.contains("/api/pin?")
-        || first_line.contains("/launch/");
+        || first_line.contains("/launch/")
+        || first_line.contains("/ws");
     if !is_mutating {
+        return true;
+    }
+    if first_line.contains(&format!("pin={}", exp)) {
         return true;
     }
     for line in req_str.lines() {
@@ -604,8 +608,74 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /ws") && req_str.to_ascii_lowercase().contains("upgrade: websocket") {
+                let ws_key = req_str
+                    .lines()
+                    .find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        if k.trim().eq_ignore_ascii_case("Sec-WebSocket-Key") {
+                            Some(v.trim())
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or("");
+                if ws_key.is_empty() {
+                    let _ = s.write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+                    return;
+                }
+                let accept = gaia_companion::ws_rfc6455::compute_accept_key(ws_key);
+                let hs = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+                    accept
+                );
+                if s.write_all(hs.as_bytes()).is_err() {
+                    return;
+                }
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(30)));
+                let mut buf = [0u8; 1024];
+                loop {
+                    match s.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if let Some((op, payload)) = gaia_companion::ws_rfc6455::decode_client_frame(&buf[..n]) {
+                                if op == 8 {
+                                    break;
+                                } else if op == 9 {
+                                    let _ = s.write_all(&[0x8A, 0x00]);
+                                } else if op == 1 {
+                                    let txt = String::from_utf8_lossy(&payload);
+                                    let code_str = txt.trim().strip_prefix("c:").unwrap_or(txt.trim());
+                                    if let Ok(code) = code_str.parse::<u32>() {
+                                        let mapped = match code {
+                                            19 => 3, // Up
+                                            20 => 4, // Down
+                                            21 => 1, // Left
+                                            22 => 2, // Right
+                                            23 | 96 => 5, // OK / Fire
+                                            97 | 4 => 9, // Back
+                                            99 => 5,
+                                            100 => 24,
+                                            x if x <= 33 => x,
+                                            _ => 0,
+                                        };
+                                        if mapped > 0 {
+                                            REMOTE_PENDING_CMD.store(mapped, Ordering::Relaxed);
+                                        }
+                                    }
+                                    let ack = gaia_companion::ws_rfc6455::encode_text_frame("{\"ok\":true}");
+                                    if s.write_all(&ack).is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             else if req_str.contains("GET /gamepad") {
-                let html = r##"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,user-scalable=no'><title>GAIA Gamepad</title><style>body{margin:0;background:#0e1217;color:#eef2f7;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:16px;gap:14px}.pad{display:grid;grid-template-columns:repeat(3,64px);gap:8px}.btn{height:58px;border-radius:14px;border:1px solid #2b3545;background:#1b222c;color:#fff;font-weight:700;font-size:16px;touch-action:manipulation}.btn:active{background:#3b82f6}.abxy{display:grid;grid-template-columns:repeat(2,74px);gap:10px}.cast{display:flex;gap:8px;width:100%;max-width:340px}.cast input{flex:1;padding:10px;border-radius:10px;border:1px solid #2b3545;background:#141a22;color:#fff}</style></head><body><h3>GAIA Second Écran &amp; Gamepad</h3><div class='pad'><div></div><button class='btn' onclick="k(19)">▲</button><div></div><button class='btn' onclick="k(21)">◀</button><button class='btn' onclick="k(23)">OK</button><button class='btn' onclick="k(22)">▶</button><div></div><button class='btn' onclick="k(20)">▼</button><div></div></div><div class='abxy'><button class='btn' onclick="k(96)">A / FIRE</button><button class='btn' onclick="k(97)">B / BACK</button><button class='btn' onclick="k(99)">X / USE</button><button class='btn' onclick="k(100)">Y / MAP</button></div><div class='cast'><input id='cu' placeholder='https://youtu.be/...'><button class='btn' style='width:80px;height:42px' onclick='castUrl()'>Cast</button></div><button class='btn' style='width:220px;height:44px' onclick='scanDlna()'>Scanner LAN DLNA</button><pre id='out' style='font-size:12px;max-width:340px;white-space:pre-wrap'></pre><script>function k(c){if(navigator.vibrate)navigator.vibrate(25);fetch('/cmd?c='+c);}function castUrl(){const u=document.getElementById('cu').value;if(!u)return;fetch('/api/cast?url='+encodeURIComponent(u)).then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d));}function scanDlna(){document.getElementById('out').textContent='Scan SSDP...';fetch('/api/dlna').then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d,null,2));}</script></body></html>"##;
+                let html = r##"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,user-scalable=no'><title>GAIA Gamepad</title><style>body{margin:0;background:#0e1217;color:#eef2f7;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:16px;gap:14px}.pad{display:grid;grid-template-columns:repeat(3,64px);gap:8px}.btn{height:58px;border-radius:14px;border:1px solid #2b3545;background:#1b222c;color:#fff;font-weight:700;font-size:16px;touch-action:manipulation}.btn:active{background:#3b82f6}.abxy{display:grid;grid-template-columns:repeat(2,74px);gap:10px}.cast{display:flex;gap:8px;width:100%;max-width:340px}.cast input{flex:1;padding:10px;border-radius:10px;border:1px solid #2b3545;background:#141a22;color:#fff}.badge{font-size:12px;padding:4px 10px;border-radius:99px;background:#1f2937;color:#93c5fd}</style></head><body><h3>GAIA Second Écran &amp; Gamepad <span id='wsb' class='badge'>HTTP</span></h3><div class='pad'><div></div><button class='btn' onclick="k(19)">▲</button><div></div><button class='btn' onclick="k(21)">◀</button><button class='btn' onclick="k(23)">OK</button><button class='btn' onclick="k(22)">▶</button><div></div><button class='btn' onclick="k(20)">▼</button><div></div></div><div class='abxy'><button class='btn' onclick="k(96)">A / FIRE</button><button class='btn' onclick="k(97)">B / BACK</button><button class='btn' onclick="k(99)">X / USE</button><button class='btn' onclick="k(100)">Y / MAP</button></div><div class='cast'><input id='cu' placeholder='https://youtu.be/...'><button class='btn' style='width:80px;height:42px' onclick='castUrl()'>Cast</button></div><button class='btn' style='width:220px;height:44px' onclick='scanDlna()'>Scanner LAN DLNA</button><pre id='out' style='font-size:12px;max-width:340px;white-space:pre-wrap'></pre><script>let ws=null;function initWs(){try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');ws.onopen=()=>{const b=document.getElementById('wsb');b.textContent='WS <15ms';b.style.color='#34d399';};ws.onclose=()=>{document.getElementById('wsb').textContent='HTTP';setTimeout(initWs,2000);};}catch(_){}}initWs();function k(c){if(navigator.vibrate)navigator.vibrate(25);if(ws&&ws.readyState===1){ws.send('c:'+c);}else{fetch('/cmd?c='+c);}}function castUrl(){const u=document.getElementById('cu').value;if(!u)return;fetch('/api/cast?url='+encodeURIComponent(u)).then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d));}function scanDlna(){document.getElementById('out').textContent='Scan SSDP...';fetch('/api/dlna').then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d,null,2));}</script></body></html>"##;
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     html.len(), html

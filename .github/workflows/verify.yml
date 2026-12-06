@@ -51,14 +51,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Assemble universal Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Assemble universal APK (Signed Release if keystore secret, else Debug)
+        env:
+          GAIA_KEYSTORE_B64: ${{ secrets.GAIA_KEYSTORE_B64 }}
+          GAIA_STORE_PASS: ${{ secrets.GAIA_STORE_PASS }}
+          GAIA_KEY_ALIAS: ${{ secrets.GAIA_KEY_ALIAS }}
+          GAIA_KEY_PASS: ${{ secrets.GAIA_KEY_PASS }}
+        run: |
+          if [ -n "$GAIA_KEYSTORE_B64" ]; then
+            echo "$GAIA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gaia-release.jks"
+            export GAIA_KEYSTORE_PATH="$RUNNER_TEMP/gaia-release.jks"
+            gradle assembleRelease --no-daemon
+            mkdir -p app/build/outputs/apk/ci_out
+            cp app/build/outputs/apk/release/*.apk app/build/outputs/apk/ci_out/
+          else
+            gradle assembleDebug --no-daemon
+            mkdir -p app/build/outputs/apk/ci_out
+            cp app/build/outputs/apk/debug/*.apk app/build/outputs/apk/ci_out/
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: gaia-tv-universal-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/ci_out/*.apk
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/*.apk
+          files: app/build/outputs/apk/ci_out/*.apk
