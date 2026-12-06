@@ -35,3 +35,6 @@ gaia_state.bin
 *.gaia_bak
 libs/*.lib
 src/tile_ref_*.png
+assets/diurnal_pc/
+assets/diurnal_dandadan_pc/
+app/src/main/assets/manga_brush_icons.raw_rgba
