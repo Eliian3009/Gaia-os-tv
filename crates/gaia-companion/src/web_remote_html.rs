@@ -16,7 +16,7 @@ pub fn render_remote_page(
 ) -> String {
     format!(
                 "<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,user-scalable=no'>\
-                <title>GAIA-TV · Télécommande</title>\
+                <title>GAIA-TV · Télécommande</title><link rel='manifest' href='/manifest.webmanifest'>\
                 <style>\
                 :root{{--bg:#0b0d11;--chassis:#14171f;--surface:#1a1e28;--surface2:#222734;--line:rgba(255,255,255,0.08);--line2:rgba(255,255,255,0.14);--txt:#eef2f7;--muted:#8a94a6;--amber:#e5a93c;--mint:#34d399;--red:#f87171}}\
                 *{{box-sizing:border-box;-webkit-tap-highlight-color:transparent}}\
@@ -278,6 +278,27 @@ pub fn render_remote_page(
                     <input id='accurl' class='search' type='text' placeholder='URL .ics ou hôte IMAP'>\
                     <button class='pill' style='width:100%' onclick='addAcc()'>➕ Connecter le compte</button>\
                   </div>\
+                  <div class='sec'><span>Langue, HDMI Multi-Marques &amp; Outils</span></div>\
+                  <div class='card'>\
+                    <div class='grid2' style='margin-bottom:8px'>\
+                      <button class='pill mod' id='lang-fr' onclick=\"setLang('fr')\"><span>🇫🇷 Français</span><span class='st'>ON</span></button>\
+                      <button class='pill mod' id='lang-en' onclick=\"setLang('en')\"><span>🇬🇧 English</span><span class='st'>OFF</span></button>\
+                    </div>\
+                    <select id='hdmibrand' class='search' onchange='setHdmiBrand(this.value)'>\
+                      <option value='auto'>HDMI Auto (TvInputManager)</option>\
+                      <option value='tcl'>TCL / Realtek</option>\
+                      <option value='sony'>Sony Bravia</option>\
+                      <option value='philips'>Philips Android TV</option>\
+                      <option value='hisense'>Hisense VIDAA / Google TV</option>\
+                      <option value='samsung'>Samsung</option>\
+                      <option value='generic'>Generic Android TV</option>\
+                    </select>\
+                    <div class='grid3'>\
+                      <button class='pill' onclick=\"location.href='/gamepad'\">🎮 Gamepad</button>\
+                      <button class='pill' onclick=\"location.href='/diag'\">🛠️ Boîte Noire</button>\
+                      <button class='pill' onclick='scanDlnaQuick()'>📡 Scan DLNA</button>\
+                    </div>\
+                  </div>\
                   <div class='sec'><span>Boot Direct, Tuiles &amp; Outils</span></div>\
                   <div class='card'>\
                     <select id='bootsel' class='search'><option value='off'>Accueil GAIA-TV</option><option value='HDMI1'>HDMI 1</option><option value='HDMI2'>HDMI 2</option><option value='HDMI3'>HDMI 3</option><option value='org.smarttube.stable'>SmartTube</option><option value='com.netflix.ninja'>Netflix</option><option value='com.google.android.youtube.tv'>YouTube</option><option value='org.jellyfin.androidtv'>Jellyfin</option><option value='org.xbmc.kodi'>Kodi</option></select>\
@@ -355,7 +376,11 @@ pub fn render_remote_page(
                 function resetTiles(){{fetch('/api/tiles/reset').then(function(){{toast('Tuiles réinitialisées ✓');loadTiles();}});}}\
                 function applyCity(){{var p=document.getElementById('citysel').value.split('|'),e=document.getElementById('cityemail').value,u='/city/set?name='+p[0]+'&lat='+p[1]+'&lon='+p[2]+'&tz='+p[3]+(e?'&email='+encodeURIComponent(e):'');fetch(u).then(function(r){{return r.json();}}).then(function(){{toast('Ville : '+decodeURIComponent(p[0])+' ✓');loadSky();}});}}\
                 window._fpsH=[];setInterval(function(){{fetch('/api/telemetry').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('tel_txt');if(el)el.textContent=d.fps.toFixed(0)+' FPS (cible '+d.target_fps+') · P99 '+d.p99_ms.toFixed(1)+'ms · '+d.temp_c.toFixed(1)+'°C · RAM '+(d.vmrss_kb/1024).toFixed(1)+' Mo';window._fpsH.push(d.fps);if(window._fpsH.length>30)window._fpsH.shift();var pts=window._fpsH.map(function(v,i){{return (i*9)+','+(42-Math.min(40,v*0.64)).toFixed(1);}}).join(' ');var sv=document.getElementById('tel_svg');if(sv)sv.innerHTML='<polyline fill=\"none\" stroke=\"#e5a93c\" stroke-width=\"2\" points=\"'+pts+'\"/>';}}).catch(function(){{}});}},2000);\
-                syncState();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
+                function loadPrefs(){{fetch('/api/prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('lang-fr'),d.lang==='fr');setBtnState(document.getElementById('lang-en'),d.lang==='en');var hb=document.getElementById('hdmibrand');if(hb&&d.hdmi_brand)hb.value=d.hdmi_brand;}}).catch(function(){{}});}}\
+                function setLang(v){{fetch('/prefs/lang?v='+v).then(function(){{toast('Langue : '+v.toUpperCase()+' ✓');loadPrefs();}});}}\
+                function setHdmiBrand(b){{fetch('/prefs/hdmi?brand='+encodeURIComponent(b)).then(function(){{toast('HDMI : '+b+' ✓');}});}}\
+                function scanDlnaQuick(){{toast('Scan SSDP LAN...');fetch('/api/dlna').then(function(r){{return r.json();}}).then(function(d){{var n=(d.servers||[]).length;toast(n?(n+' serveur(s) DLNA détecté(s) ✓'):'Aucun serveur DLNA trouvé');}}).catch(function(){{toast('Erreur scan DLNA');}});}}\
+                syncState();loadPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
                 </script></body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
     )
