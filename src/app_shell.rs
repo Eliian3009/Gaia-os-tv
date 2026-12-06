@@ -364,6 +364,9 @@ pub struct AppShellState {
     pub drs: crate::color_grading::DrsScaler,
     pub uptime_secs: f32,
     pub boot_stable_marked: bool,
+    pub prev_view_mode: ViewMode,
+    pub prev_solar_active: bool,
+    pub ink_fade: f32,
 }
 
 impl Default for AppShellState {
@@ -418,6 +421,9 @@ impl Default for AppShellState {
             drs: crate::color_grading::DrsScaler::default(),
             uptime_secs: 0.0,
             boot_stable_marked: false,
+            prev_view_mode: ViewMode::HomeGrid,
+            prev_solar_active: false,
+            ink_fade: 0.0,
         }
     }
 }
@@ -461,6 +467,14 @@ impl AppShellState {
         let in_games = self.folders.active_folder == crate::folders::ActiveFolderKind::Games;
         self.future.tick(dt, temp_c, in_games);
         let dt_c = dt.clamp(0.001, 0.05);
+        if self.view_mode != self.prev_view_mode || self.solar.active != self.prev_solar_active {
+            self.ink_fade = 1.0;
+            self.prev_view_mode = self.view_mode;
+            self.prev_solar_active = self.solar.active;
+        }
+        if self.ink_fade > 0.0 {
+            self.ink_fade = (self.ink_fade - dt_c / 0.28).max(0.0);
+        }
         self.tick_counter = self.tick_counter.wrapping_add(1);
         self.uptime_secs += dt_c;
         if !self.boot_stable_marked && self.uptime_secs >= 15.0 {

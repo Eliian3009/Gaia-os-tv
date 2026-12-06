@@ -1718,6 +1718,30 @@ impl GaiaApp {
             );
         }
 
+        if crate::prefs::get().is_active() {
+            match key_code {
+                21 | 22 => {
+                    let _ = crate::prefs::handle_onboarding_action("cycle");
+                    self.audio.trigger_chime();
+                    return;
+                }
+                23 | 66 | 96 => {
+                    let st = crate::prefs::handle_onboarding_action("next");
+                    self.audio.trigger_chime();
+                    if !st.is_active() {
+                        crate::notif_toast::push("✅ Configuration GAIA-TV prête", crate::notif_toast::NotifKind::Success);
+                    }
+                    return;
+                }
+                4 | 97 | 111 => {
+                    let _ = crate::prefs::handle_onboarding_action("skip");
+                    self.audio.trigger_chime();
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         if crate::convars::is_audio_blackout() {
             crate::convars::set_audio_blackout(false);
             self.audio.trigger_chime();

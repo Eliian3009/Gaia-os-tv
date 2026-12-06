@@ -4608,8 +4608,17 @@ pub unsafe fn render_live_home_ui(
         batcher.flush(gl);
     }
 
+    if shell.ink_fade > 0.01 {
+        let a = (shell.ink_fade * core::f32::consts::PI).sin() * 0.42;
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.025, 0.032, 0.048, a]);
+        batcher.flush(gl);
+    }
     render_floating_toast(gl, pipe, batcher, fonts, vp_w, vp_h, sx, sy, t);
     render_dev_console_overlay(gl, pipe, batcher, fonts, shell, vp_w, vp_h, sx, sy, t);
+    render_onboarding_overlay(gl, pipe, batcher, fonts, vp_w, vp_h, sx, sy, t);
     gl.disable(glow::DEPTH_TEST);
 
 }
@@ -4719,14 +4728,66 @@ unsafe fn render_dev_console_overlay(
     fonts.flush(gl);
 }
 
+unsafe fn render_onboarding_overlay(
+    gl: &glow::Context,
+    pipe: &LiveHomePipeline,
+    batcher: &mut ZeroAllocUiBatcher,
+    fonts: &mut crate::font_renderer::FontRenderer,
+    vp_w: f32,
+    vp_h: f32,
+    sx: f32,
+    sy: f32,
+    t: f32,
+) {
+    use core::fmt::Write;
+    use glow::HasContext;
+    let ob = crate::prefs::get();
+    if !ob.is_active() {
+        return;
+    }
+    let pw = 700.0 * sx;
+    let ph = 220.0 * sy;
+    let px = (vp_w - pw) * 0.5;
+    let py = (vp_h - ph) * 0.5;
+    let accent = [0.35, 0.80, 1.0];
 
+    gl.enable(glow::BLEND);
+    gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+    gl.use_program(Some(pipe.glass_prog));
+    gl.active_texture(glow::TEXTURE0);
+    gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
+    pipe.glass_u.upload_weather(gl, t, 0.0, 0.0);
+    pipe.glass_u.upload(gl, t, 0.96, accent, pw, ph, 24.0 * sy, vp_w, vp_h);
+    batcher.begin();
+    batcher.push_px_quad(px, py, pw, ph, vp_w, vp_h, [0.04, 0.07, 0.12, 0.88]);
+    batcher.flush_with_current_program(gl);
 
+    gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+    fonts.begin();
+    let title = gaia_core::i18n::tr(ob.lang, gaia_core::i18n::TextKey::OnboardingTitle);
+    fonts.queue_text(title, px + 32.0 * sx, py + 24.0 * sy, 22.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+    fonts.queue_text(ob.step_title(), px + 32.0 * sx, py + 62.0 * sy, 16.0 * sy, vp_w, vp_h, [0.55, 0.85, 1.0, 0.94]);
 
+    let val_str = match ob.step {
+        gaia_core::onboarding::OnboardingStep::Language => ob.lang.label(),
+        gaia_core::onboarding::OnboardingStep::City => ob.selected_city().name,
+        gaia_core::onboarding::OnboardingStep::Profile => ob.selected_profile().label(),
+        gaia_core::onboarding::OnboardingStep::HdmiBrand => ob.hdmi_brand.label(),
+        gaia_core::onboarding::OnboardingStep::Completed => "",
+    };
+    let mut vbuf = StackBuf::<64>::new();
+    let _ = write!(vbuf, "<  {}  >", val_str);
+    fonts.queue_text(vbuf.as_str(), px + 32.0 * sx, py + 108.0 * sy, 24.0 * sy, vp_w, vp_h, [0.98, 0.86, 0.45, 0.98]);
 
+    let hint = if ob.lang == gaia_core::i18n::Lang::En {
+        "[LEFT/RIGHT] Change    [OK] Next    [BACK] Skip"
+    } else {
+        "[GAUCHE/DROITE] Changer    [OK] Suivant    [RETOUR] Passer"
+    };
+    fonts.queue_text(hint, px + 32.0 * sx, py + ph - 36.0 * sy, 14.5 * sy, vp_w, vp_h, [0.76, 0.84, 0.94, 0.88]);
+    fonts.flush(gl);
+}
 
-
-/// Rendu en GRANDE TUILE translucide des dossiers (VIDEOS, JEUX 36 titres, GAIA)
-/// avec icônes réelles à l'intérieur (0 allocation/frame, 0 discard, batching TBDR optimisé).
 pub unsafe fn render_large_glass_folder_modal(
     gl: &glow::Context,
     pipe: &mut LiveHomePipeline,

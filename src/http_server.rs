@@ -430,6 +430,21 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/diag/reset") {
+                use std::sync::atomic::Ordering;
+                gaia_core::stutter_guard::ECO_VRAM_AUTO.store(false, Ordering::Relaxed);
+                gaia_core::stutter_guard::STUTTER_HEAL_COUNT.store(0, Ordering::Relaxed);
+                gaia_core::stutter_guard::TRIM_MEMORY_REQUESTS.store(0, Ordering::Relaxed);
+                let _ = crate::gaia_persist::mark_boot_stable();
+                crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 210, "Diag reset & watchdog cleared");
+                let json = "{\"ok\":true}";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /diag ") || req_str.contains("GET /diag\r") {
                 use std::sync::atomic::Ordering;
                 let frame_ms = gaia_core::stutter_guard::LAST_FRAME_MS_X10.load(Ordering::Relaxed) as f32 / 10.0;
@@ -437,8 +452,8 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let heals = gaia_core::stutter_guard::STUTTER_HEAL_COUNT.load(Ordering::Relaxed);
                 let logs = crate::ring_log::export_logs_json();
                 let html = format!(
-                    "<!doctype html><html><head><meta charset='utf-8'><title>GAIA-TV Boîte Noire</title><style>body{{background:#0b0f14;color:#e6edf3;font-family:monospace;padding:24px}}pre{{background:#161b22;padding:16px;border-radius:8px;overflow:auto}}</style></head><body><h2>GAIA-TV OS — Boîte Noire Diagnostic</h2><p>Frame: {:.1} ms | Eco-VRAM Auto: {} | Heals: {}</p><pre>{}</pre></body></html>",
-                    frame_ms, eco, heals, logs
+                    "<!doctype html><html><head><meta charset='utf-8'><title>GAIA-TV Boîte Noire</title><style>body{{background:#0b0f14;color:#e6edf3;font-family:monospace;padding:24px}}pre{{background:#161b22;padding:16px;border-radius:8px;overflow:auto}}button{{background:#238636;color:#fff;border:none;padding:10px 14px;border-radius:8px;cursor:pointer;margin-right:8px;font-weight:700}}button.sec{{background:#30363d}}</style></head><body><h2>GAIA-TV OS — Boîte Noire Diagnostic</h2><p>Frame: {:.1} ms | Eco-VRAM Auto: {} | Heals: {}</p><div style='margin:12px 0'><button onclick='copyMd()'>📋 Copier rapport GitHub (Markdown)</button><button class='sec' onclick='resetDiag()'>🔄 Reset Watchdog</button></div><pre id='logs'>{}</pre><script>function copyMd(){{const md='### GAIA-TV OS Diagnostic\\n- Frame: {:.1} ms\\n- Eco-VRAM Auto: {}\\n- Stutter Heals: {}\\n```json\\n'+document.getElementById('logs').textContent+'\\n```';if(navigator.clipboard)navigator.clipboard.writeText(md);alert('Rapport Markdown prêt pour GitHub Issue');}}function resetDiag(){{fetch('/api/diag/reset').then(()=>location.reload());}}</script></body></html>",
+                    frame_ms, eco, heals, logs, frame_ms, eco, heals
                 );
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
