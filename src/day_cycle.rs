@@ -151,8 +151,9 @@ pub fn compute_quebec_solar_cycle(secs: i64) -> (usize, usize, f32, f32, u16, f3
     let doy_u16 = (days_before[(m - 1).clamp(0, 11) as usize] + d).clamp(1, 366) as u16;
     let doy = doy_u16 as f32;
 
-    let lat_rad = 46.8139f32.to_radians();
-    let lon_deg = -71.2080f32;
+    let city = crate::city_config::get();
+    let lat_rad = city.lat.to_radians();
+    let lon_deg = city.lon;
 
     let b_rad = 2.0 * std::f32::consts::PI * (doy - 81.0) / 365.0;
     let eot_min = 9.87 * (2.0 * b_rad).sin() - 7.53 * b_rad.cos() - 1.5 * b_rad.sin();
@@ -251,15 +252,18 @@ pub fn compute_diurnal_blend(hour_f: f32) -> (usize, usize, f32) {
     (a, b, hermite)
 }
 
-pub fn compute_real_day_atmosphere(utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
+pub fn compute_real_day_atmosphere(_utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    compute_day_atmosphere_at(secs, utc_offset_hours, cloud_cover_0_1)
+    let off = crate::city_config::get().utc_offset_hours();
+    compute_day_atmosphere_at(secs, off, cloud_cover_0_1)
 }
 
-pub fn compute_day_atmosphere_at(secs: i64, utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
+pub fn compute_day_atmosphere_at(secs: i64, _utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
+    let city = crate::city_config::get();
+    let utc_offset_hours = city.utc_offset_hours();
     let local_secs = (secs + utc_offset_hours * 3600).rem_euclid(86_400);
     let hour_f = (local_secs as f32) / 3600.0;
 
@@ -268,10 +272,10 @@ pub fn compute_day_atmosphere_at(secs: i64, utc_offset_hours: i64, cloud_cover_0
     let b_rad = 2.0 * std::f32::consts::PI * ((day_of_year as f32) - 81.0) / 365.0;
     let eot_min = 9.87 * (2.0 * b_rad).sin() - 7.53 * b_rad.cos() - 1.5 * b_rad.sin();
     let decl_rad = (23.44 * b_rad.sin()).to_radians();
-    let lat_rad = 46.8139f32.to_radians();
+    let lat_rad = city.lat.to_radians();
     let cos_h0 = ((-0.8333f32).to_radians().sin() - lat_rad.sin() * decl_rad.sin()) / (lat_rad.cos() * decl_rad.cos());
     let h0 = cos_h0.clamp(-1.0, 1.0).acos().to_degrees() / 15.0;
-    let solar_noon_local_h = (12.0 + (utc_offset_hours as f32) - (-71.2080f32 / 15.0) - eot_min / 60.0).rem_euclid(24.0);
+    let solar_noon_local_h = (12.0 + (utc_offset_hours as f32) - (city.lon / 15.0) - eot_min / 60.0).rem_euclid(24.0);
     let sunrise_local_h = (solar_noon_local_h - h0).rem_euclid(24.0);
     let sunset_local_h = (solar_noon_local_h + h0).rem_euclid(24.0);
     let sa = &DIURNAL_PHASES[idx_a];

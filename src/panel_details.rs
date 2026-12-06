@@ -136,7 +136,9 @@ pub unsafe fn render_weather_detail(
     fonts.queue_text("OBSERVATOIRE METEO & EPHEMERIDE  ·  QUEBEC", px0 + 36.0 * sx, py0 + 26.0 * sy, 24.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
     fonts.queue_text("[D-PAD] JOURS  [OK/B] RETOUR", px0 + panel_w - 310.0 * sx, py0 + 30.0 * sy, 16.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
 
-    fonts.queue_text("CYCLE DIURNE & POSITION DU SOLEIL (46.81° N, -71.21° W)", top_x + 22.0 * sx, top_y + 14.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.95]);
+    let city_cfg = crate::city_config::get();
+    let cycle_hdr = format!("CYCLE DIURNE & POSITION DU SOLEIL ({} · {:.2}°, {:.2}°)", city_cfg.name(), city_cfg.lat, city_cfg.lon);
+    fonts.queue_text(&cycle_hdr, top_x + 22.0 * sx, top_y + 14.0 * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.95]);
 
     let mut b_elev = StackBuf::<48>::new();
     let elev_sign = if alpha_deg >= 0.0 { "+" } else { "" };

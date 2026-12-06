@@ -353,7 +353,9 @@ pub(crate) fn get_quebec_hm_and_solar() -> (u32, u32, (usize, usize), f32, f32) 
         .map(|d| d.as_secs())
         .unwrap_or(1_763_480_000);
 
-    let qc_secs = (secs + 86_400 - 5 * 3600) % 86_400;
+    let city = crate::city_config::get();
+    let utc_off = city.utc_offset_hours();
+    let qc_secs = ((secs as i64 + utc_off * 3600).rem_euclid(86_400)) as u64;
     let h = (qc_secs / 3600) as u32;
     let m = ((qc_secs % 3600) / 60) as u32;
 
@@ -362,9 +364,9 @@ pub(crate) fn get_quebec_hm_and_solar() -> (u32, u32, (usize, usize), f32, f32) 
     let gamma = 2.0 * std::f32::consts::PI * (day_of_year - 1.0 + (qc_hour - 12.0) / 24.0) / 365.0;
     let decl = 0.006918 - 0.399912 * gamma.cos() + 0.070257 * gamma.sin()
              - 0.006758 * (2.0 * gamma).cos() + 0.000907 * (2.0 * gamma).sin();
-    let solar_time = qc_hour + (75.0 - 71.2080) * 4.0 / 60.0;
+    let solar_time = qc_hour + (city.lon - (utc_off as f32) * 15.0) * 4.0 / 60.0;
     let ha = (solar_time - 12.0) * 15.0_f32.to_radians();
-    let lat = 46.8139_f32.to_radians();
+    let lat = city.lat.to_radians();
 
     let elevation_deg = (lat.sin() * decl.sin() + lat.cos() * decl.cos() * ha.cos())
         .clamp(-1.0, 1.0).asin().to_degrees();

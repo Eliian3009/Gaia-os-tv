@@ -34,9 +34,9 @@
 | :---: | :---: |
 | ![Globe 3D](docs/screenshots/globe_3d_aurora.png) | ![Veille Washi Sumi-e](docs/screenshots/screensaver_washi_news.png) |
 
-| Télécommande `:8080` (D-Pad, Volume/HDMI, Cast) | Toolbox, Open Store & 90 modules (`ON`/`OFF` vs `▶`) |
+| Télécommande `:8080` (Design matériel + D-Pad circulaire) | Toolbox, Open Store & 90 modules (`ON`/`OFF` vs `▶`) |
 | :---: | :---: |
-| ![WebRemote Haut](docs/screenshots/webremote_top_dpad_cast.png) | ![WebRemote Store et Modules](docs/screenshots/webremote_store_modules90.png) |
+| ![Télécommande :8080](docs/screenshots/webremote_new_ui.png) | ![WebRemote Store et Modules](docs/screenshots/webremote_store_modules90.png) |
 
 
 ---
@@ -235,9 +235,7 @@ La ville n'est plus figée sur Québec. Le module `city_config.rs` expose une st
 | `GET /convar?set=gaia_city_set&val=nom,lat,lon,tz,email` | Même action via ConVar |
 | `GET /api/city` | Lecture de la configuration active |
 
-**Branché sur** : URL Open-Meteo (forecast + qualité de l'air) reconstruite dynamiquement, log `GAIA-WEATHER-SYNC`, et courriel affiché dans la tuile « Rendez-vous » (vérifié par capture TV). Le fichier de données agenda (`calendar_live.txt`) reste lu tel quel : changer le courriel change **le libellé affiché**, pas la source de données.
-
-> ⚠️ Le cycle solaire (`day_cycle.rs`), les éphémérides (`astro_events.rs`) et le calcul J2000 de `lib.rs` restent calibrés sur Québec : le changement de ville ne modifie **pas** encore ces calculs.
+**Branché sur** : URL Open-Meteo (forecast + qualité de l'air), cycle solaire (`day_cycle.rs`), éphémérides (`astro_events.rs`), calculs J2000 (`lib.rs`, `solar_globe.rs`) et courriel affiché dans la tuile « Rendez-vous ». Le changement de ville (`/city/set`) recalibre automatiquement le fuseau horaire, l'élévation solaire et les passages ISS/planètes.
 
 ---
 

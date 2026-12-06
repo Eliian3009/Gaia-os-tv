@@ -57,6 +57,17 @@ impl CityConfig {
     #[inline]
     pub fn email(&self) -> &str { core::str::from_utf8(&self.email[..self.email_len]).unwrap_or(DEFAULT_EMAIL) }
 
+    #[inline]
+    pub fn utc_offset_hours(&self) -> i64 {
+        match self.tz() {
+            "America/Toronto" | "America/Montreal" | "America/New_York" => -5,
+            "Europe/Paris" | "Europe/Brussels" | "Europe/Madrid" => 1,
+            "Europe/London" => 0,
+            "Asia/Tokyo" => 9,
+            _ => (self.lon / 15.0).round() as i64,
+        }
+    }
+
     fn set_name(&mut self, s: &str) { self.name.fill(0); let b = s.as_bytes(); let n = b.len().min(NAME_MAX); self.name[..n].copy_from_slice(&b[..n]); self.name_len = n; }
     fn set_tz(&mut self, s: &str) { self.tz.fill(0); let b = s.as_bytes(); let n = b.len().min(TZ_MAX); self.tz[..n].copy_from_slice(&b[..n]); self.tz_len = n; }
     fn set_email(&mut self, s: &str) { self.email.fill(0); let b = s.as_bytes(); let n = b.len().min(EMAIL_MAX); self.email[..n].copy_from_slice(&b[..n]); self.email_len = n; }

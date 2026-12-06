@@ -12,9 +12,12 @@
 
 use core::f32::consts::PI;
 
-/// Latitude/longitude de Québec en radians
-const QC_LAT: f32 = 46.8139 * PI / 180.0;
-const QC_LON: f32 = -71.2080 * PI / 180.0;
+/// Latitude/longitude de la ville active en radians (issue de city_config)
+#[inline]
+pub fn active_lat_lon_rad() -> (f32, f32) {
+    let c = crate::city_config::get();
+    (c.lat * PI / 180.0, c.lon * PI / 180.0)
+}
 
 /// Événement astronomique prédit
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

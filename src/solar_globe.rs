@@ -140,14 +140,16 @@ pub fn iss_altitude_quebec_deg(iss_dir: [f32; 3]) -> f32 {
 
 /// Prédit le prochain passage ISS > 10° au-dessus de Québec dans les prochaines 24h: (minutes, élévation_max)
 pub fn predict_next_iss_pass_quebec(d_j2000: f64) -> (u32, f32) {
-    let lat = 46.8139f64.to_radians();
+    let city = crate::city_config::get();
+    let lat = (city.lat as f64).to_radians();
+    let lon_deg = city.lon as f64;
     let mut in_pass = false;
     let mut pass_start = 0u32;
     let mut max_el = -90.0f32;
     for min in 0..1440u32 {
         let d = d_j2000 + (min as f64) / 1440.0;
         let dir = compute_iss_unit_dir(d);
-        let lst = (280.46061837 + 360.98564736629 * d - 71.2080).rem_euclid(360.0).to_radians();
+        let lst = (280.46061837 + 360.98564736629 * d + lon_deg).rem_euclid(360.0).to_radians();
         let q = [(lat.cos() * lst.cos()) as f32, lat.sin() as f32, (lat.cos() * lst.sin()) as f32];
         let dx = dir[0] * 1.064 - q[0];
         let dy = dir[1] * 1.064 - q[1];
@@ -208,9 +210,10 @@ pub fn compute_planets_quebec(d_j2000: f64, utc_hours: f64) -> [PlanetEphemeris;
 
     let earth = helio(0);
     let obliq = 23.439f64.to_radians();
-    let q_lat = 46.8139f64.to_radians();
+    let city = crate::city_config::get();
+    let q_lat = (city.lat as f64).to_radians();
     let gmst_deg = (280.46061837 + 360.98564736629 * d_j2000 + utc_hours * 0.0).rem_euclid(360.0);
-    let lst = (gmst_deg - 71.2080).to_radians();
+    let lst = (gmst_deg + (city.lon as f64)).rem_euclid(360.0).to_radians();
 
     let mut out = [PlanetEphemeris {
         name: "",
@@ -594,10 +597,11 @@ impl SolarGlobeState {
             moon_angle.sin() * moon_inc.cos() * moon_dist,
         ];
 
-        // Élévation solaire à Québec (46.8139° N, -71.2080° W)
-        let q_lat = 46.8139f64.to_radians();
+        // Élévation solaire sur la ville active (city_config)
+        let city_s = crate::city_config::get();
+        let q_lat = (city_s.lat as f64).to_radians();
         let decl = sin_delta.asin();
-        let solar_time_h = (h_utc - (71.2080 / 15.0)).rem_euclid(24.0);
+        let solar_time_h = (h_utc + ((city_s.lon as f64) / 15.0)).rem_euclid(24.0);
         let hour_angle = ((solar_time_h - 12.0) * 15.0).to_radians();
         let sin_elev = (q_lat.sin() * decl.sin() + q_lat.cos() * decl.cos() * hour_angle.cos())
             .clamp(-1.0, 1.0);
