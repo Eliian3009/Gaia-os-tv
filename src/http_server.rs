@@ -401,6 +401,16 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/saves") {
+                let saves = gaia_retro::save_states::scan_default_retroarch_saves();
+                let json = gaia_retro::save_states::save_states_json(&saves);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/dlna") {
                 let servers = gaia_companion::upnp_dlna::discover_media_servers(600);
                 let json = gaia_companion::upnp_dlna::servers_json(&servers);

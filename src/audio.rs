@@ -119,6 +119,37 @@ pub fn fill_all_audio_samples(
     crate::audio_spectrum::push_audio_spectrum_samples(out);
 }
 
+static KARPLUS_TRIGGER_HZ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn trigger_karplus_dpad(hour_f: f32, step: usize) {
+    let hz = gaia_audio::karplus::solar_pentatonic_hz(hour_f, step);
+    KARPLUS_TRIGGER_HZ.store(hz.to_bits(), Ordering::Relaxed);
+}
+
+pub fn mix_karplus_into(
+    out: &mut [f32],
+    ks: &mut gaia_audio::karplus::KarplusString,
+    rem: &mut u32,
+) {
+    let trig = KARPLUS_TRIGGER_HZ.swap(0, Ordering::Relaxed);
+    if trig != 0 {
+        let hz = f32::from_bits(trig);
+        ks.trigger(hz, 48_000.0, 0.986);
+        *rem = 14_400; // ~300 ms
+    }
+    if *rem == 0 {
+        return;
+    }
+    let vol = get_master_volume() * 0.14;
+    for s in out.iter_mut() {
+        if *rem == 0 {
+            break;
+        }
+        *s = (*s + ks.next_sample() * vol).clamp(-0.90, 0.90);
+        *rem -= 1;
+    }
+}
+
 #[inline]
 pub fn is_audio_muted() -> bool {
     AUDIO_MUTED.load(Ordering::Relaxed)
@@ -317,6 +348,8 @@ impl HotelAudioEngine {
                     let mut bin_state = crate::binaural_engine::BinauralState::default();
                     let mut dsp_state = crate::room_acoustics::RoomDspState::default();
                     let mut mod_state = crate::mod_tracker::ModTrackerState::default();
+                    let mut karplus = gaia_audio::karplus::KarplusString::new();
+                    let mut karplus_rem: u32 = 0;
                     move |_stream, data, num_frames| {
                         let out = unsafe {
                             std::slice::from_raw_parts_mut(data as *mut f32, num_frames as usize)
@@ -331,6 +364,7 @@ impl HotelAudioEngine {
                             &mut dsp_state,
                             &mut mod_state,
                         );
+                        mix_karplus_into(out, &mut karplus, &mut karplus_rem);
                         AudioCallbackResult::Continue
                     }
                 }))

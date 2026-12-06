@@ -4,9 +4,22 @@
 use glow::HasContext;
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 static RAM_ONLY_LOCK: AtomicBool = AtomicBool::new(false);
+static BINARY_CACHE_CAP: AtomicU8 = AtomicU8::new(0); // 0=inconnu, 1=supporte, 2=fallback standard
+
+pub unsafe fn detect_binary_cache_support(gl: &glow::Context) -> bool {
+    let cur = BINARY_CACHE_CAP.load(Ordering::Relaxed);
+    if cur != 0 {
+        return cur == 1;
+    }
+    let n = gl.get_parameter_i32(glow::NUM_PROGRAM_BINARY_FORMATS);
+    let ok = n > 0;
+    BINARY_CACHE_CAP.store(if ok { 1 } else { 2 }, Ordering::Relaxed);
+    log::info!("GAIA-GPU-CAP : NUM_PROGRAM_BINARY_FORMATS={} (binary_cache={})", n, ok);
+    ok
+}
 
 pub fn set_ram_only_lock(enabled: bool) {
     RAM_ONLY_LOCK.store(enabled, Ordering::SeqCst);
@@ -53,19 +66,23 @@ pub unsafe fn load_or_compile_cached_program(
     let hash = fnv1a_hash(vs_src, fs_src, &gl_renderer, &gl_version);
     let cache_path = format!("{}/{}_{:016x}.bin", cache_dir, cache_name, hash);
 
-    // 1. Tentative de chargement direct du binaire PowerVR (< 1 ms)
-    if let Ok(raw) = fs::read(&cache_path) {
-        if raw.len() > 4 {
-            let format = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
-            let buffer = raw[4..].to_vec();
-            if let Ok(prog) = gl.create_program() {
-                let pb = glow::ProgramBinary { format, buffer };
-                gl.program_binary(prog, &pb);
-                if gl.get_program_link_status(prog) {
-                    log::info!("GAIA-SHADER-CACHE : '{}' chargé depuis binaire ({} o)", cache_name, pb.buffer.len());
-                    return prog;
+    let bin_supported = detect_binary_cache_support(gl);
+
+    // 1. Tentative de chargement direct du binaire GPU (< 1 ms) si supporte
+    if bin_supported {
+        if let Ok(raw) = fs::read(&cache_path) {
+            if raw.len() > 4 {
+                let format = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+                let buffer = raw[4..].to_vec();
+                if let Ok(prog) = gl.create_program() {
+                    let pb = glow::ProgramBinary { format, buffer };
+                    gl.program_binary(prog, &pb);
+                    if gl.get_program_link_status(prog) {
+                        log::info!("GAIA-SHADER-CACHE : '{}' chargé depuis binaire ({} o)", cache_name, pb.buffer.len());
+                        return prog;
+                    }
+                    gl.delete_program(prog);
                 }
-                gl.delete_program(prog);
             }
         }
     }
@@ -99,7 +116,9 @@ pub unsafe fn load_or_compile_cached_program(
     let prog = gl.create_program().expect("prog");
     gl.attach_shader(prog, vs);
     gl.attach_shader(prog, fs);
-    gl.program_binary_retrievable_hint(prog, true);
+    if bin_supported {
+        gl.program_binary_retrievable_hint(prog, true);
+    }
     gl.link_program(prog);
     gl.delete_shader(vs);
     gl.delete_shader(fs);
@@ -109,8 +128,8 @@ pub unsafe fn load_or_compile_cached_program(
         log::error!("GAIA-SHADER-LINK-FAIL in '{}': {}", cache_name, link_log);
     }
 
-    // 3. Sauvegarde du binaire PowerVR si le mode RAM-Only n'est pas verrouillé
-    if !is_ram_only_lock() && gl.get_program_link_status(prog) {
+    // 3. Sauvegarde du binaire GPU si supporte et mode RAM-Only non verrouillé
+    if bin_supported && !is_ram_only_lock() && gl.get_program_link_status(prog) {
         if let Some(pb) = gl.get_program_binary(prog) {
             if !pb.buffer.is_empty() && fs::create_dir_all(cache_dir).is_ok() {
                 let mut out = Vec::with_capacity(4 + pb.buffer.len());

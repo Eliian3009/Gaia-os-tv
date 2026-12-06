@@ -1705,6 +1705,12 @@ impl GaiaApp {
         self.idle_watcher.notify_remote_input();
         self.shell.notify_activity();
 
+        if (19..=22).contains(&key_code) {
+            let off = crate::city_config::get().utc_offset_hours();
+            let hf = crate::day_cycle::compute_real_day_atmosphere(off, 0.0).hour_f;
+            crate::audio::trigger_karplus_dpad(hf, (key_code as usize) + self.shell.selected_tile);
+        }
+
         if self.shell.dev_console.push_key(key_code) {
             let open = gaia_core::dev_console::is_open();
             crate::ring_log::push_log(

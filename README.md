@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **90/90 passés** (`45 + 14 + 3 + 26 + 2`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **93/93 passés** (`45 + 16 + 3 + 26 + 3`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
 
 ---
 
@@ -84,7 +84,7 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 |---|---|
 | Modules Rust actifs | **76 déclarés**, 77 fichiers `.rs`, ~34 000 lignes |
 | `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** |
-| `cargo test --workspace` | **90/90 passés**, 0 échec (`45 + 14 + 3 + 26 + 2`) |
+| `cargo test --workspace` | **93/93 passés**, 0 échec (`45 + 16 + 3 + 26 + 3`) |
 | Nouveaux modules (`gaia-core` / `companion`) | **`i18n` (FR/EN)**, **`onboarding`**, **`dev_console` (Konami)**, **`stutter_guard`**, **`upnp_dlna`** |
 | Endpoints `:8080` récents | `/api/prefs`, `/api/cast` (+ PWA `share_target`), `/api/dlna`, `/api/diag`, `/diag`, `/gamepad` |
 | Build release / APK | `BUILD SUCCESSFUL` (`build_and_deploy.ps1`) |
@@ -302,6 +302,20 @@ curl http://<TV_IP>:8080/api/health
 | **S2.5** | Indicateur PSS/temp discret dans le HUD (`read_hud_telemetry_cached`) | ✅ livré et vérifié |
 
 La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée**.
+
+### 🚀 Roadmap S3 & S4 (Multi-TV, Rendu Vivant & Souveraineté Locale)
+
+| Phase | Contenu | État |
+|---|---|---|
+| S3.1 | Validation physique `arm64-v8a` & APK signé (GitHub Secrets) | ⬜ |
+| **S3.2** | Fallback GPU dynamique si `NUM_PROGRAM_BINARY_FORMATS == 0` (`shader_cache.rs`) | ✅ livré |
+| **S3.3** | Save State Visualizer RetroArch (`crates/gaia-retro/src/save_states.rs`, `GET /api/saves`) | ✅ livré |
+| **S3.4** | Météo shader dynamique pluie + neige (`upload_weather`) | ✅ livré |
+| **S3.5** | Sonification Karplus-Strong pentatonique live sur D-Pad (`karplus.rs` + AAudio) | ✅ livré |
+| S4.1 | WebSocket temps réel `:8080/ws` (RFC 6455 pur `std::net`) | ⬜ |
+| S4.2 | Navigation UPnP/DLNA complète (`ContentDirectory:Browse`) | ⬜ |
+| S4.3 | Rituels locaux & Focus prédictif (Markov 16×16) | ⬜ |
+| S4.4 | Réveil CEC depuis Standby (`AlarmManager` + One Touch Play) | ⬜ |
 
 ---
 

@@ -2929,7 +2929,7 @@ pub unsafe fn render_live_home_ui(
         gl.use_program(Some(pipe.glass_prog));
         gl.active_texture(glow::TEXTURE0);
         gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
-        pipe.glass_u.upload_weather(gl, t, weather_rain, 0.0);
+        pipe.glass_u.upload_weather(gl, t, weather_rain, weather_snow);
         let sel_tile = &BENTO_TILES[sel];
         let sel_rect = crate::tile_config::effective_rect(sel);
         let [px, py, pw, ph] = pipe.liquid_pill.update(
@@ -4486,7 +4486,7 @@ pub unsafe fn render_live_home_ui(
         gl.use_program(Some(pipe.glass_prog));
         gl.active_texture(glow::TEXTURE0);
         gl.bind_texture(glow::TEXTURE_2D, Some(pipe.bento.blur_tex[0]));
-        pipe.glass_u.upload_weather(gl, t, weather_rain, 0.0);
+        pipe.glass_u.upload_weather(gl, t, weather_rain, weather_snow);
         let sel_tile = &BENTO_TILES[sel];
         let sel_rect = crate::tile_config::effective_rect(sel);
         let [px, py, pw, ph] = pipe.liquid_pill.update(

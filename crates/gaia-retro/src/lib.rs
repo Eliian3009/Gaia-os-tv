@@ -3,3 +3,4 @@
 
 pub mod app_grid;
 pub mod libretro_bridge;
+pub mod save_states;
