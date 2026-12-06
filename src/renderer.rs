@@ -4771,11 +4771,13 @@ pub unsafe fn render_large_glass_folder_modal(
                 let lift = if i == sel { 6.0 * sy } else { 0.0 };
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
-                draw_glass_card(batcher, x, y, cw, ch, 16.0 * sy, i == sel, app.accent_rgb);
+                let avail = crate::folders::is_video_app_available(i);
+                let card_accent = if avail { app.accent_rgb } else { [0.24, 0.26, 0.30] };
+                draw_glass_card(batcher, x, y, cw, ch, 16.0 * sy, i == sel, card_accent);
 
                 let bx = x + cw - 88.0 * sx;
                 let by = y + 12.0 * sy;
-                draw_glass_card(batcher, bx, by, 74.0 * sx, 21.0 * sy, 8.0 * sy, i == sel, app.accent_rgb);
+                draw_glass_card(batcher, bx, by, 74.0 * sx, 21.0 * sy, 8.0 * sy, i == sel, card_accent);
             }
 
             // 2. Icônes des applications vidéo proportionnées (72×72 à gauche)
@@ -4817,19 +4819,28 @@ pub unsafe fn render_large_glass_folder_modal(
                 let lift = if i == sel { 6.0 * sy } else { 0.0 };
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
-                let tag = VIDEO_TAGS[i.min(5)];
+                let avail = crate::folders::is_video_app_available(i);
+                let tag = if avail { VIDEO_TAGS[i.min(5)] } else { "ABSENT" };
+                let tag_col = if avail {
+                    [app.accent_rgb[0], app.accent_rgb[1], app.accent_rgb[2], 0.98]
+                } else {
+                    [0.60, 0.64, 0.70, 0.72]
+                };
+                let title_a = if avail { 0.98 } else { 0.52 };
 
                 let bx = x + cw - 88.0 * sx;
                 let bw = 74.0 * sx;
                 let by = y + 12.0 * sy;
                 let bh = 21.0 * sy;
                 let tw = fonts.measure_text(tag, 12.5 * sy);
-                fonts.queue_text(tag, bx + (bw - tw) * 0.5, by + (bh - 12.5 * sy) * 0.5, 12.5 * sy, vp_w, vp_h, [app.accent_rgb[0], app.accent_rgb[1], app.accent_rgb[2], 0.98]);
+                fonts.queue_text(tag, bx + (bw - tw) * 0.5, by + (bh - 12.5 * sy) * 0.5, 12.5 * sy, vp_w, vp_h, tag_col);
 
-                fonts.queue_text(app.title, x + 102.0 * sx, y + 44.0 * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-                fonts.queue_text(app.subtitle, x + 102.0 * sx, y + 74.0 * sy, 13.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.92, 0.85]);
+                fonts.queue_text(app.title, x + 102.0 * sx, y + 44.0 * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, title_a]);
+                fonts.queue_text(app.subtitle, x + 102.0 * sx, y + 74.0 * sy, 13.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.92, title_a * 0.85]);
 
-                if i == sel {
+                if !avail {
+                    fonts.queue_text("NON INSTALLE", x + 102.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.58, 0.62, 0.68, 0.75]);
+                } else if i == sel {
                     fonts.queue_text(">> [OK] LANCER <<", x + 102.0 * sx, y + ch - 26.0 * sy, 13.5 * sy, vp_w, vp_h, [app.accent_rgb[0] * 0.45 + 0.55, app.accent_rgb[1] * 0.45 + 0.55, app.accent_rgb[2] * 0.45 + 0.55, 1.0]);
                 } else {
                     let status = match i {

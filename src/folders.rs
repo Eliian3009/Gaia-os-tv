@@ -493,3 +493,59 @@ impl FolderNavigationState {
         }
     }
 }
+
+
+pub fn compute_video_availability_mask(installed: &[(String, String)]) -> u8 {
+    if installed.is_empty() {
+        return 0x3F;
+    }
+    let mut mask = 0u8;
+    for (i, app) in VIDEO_APPS.iter().enumerate() {
+        let found = app.package_target.split(',').any(|cand| {
+            let c = cand.trim();
+            !c.is_empty() && installed.iter().any(|(_, pkg)| pkg.eq_ignore_ascii_case(c))
+        });
+        if found {
+            mask |= 1u8 << i;
+        }
+    }
+    mask
+}
+
+static VIDEO_AVAIL_MASK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0x3F);
+
+pub fn refresh_video_availability_mask() {
+    let installed = crate::jni_bridge::get_installed_apps_snapshot();
+    let mask = compute_video_availability_mask(&installed);
+    VIDEO_AVAIL_MASK.store(mask, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[inline]
+pub fn is_video_app_available(idx: usize) -> bool {
+    if idx >= VIDEO_APPS.len() {
+        return false;
+    }
+    (VIDEO_AVAIL_MASK.load(std::sync::atomic::Ordering::Relaxed) & (1u8 << idx)) != 0
+}
+
+#[cfg(test)]
+mod s2_tests {
+    use super::*;
+
+    #[test]
+    fn test_s2_4_video_availability_mask() {
+        assert_eq!(compute_video_availability_mask(&[]), 0x3F);
+        let installed = vec![
+            ("Netflix".to_string(), "com.netflix.ninja".to_string()),
+            ("SmartTube".to_string(), "org.smarttube.stable".to_string()),
+            ("Spotify".to_string(), "com.spotify.tv.android".to_string()),
+        ];
+        let m = compute_video_availability_mask(&installed);
+        assert_eq!(m & (1 << 0), 1 << 0);
+        assert_eq!(m & (1 << 1), 1 << 1);
+        assert_eq!(m & (1 << 2), 0);
+        assert_eq!(m & (1 << 3), 0);
+        assert_eq!(m & (1 << 4), 1 << 4);
+        assert_eq!(m & (1 << 5), 0);
+    }
+}

@@ -828,6 +828,7 @@ impl AppShellState {
         match self.selected_tile {
             0 => {
                 // Videos : Dossier Vidéos (Bento 0)
+                crate::folders::refresh_video_availability_mask();
                 self.folders.open(ActiveFolderKind::Video);
                 self.focus_energy = 1.0;
                 LaunchTarget::None

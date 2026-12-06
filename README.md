@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **89/89 passés** (`44 + 14 + 3 + 26 + 2`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **90/90 passés** (`45 + 14 + 3 + 26 + 2`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
 
 ---
 
@@ -84,7 +84,7 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 |---|---|
 | Modules Rust actifs | **76 déclarés**, 77 fichiers `.rs`, ~34 000 lignes |
 | `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** |
-| `cargo test --workspace` | **89/89 passés**, 0 échec (`44 + 14 + 3 + 26 + 2`) |
+| `cargo test --workspace` | **90/90 passés**, 0 échec (`45 + 14 + 3 + 26 + 2`) |
 | Nouveaux modules (`gaia-core` / `companion`) | **`i18n` (FR/EN)**, **`onboarding`**, **`dev_console` (Konami)**, **`stutter_guard`**, **`upnp_dlna`** |
 | Endpoints `:8080` récents | `/api/prefs`, `/api/cast` (+ PWA `share_target`), `/api/dlna`, `/api/diag`, `/diag`, `/gamepad` |
 | Build release / APK | `BUILD SUCCESSFUL` (`build_and_deploy.ps1`) |
@@ -296,12 +296,12 @@ curl http://192.168.2.16:8080/api/health
 | Phase | Contenu | État |
 |---|---|---|
 | **S2.1** | Persistance `last_target` + `GET /resume` | ✅ livré et vérifié |
-| S2.2 | Tampon fixe 5 actions récentes | ⬜ |
-| S2.3 | Bascule circadienne automatique | ⬜ |
-| S2.4 | Test de disponibilité avant lancement (cube grisé) | ⬜ |
-| S2.5 | Indicateur PSS/temp discret dans le HUD | ⬜ |
+| **S2.2** | Tampon fixe 5 actions récentes (`recent_targets.txt` + `/api/recent`) | ✅ livré et vérifié |
+| **S2.3** | Bascule circadienne automatique (`gaia_auto_night` + `set_auto_night_active`) | ✅ livré et vérifié |
+| **S2.4** | Test de disponibilité avant lancement (cube grisé `ABSENT` via `PackageManager`) | ✅ livré et vérifié |
+| **S2.5** | Indicateur PSS/temp discret dans le HUD (`read_hud_telemetry_cached`) | ✅ livré et vérifié |
 
-La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée** : S2.2 à S2.5 nécessitent un cadrage UI avant modification.
+La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée**.
 
 ---
 
