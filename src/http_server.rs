@@ -411,7 +411,7 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
-            else if req_str.contains("GET /api/diag") {
+            else if req_str.contains("GET /api/diag ") || req_str.contains("GET /api/diag\r") {
                 use std::sync::atomic::Ordering;
                 let frame_ms = gaia_core::stutter_guard::LAST_FRAME_MS_X10.load(Ordering::Relaxed) as f32 / 10.0;
                 let eco = gaia_core::stutter_guard::ECO_VRAM_AUTO.load(Ordering::Relaxed);
