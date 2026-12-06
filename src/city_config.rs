@@ -61,7 +61,11 @@ impl CityConfig {
     pub fn utc_offset_hours(&self) -> i64 {
         match self.tz() {
             "America/Toronto" | "America/Montreal" | "America/New_York" => -5,
-            "Europe/Paris" | "Europe/Brussels" | "Europe/Madrid" => 1,
+            "America/Chicago" | "America/Mexico_City" => -6,
+            "America/Denver" => -7,
+            "America/Los_Angeles" | "America/Vancouver" => -8,
+            "Europe/Paris" | "Europe/Brussels" | "Europe/Madrid" | "Europe/Zurich"
+            | "Europe/Berlin" | "Europe/Rome" | "Europe/Amsterdam" | "Africa/Casablanca" => 1,
             "Europe/London" => 0,
             "Asia/Tokyo" => 9,
             _ => (self.lon / 15.0).round() as i64,

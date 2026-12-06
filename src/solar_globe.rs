@@ -125,9 +125,9 @@ pub struct PlanetEphemeris {
 
 #[inline]
 pub fn iss_altitude_quebec_deg(iss_dir: [f32; 3]) -> f32 {
-    // Vecteur unitaire ECEF de Québec (46.8139° N, -71.2080° W)
-    let lat = 46.8139f32.to_radians();
-    let lon = (-71.2080f32).to_radians();
+    let city = crate::city_config::get();
+    let lat = city.lat.to_radians();
+    let lon = city.lon.to_radians();
     let q = [lat.cos() * lon.cos(), lat.sin(), lat.cos() * lon.sin()];
     // Rayon orbital ISS ~1.064 R_T
     let dx = iss_dir[0] * 1.064 - q[0];
