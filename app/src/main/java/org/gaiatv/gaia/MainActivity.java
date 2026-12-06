@@ -315,6 +315,7 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    private android.media.audiofx.DynamicsProcessing globalDynProc = null;
     private final Object weatherLock = new Object();
 
     private void startLiveWeatherWorker() {
@@ -1416,6 +1417,19 @@ public class MainActivity extends NativeActivity {
                             Log.i(TAG, "GAIA-ALARM -> programmé à " + val);
                         }
                     }
+                }
+            } else if (rawCmd.startsWith("NIGHT_DRC:")) {
+                boolean enable = rawCmd.endsWith("ON");
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 28) {
+                        if (globalDynProc == null) {
+                            globalDynProc = new android.media.audiofx.DynamicsProcessing(0);
+                        }
+                        globalDynProc.setEnabled(enable);
+                        Log.i(TAG, "GAIA-AUDIO-DRC -> global DynamicsProcessing=" + enable);
+                    }
+                } catch (Throwable e) {
+                    Log.w(TAG, "DynamicsProcessing session 0 indisponible: " + e.getMessage());
                 }
             } else if (rawCmd.equals("WX_REFRESH")) {
                 synchronized (weatherLock) { weatherLock.notifyAll(); }

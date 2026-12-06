@@ -120,6 +120,7 @@ pub fn fill_all_audio_samples(
 }
 
 static KARPLUS_TRIGGER_HZ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static SILENCE_AUTO_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn trigger_karplus_dpad(hour_f: f32, step: usize) {
     let hz = gaia_audio::karplus::solar_pentatonic_hz(hour_f, step);
@@ -350,6 +351,7 @@ impl HotelAudioEngine {
                     let mut mod_state = crate::mod_tracker::ModTrackerState::default();
                     let mut karplus = gaia_audio::karplus::KarplusString::new();
                     let mut karplus_rem: u32 = 0;
+                    let mut silence_det = gaia_audio::content_dsp::SilenceDetector::new(0.002, 900, 48_000);
                     move |_stream, data, num_frames| {
                         let out = unsafe {
                             std::slice::from_raw_parts_mut(data as *mut f32, num_frames as usize)
@@ -365,6 +367,9 @@ impl HotelAudioEngine {
                             &mut mod_state,
                         );
                         mix_karplus_into(out, &mut karplus, &mut karplus_rem);
+                        if silence_det.process(out) {
+                            SILENCE_AUTO_PAUSED.store(true, Ordering::Relaxed);
+                        }
                         AudioCallbackResult::Continue
                     }
                 }))

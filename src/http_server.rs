@@ -546,6 +546,76 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if let Some(pos) = req_str.find("GET /api/audio/content?") {
+                let line = req_str[pos + 23..].lines().next().unwrap_or("");
+                let hint = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("hint="))
+                    .unwrap_or("");
+                let dec = crate::city_config::url_decode(hint);
+                let prof = gaia_audio::content_dsp::ContentEqProfile::from_hint(&dec);
+                match prof {
+                    gaia_audio::content_dsp::ContentEqProfile::Cinema => {
+                        crate::convars::apply_convar("gaia_eq", "1");
+                        crate::convars::apply_convar("gaia_virtual_bass", "1");
+                    }
+                    gaia_audio::content_dsp::ContentEqProfile::Speech => {
+                        crate::convars::apply_convar("gaia_eq", "2");
+                        crate::convars::apply_convar("gaia_virtual_bass", "0");
+                    }
+                    gaia_audio::content_dsp::ContentEqProfile::Retro8Bit => {
+                        crate::convars::apply_convar("gaia_eq", "3");
+                        crate::convars::apply_convar("gaia_virtual_bass", "0");
+                    }
+                    gaia_audio::content_dsp::ContentEqProfile::Standard => {
+                        crate::convars::apply_convar("gaia_eq", "0");
+                    }
+                }
+                let json = format!("{{\"ok\":true,\"profile\":\"{}\"}}", prof.label());
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/audio/sweep") {
+                crate::audio::trigger_karplus_dpad(12.0, 2);
+                let json = "{\"ok\":true,\"sweep\":\"karplus_48k\"}";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/audio/global_drc?") {
+                let line = req_str[pos + 26..].lines().next().unwrap_or("");
+                let on = line.contains("on=1");
+                if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                    q.push_back(if on { "NIGHT_DRC:ON" } else { "NIGHT_DRC:OFF" }.to_string());
+                }
+                crate::convars::apply_convar("gaia_drc", if on { "1" } else { "0" });
+                let json = format!("{{\"ok\":true,\"global_drc\":{}}}", on);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/audio/status") {
+                let sil = crate::audio::SILENCE_AUTO_PAUSED.load(Ordering::Relaxed);
+                let drc = crate::room_acoustics::DRC_NIGHT_ACTIVE.load(Ordering::Relaxed);
+                let vb = crate::room_acoustics::VIRTUAL_BASS_ACTIVE.load(Ordering::Relaxed);
+                let eq = crate::room_acoustics::get_eq_profile().label();
+                let json = format!("{{\"silence_auto_paused\":{},\"drc\":{},\"vbass\":{},\"eq\":\"{}\"}}", sil, drc, vb, eq);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/ritual ") || req_str.contains("GET /api/ritual\r") {
                 let pred = crate::app_shell::PREDICTED_TILE.load(Ordering::Relaxed);
                 let json = format!("{{\"predicted_tile\":{},\"rituals\":[\"cinema\",\"night\",\"gaming\"]}}", pred);
