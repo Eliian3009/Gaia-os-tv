@@ -314,8 +314,8 @@ La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée**.
 | **S3.5** | Sonification Karplus-Strong pentatonique live sur D-Pad (`karplus.rs` + AAudio) | ✅ livré |
 | **S4.1** | WebSocket temps réel `:8080/ws` (`ws_rfc6455.rs` + `/gamepad` < 15 ms + PIN) | ✅ livré |
 | **S4.2** | Navigation UPnP/DLNA complète (`dlna_browse.rs`, `/api/dlna/browse` + Cast) | ✅ livré |
-| S4.3 | Rituels locaux & Focus prédictif Markov 16×16 (`crates/gaia-core/src/rituals.rs`) | 🧩 Modulaire |
-| S4.4 | Réveil CEC depuis Standby (`AlarmManager` + One Touch Play) | ⬜ |
+| **S4.3** | Rituels locaux & Focus prédictif Markov 16×16 (`rituals.rs`, `/api/ritual`) | ✅ livré |
+| **S4.4** | Réveil CEC depuis Standby (`AlarmManager` + `/api/alarm`) | ✅ livré |
 | S5–S6 | Audio contenu/silence (`content_dsp.rs`), Patine (`patina_overscan.rs`), Validateur shader (`shader_guard.rs`) | 🧩 Modulaire |
 | S7–S9 | Freedoom (`freedoom_pack.rs`), Local Drop/EXIF (`local_drop.rs`), Règles & Overscan | 🧩 Modulaire |
 | S10 | Validation `arm64-v8a`, CI émulateur `x86_64`, Mode Kiosque/PIN, `v1.0.0` | ⬜ |

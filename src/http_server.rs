@@ -509,6 +509,87 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if let Some(pos) = req_str.find("GET /api/ritual/run?") {
+                let line = req_str[pos + 20..].lines().next().unwrap_or("");
+                let name = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("name="))
+                    .unwrap_or("cinema");
+                match name {
+                    "gaming" => {
+                        #[cfg(target_os = "android")]
+                        crate::wol::wake_target_pc();
+                        crate::convars::apply_convar("gaia_target_fps", "60");
+                        crate::convars::apply_convar("gaia_drc", "0");
+                        crate::notif_toast::push("⚡ Rituel Gaming activé", crate::notif_toast::NotifKind::Success);
+                    }
+                    "night" => {
+                        crate::convars::apply_convar("gaia_drc", "1");
+                        crate::convars::apply_convar("gaia_music", "1");
+                        crate::convars::apply_convar("gaia_target_fps", "30");
+                        crate::notif_toast::push("🌙 Rituel Nuit activé", crate::notif_toast::NotifKind::Info);
+                    }
+                    _ => {
+                        #[cfg(target_os = "android")]
+                        crate::wol::wake_target_pc();
+                        crate::convars::apply_convar("gaia_eq", "2");
+                        crate::convars::apply_convar("gaia_virtual_bass", "1");
+                        crate::convars::apply_convar("gaia_ambilight", "1");
+                        crate::notif_toast::push("🎬 Rituel Cinéma activé", crate::notif_toast::NotifKind::Success);
+                    }
+                }
+                crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 301, "Ritual executed");
+                let json = format!("{{\"ok\":true,\"ritual\":\"{}\"}}", name.replace('"', ""));
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/ritual ") || req_str.contains("GET /api/ritual\r") {
+                let pred = crate::app_shell::PREDICTED_TILE.load(Ordering::Relaxed);
+                let json = format!("{{\"predicted_tile\":{},\"rituals\":[\"cinema\",\"night\",\"gaming\"]}}", pred);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/alarm?") {
+                let line = req_str[pos + 15..].lines().next().unwrap_or("");
+                let tval = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("time="))
+                    .unwrap_or("off");
+                let dec = crate::city_config::url_decode(tval);
+                let ok = if dec.eq_ignore_ascii_case("off") {
+                    if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                        q.push_back("ALARM:OFF".to_string());
+                    }
+                    crate::notif_toast::push("⏰ Réveil annulé", crate::notif_toast::NotifKind::Info);
+                    true
+                } else if let Some((hh, mm)) = dec.split_once(':') {
+                    match (hh.parse::<u8>(), mm.parse::<u8>()) {
+                        (Ok(h), Ok(m)) if h < 24 && m < 60 => {
+                            if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                                q.push_back(format!("ALARM:{:02}:{:02}", h, m));
+                            }
+                            crate::notif_toast::push(&format!("⏰ Réveil programmé {:02}:{:02}", h, m), crate::notif_toast::NotifKind::Success);
+                            true
+                        }
+                        _ => false,
+                    }
+                } else {
+                    false
+                };
+                let json = format!("{{\"ok\":{},\"time\":\"{}\"}}", ok, dec.replace('"', ""));
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/rules/eval") {
                 let off = crate::city_config::get().utc_offset_hours();
                 let hf = crate::day_cycle::compute_real_day_atmosphere(off, 0.0).hour_f;

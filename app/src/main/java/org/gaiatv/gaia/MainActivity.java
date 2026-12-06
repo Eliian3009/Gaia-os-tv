@@ -1386,6 +1386,37 @@ public class MainActivity extends NativeActivity {
                         }
                     }, "gaia-dl-wad").start();
                 }
+            } else if (rawCmd.startsWith("ALARM:")) {
+                String val = rawCmd.substring(6).trim();
+                android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                Intent wakeIntent = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE;
+                android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 4242, wakeIntent, flags);
+                if (am != null) {
+                    if ("OFF".equalsIgnoreCase(val)) {
+                        am.cancel(pi);
+                        Log.i(TAG, "GAIA-ALARM -> annulé");
+                    } else {
+                        String[] hm = val.split(":");
+                        if (hm.length == 2) {
+                            int h = Integer.parseInt(hm[0]);
+                            int m = Integer.parseInt(hm[1]);
+                            java.util.Calendar cal = java.util.Calendar.getInstance();
+                            cal.set(java.util.Calendar.HOUR_OF_DAY, h);
+                            cal.set(java.util.Calendar.MINUTE, m);
+                            cal.set(java.util.Calendar.SECOND, 0);
+                            if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
+                                cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+                            }
+                            try {
+                                am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
+                            } catch (SecurityException se) {
+                                am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
+                            }
+                            Log.i(TAG, "GAIA-ALARM -> programmé à " + val);
+                        }
+                    }
+                }
             } else if (rawCmd.equals("WX_REFRESH")) {
                 synchronized (weatherLock) { weatherLock.notifyAll(); }
                 Log.i(TAG, "GAIA-WEATHER -> refresh immédiat déclenché");

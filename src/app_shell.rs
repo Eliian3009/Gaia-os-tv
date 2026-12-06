@@ -10,6 +10,8 @@ use crate::spatial_os::LaunchTarget;
 use crate::folders::{ActiveFolderKind, FolderNavigationState};
 use crate::calendar_weather::CalendarWeatherState;
 
+pub static PREDICTED_TILE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewMode {
     HomeGrid,
@@ -367,6 +369,7 @@ pub struct AppShellState {
     pub prev_view_mode: ViewMode,
     pub prev_solar_active: bool,
     pub ink_fade: f32,
+    pub markov: gaia_core::rituals::MarkovPredictor,
 }
 
 impl Default for AppShellState {
@@ -424,6 +427,7 @@ impl Default for AppShellState {
             prev_view_mode: ViewMode::HomeGrid,
             prev_solar_active: false,
             ink_fade: 0.0,
+            markov: gaia_core::rituals::MarkovPredictor::new(),
         }
     }
 }
@@ -698,7 +702,11 @@ impl AppShellState {
                 let next = crate::tile_config::navigate_bento_custom(self.selected_tile, crate::bento_layout::Dir::Up);
                 if next == self.selected_tile {
                     // Rangée 1 (0,1,2) → header ; rangée 2 (5,6,7) → rangée 1
-                    match self.selected_tile {
+                    self.markov.record_transition(self.selected_tile);
+        let pred = self.markov.predict_next(self.selected_tile).unwrap_or(0);
+        PREDICTED_TILE.store(pred, std::sync::atomic::Ordering::Relaxed);
+
+        match self.selected_tile {
                         5 => self.selected_tile = 0, // GAIA Modules → Vidéos
                         6 => self.selected_tile = 1, // Paramètres → Jeux
                         7 => self.selected_tile = 2, // Apps → Sources TV
@@ -840,6 +848,10 @@ impl AppShellState {
                 return LaunchTarget::None;
             }
         }
+
+        self.markov.record_transition(self.selected_tile);
+        let pred = self.markov.predict_next(self.selected_tile).unwrap_or(0);
+        PREDICTED_TILE.store(pred, std::sync::atomic::Ordering::Relaxed);
 
         match self.selected_tile {
             0 => {
