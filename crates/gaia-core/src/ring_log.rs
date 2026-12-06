@@ -245,11 +245,11 @@ mod tests {
     #[test]
     fn test_ring_log_pii_sanitization() {
         let mut log = RingLog::new();
-        log.push(2, LogLevel::Info, 42, "Sync user julien.dlh@gmail.com OK");
+        log.push(2, LogLevel::Info, 42, "Sync user alice.demo@example.com OK");
         let mut out = [RingLogEntry::empty(); RING_LOG_CAP];
         log.snapshot_ordered(&mut out);
         let msg = out[0].message_str();
-        assert!(!msg.contains("julien.dlh"), "Email local-part must be masked: {}", msg);
-        assert!(msg.contains("**********@gmail.com"), "Expected masked email: {}", msg);
+        assert!(!msg.contains("alice.demo"), "Email local-part must be masked: {}", msg);
+        assert!(msg.contains("**********@example.com"), "Expected masked email: {}", msg);
     }
 }

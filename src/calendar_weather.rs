@@ -1,4 +1,4 @@
-//! GAIA-TV OS — Module Calendrier Google (julien.dlh@gmail.com) & Météo Québec 3 Jours
+//! GAIA-TV OS — Module Calendrier Google & Météo (3 Jours)
 //! Zéro allocation dynamique par frame, buffers statiques sécurisés.
 
 #[derive(Clone, Copy, Debug)]

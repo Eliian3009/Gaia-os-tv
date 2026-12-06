@@ -6,7 +6,7 @@
 
 // - Colonne Gauche (3 tuiles) : Vidéos, Jeux, TV Inputs
 
-// - Colonne Centre (2 tuiles) : Google Calendar (julien.dlh@gmail.com), Météo Québec (3-day)
+// - Colonne Centre (2 tuiles) : Agenda Multi-Comptes, Météo Locale (3-day)
 
 // - Colonne Droite (3 tuiles) : GAIA OS, Settings, Photos / Veille Zen
 
@@ -270,7 +270,7 @@ void main() {
 
 
 
-        tile_centers[0] = vec2(0.5000, 0.6713); tile_halfs[0] = vec2(0.2344, 0.1759); tile_accents[0] = vec3(0.40, 0.78, 0.98); // Calendar (julien.dlh@gmail.com)
+        tile_centers[0] = vec2(0.5000, 0.6713); tile_halfs[0] = vec2(0.2344, 0.1759); tile_accents[0] = vec3(0.40, 0.78, 0.98); // Calendar
 
         tile_centers[1] = vec2(0.5000, 0.3102); tile_halfs[1] = vec2(0.2344, 0.1481); tile_accents[1] = vec3(0.96, 0.72, 0.32); // Weather (Québec 3-day)
 

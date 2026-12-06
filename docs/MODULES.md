@@ -41,7 +41,7 @@
 | Module | Rôle (extrait du code) | Struct | Fn | Const |
 |---|---|---:|---:|---:|
 | `astro_events` | GAIA-TV OS — Prédicteur d'Événements Astronomiques Offline (100% On-Device) Calcule localement, sans aucun accès réseau, les  | 1 | 3 | 2 |
-| `calendar_weather` | GAIA-TV OS — Module Calendrier Google (julien.dlh@gmail.com) & Météo Québec 3 Jours Zéro allocation dynamique par frame, buff | 3 | 3 | 2 |
+| `calendar_weather` | GAIA-TV OS — Module Calendrier Google & Météo (3 Jours) Zéro allocation dynamique par frame, buff | 3 | 3 | 2 |
 | `chalkboard_news` | GAIA-TV OS — Mode Veille Tableau d'École Sombre ("Écrit à la Craie") 6 Continents · 45 Nouvelles Sélectionnables et Consultab | 5 | 29 | 5 |
 | `day_cycle` | GAIA-TV OS — Cycle Solaire Réel & Saisons sur Québec (46.8139° N, -71.2080° W) Utilise l'heure système réelle, l'éphéméride s | 2 | 4 | 1 |
 | `earth_screensaver` | GAIA-TV OS — Écran de Veille 3D Terre Interactive & Système Solaire (Ray-Sphere Analytique) Raymarching analytique unitaire : | 1 | 3 | 3 |

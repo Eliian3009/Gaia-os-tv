@@ -247,8 +247,9 @@ impl AppDesktop {
                     "HDMI2" => "KEYCODE_TV_INPUT_HDMI_2",
                     _ => "KEYCODE_TV_INPUT_HDMI_3",
                 };
+                let tv_adb = std::env::var("GAIA_TV_ADB").unwrap_or_else(|_| "127.0.0.1:5555".to_string());
                 let _ = std::process::Command::new("adb")
-                    .args(["-s", "192.168.2.16:5555", "shell", "input", "keyevent", code])
+                    .args(["-s", &tv_adb, "shell", "input", "keyevent", code])
                     .spawn();
                 println!("📺 [PC->TV HDMI] Bascule source envoyée : {} ({})", src, code);
             }
@@ -293,7 +294,8 @@ impl AppDesktop {
                         let _ = sock.set_broadcast(true);
                         let wled = [2u8, 2u8, rgb[0], rgb[1], rgb[2]];
                         let _ = sock.send_to(&wled, "255.255.255.255:21324");
-                        let _ = sock.send_to(&wled, "192.168.2.16:21324");
+                        let tv_wled = std::env::var("GAIA_WLED_ADDR").unwrap_or_else(|_| "127.0.0.1:21324".to_string());
+                        let _ = sock.send_to(&wled, &tv_wled);
                     }
                     println!("💡 [PC AMBILIGHT] Profil activé : {} (RGB {:?}) -> UDP 21324", name, rgb);
                     self.state.future.notifications.push(

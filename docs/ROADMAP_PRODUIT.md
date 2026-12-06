@@ -17,7 +17,7 @@ La TV est restée sur `org.smarttube.stable` pendant toute la session (choix de 
 Quand GAIA est au premier plan :
 1. `bash scripts/verify_local.sh` → check + gate mémoire + git propre.
 2. Déployer l'APK courant (contient axes 1 et 3) puis 20 cycles `am force-stop` + `am start`.
-3. `curl http://192.168.2.16:8080/api/health` → vérifier le JSON.
+3. `curl http://<TV_IP>:8080/api/health` → vérifier le JSON.
 4. `bash scripts/check_crossfade.sh` → comparer deux captures.
 5. Alors seulement : axes 4 et 5, avec mesures.
 

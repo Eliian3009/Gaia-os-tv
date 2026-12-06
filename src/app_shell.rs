@@ -1,6 +1,6 @@
 //! GAIA-TV OS — Architecture Unifiée Salon Sumi-e & Ardoise Zen (8 Tuiles Objectif)
 //! - Colonne Gauche (3 tuiles) : Vidéos, Jeux, TV Inputs
-//! - Colonne Centre (2 tuiles) : Google Calendar (julien.dlh@gmail.com), Météo Québec (3-day)
+//! - Colonne Centre (2 tuiles) : Agenda Multi-Comptes, Météo Locale (3-day)
 //! - Colonne Droite (3 tuiles) : GAIA OS, Settings, Photos / Veille Zen
 //!   0 allocation dynamique dans la boucle de rendu, 0 discard dans les shaders.
 

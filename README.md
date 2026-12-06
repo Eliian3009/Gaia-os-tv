@@ -255,13 +255,13 @@ cp target/armv7-linux-androideabi/release/libgaia.so app/src/main/jniLibs/armeab
 gradle.bat assembleDebug --no-daemon
 
 # 4. Déploiement TV
-adb -s 192.168.2.16:5555 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s <TV_IP>:5555 install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am force-stop org.gaiatv.gaia
 adb shell am start -n org.gaiatv.gaia/.MainActivity
 
 # 5. Vérification complète
 ADB=adb bash scripts/verify_local.sh
-curl http://192.168.2.16:8080/api/health
+curl http://<TV_IP>:8080/api/health
 ```
 
 ⚠️ Le linker NDK est un `clang.exe` direct (pas le `.cmd` qui dupplait un guillon). La config est versionnée dans `.cargo/config.toml`.
