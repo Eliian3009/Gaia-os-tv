@@ -217,13 +217,38 @@ pub fn compute_quebec_solar_cycle(secs: i64) -> (usize, usize, f32, f32, u16, f3
     (a, b, hermite, alpha_deg, doy_u16, insolation)
 }
 
-pub fn compute_diurnal_blend(_hour_f: f32) -> (usize, usize, f32) {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let (a, b, w, _, _, _) = compute_quebec_solar_cycle(secs);
-    (a, b, w)
+pub fn compute_diurnal_blend(hour_f: f32) -> (usize, usize, f32) {
+    let h = hour_f.rem_euclid(24.0);
+    let n = DIURNAL_PHASES.len();
+    let mut a = n - 1;
+    for i in 0..n {
+        let ha = DIURNAL_PHASES[i].hour;
+        let mut hb = DIURNAL_PHASES[(i + 1) % n].hour;
+        let mut hc = h;
+        if hb <= ha {
+            hb += 24.0;
+            if hc < ha {
+                hc += 24.0;
+            }
+        }
+        if hc >= ha && hc < hb {
+            a = i;
+            break;
+        }
+    }
+    let b = (a + 1) % n;
+    let ha = DIURNAL_PHASES[a].hour;
+    let mut hb = DIURNAL_PHASES[b].hour;
+    let mut hc = h;
+    if hb <= ha {
+        hb += 24.0;
+        if hc < ha {
+            hc += 24.0;
+        }
+    }
+    let t = ((hc - ha) / (hb - ha).max(1e-4)).clamp(0.0, 1.0);
+    let hermite = t * t * (3.0 - 2.0 * t);
+    (a, b, hermite)
 }
 
 pub fn compute_real_day_atmosphere(utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
@@ -238,7 +263,8 @@ pub fn compute_day_atmosphere_at(secs: i64, utc_offset_hours: i64, cloud_cover_0
     let local_secs = (secs + utc_offset_hours * 3600).rem_euclid(86_400);
     let hour_f = (local_secs as f32) / 3600.0;
 
-    let (idx_a, idx_b, hermite_w, alpha_deg, day_of_year, base_insolation) = compute_quebec_solar_cycle(secs);
+    let (_, _, _, alpha_deg, day_of_year, base_insolation) = compute_quebec_solar_cycle(secs);
+    let (idx_a, idx_b, hermite_w) = compute_diurnal_blend(hour_f);
     let b_rad = 2.0 * std::f32::consts::PI * ((day_of_year as f32) - 81.0) / 365.0;
     let eot_min = 9.87 * (2.0 * b_rad).sin() - 7.53 * b_rad.cos() - 1.5 * b_rad.sin();
     let decl_rad = (23.44 * b_rad.sin()).to_radians();

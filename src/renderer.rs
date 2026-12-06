@@ -2809,30 +2809,6 @@ pub unsafe fn render_live_home_ui(
     let w_snap = crate::live_weather::read_live_weather_snapshot();
     let (_, _, w_cloud_01) = if w_snap.ready { crate::renderer::wmo_to_weather_fx(w_snap.current_wmo) } else { (0.0, 0.0, 0.0) };
     let mut atmo = crate::day_cycle::compute_day_atmosphere_at(now_secs + tour_offset_secs, -5, w_cloud_01);
-    if shell.solar_tour_active {
-        let phase_f = shell.solar_tour_progress.clamp(0.0, 0.9999) * 52.0;
-        let ia = (phase_f.floor() as usize) % 52;
-        let ib = (ia + 1) % 52;
-        let bt = phase_f.fract();
-        let sa = &crate::day_cycle::DIURNAL_PHASES[ia];
-        let sb = &crate::day_cycle::DIURNAL_PHASES[ib];
-        atmo.idx_a = ia;
-        atmo.idx_b = ib;
-        atmo.blend_t = bt;
-        let mut hb = sb.hour;
-        if hb < sa.hour { hb += 24.0; }
-        atmo.hour_f = (sa.hour + (hb - sa.hour) * bt).rem_euclid(24.0);
-        atmo.exposure = sa.exposure + (sb.exposure - sa.exposure) * bt;
-        atmo.sun_pos_uv = [
-            sa.sun_pos_uv[0] + (sb.sun_pos_uv[0] - sa.sun_pos_uv[0]) * bt,
-            sa.sun_pos_uv[1] + (sb.sun_pos_uv[1] - sa.sun_pos_uv[1]) * bt,
-        ];
-        atmo.sun_color = [
-            sa.sun_color[0] + (sb.sun_color[0] - sa.sun_color[0]) * bt,
-            sa.sun_color[1] + (sb.sun_color[1] - sa.sun_color[1]) * bt,
-            sa.sun_color[2] + (sb.sun_color[2] - sa.sun_color[2]) * bt,
-        ];
-    }
     let sleep_dim = if shell.modules90.sleep_timer_secs > 0.0 && shell.modules90.sleep_timer_secs < 60.0 {
         (shell.modules90.sleep_timer_secs / 60.0).clamp(0.18, 1.0)
     } else {
@@ -2928,6 +2904,9 @@ pub unsafe fn render_live_home_ui(
         crate::bento_renderer::get_diurnal_theme() as u32,
         shell.future.settings.color_profile as u8,
         crate::tile_config::version()
+            ^ ((atmo.idx_a as u64) << 32)
+            ^ ((atmo.idx_b as u64) << 39)
+            ^ (((atmo.blend_t * 32.0) as u64) << 45)
             ^ ((crate::vpn_tunnel::get_status().region as u64) << 48)
             ^ ((crate::vpn_tunnel::get_status().state as u64) << 52)
             ^ ((crate::convars::is_hdr10_enabled() as u64) << 56)
