@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **80/80 passés** (`44 + 14 + 2 + 18 + 2`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **89/89 passés** (`44 + 14 + 3 + 26 + 2`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
 
 ---
 
@@ -61,7 +61,7 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 | Exigence | Source dans le projet |
 |---|---|
 | Android TV / Google TV, **API ≥ 31** | `AndroidManifest.xml` : `minSdk 31`, `targetSdk 34`, `LEANBACK_LAUNCHER` |
-| ABI **ARM 32 bits** (`armeabi-v7a`) | `app/build.gradle` : `abiFilters 'armeabi-v7a'` |
+| ABI **ARM 32 & 64 bits** (`armeabi-v7a`, `arm64-v8a`) | `app/build.gradle` : `abiFilters 'armeabi-v7a', 'arm64-v8a'` (CI multi-ABI) |
 | **OpenGL ES 3.0+** | `AndroidManifest.xml` : `glEsVersion 0x00030002` ; shaders GLSL ES 3.0 |
 | Télécommande D-Pad / manette | `MainActivity.java` : `handleKey`, axes joystick |
 | Stockage externe accessible | `/sdcard/Android/data/org.gaiatv.gaia/files/` (KTX, WAD) |
@@ -70,8 +70,8 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 ### ❌ Non validé / à ne pas supposer
 
 - **Android 12, TCL RTD2875P, PowerVR BXE-4-32** : références historiques, **plus présentes sur la TV testée**. Le code ARMv7 reste compilable mais le rendu n'a pas été revérifié sur ce matériel.
-- **Android 10/11, ARM64 (arm64-v8a), x86** : aucun build ni test — les ABI et le NDK sont configurés pour ARMv7 uniquement.
-- **Autres marques (Samsung, LG, Philips…)** : non testées. Le pont JNI et le lanceur HDMI utilisent des chemins propres à TCL (`com.tcl.tvinput`) dans `MainActivity.java` : sur une autre marque, les entrées HDMI devront être adaptées.
+- **Android 10/11, ARM64 (arm64-v8a), x86** : `arm64-v8a` est désormais compilé et packagé en CI GitHub, mais n'a pas encore été mesuré sur TV physique 64 bits.
+- **Autres marques (Sony, Philips, Hisense, Samsung…)** : `HdmiController.java` utilise `TvInputManager` (label + index positionnel) et des profils constructeurs (`tcl`, `sony`, `philips`, `hisense`, `samsung`, `generic`), mais seul le matériel TCL a été validé en réel.
 - **TV sans stockage externe accessible ni ADB** : les 52 KTX du fond évolutif doivent être poussés manuellement ; sans eux, le fond retombe en mode dégradé (d'où le fallback `base_dir` corrigé).
 
 > Règle : un modèle n'est « compatible » que s'il a été réellement déployé et mesuré. Ici, **un seul l'est**.
@@ -84,7 +84,9 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 |---|---|
 | Modules Rust actifs | **76 déclarés**, 77 fichiers `.rs`, ~34 000 lignes |
 | `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** |
-| `cargo test --workspace --lib` | **80/80 passés**, 0 échec |
+| `cargo test --workspace` | **89/89 passés**, 0 échec (`44 + 14 + 3 + 26 + 2`) |
+| Nouveaux modules (`gaia-core` / `companion`) | **`i18n` (FR/EN)**, **`onboarding`**, **`dev_console` (Konami)**, **`stutter_guard`**, **`upnp_dlna`** |
+| Endpoints `:8080` récents | `/api/prefs`, `/api/cast` (+ PWA `share_target`), `/api/dlna`, `/api/diag`, `/diag`, `/gamepad` |
 | Build release / APK | `BUILD SUCCESSFUL` (`build_and_deploy.ps1`) |
 | Stabilité FFI | **20/20 cycles** `am force-stop` + `am start`, 0 `GAIA PANIC FFI` |
 | PSS mesuré sur TV | **103 269 Ko (~100,8 Mo)** (`Native` 9,7 Mo · `Graphics` 60,5 Mo) |
@@ -274,7 +276,7 @@ curl http://192.168.2.16:8080/api/health
 | `scripts/check_memory_gate.sh` | échoue si PSS > 125 Mo ou dérive > 5 % vs baseline ; refuse de mesurer si GAIA n'est pas au premier plan |
 | `scripts/measure_dpad.sh` | latence de touche |
 | `scripts/check_crossfade.sh` | deux captures espacées de 180 s |
-| `.github/workflows/verify.yml` | CI GitHub : `cargo check` + `cargo build --release` ARM |
+| `.github/workflows/verify.yml` | CI GitHub (`main` / `v*`) : `clippy` + `cargo test` + `cargo-ndk` (`armeabi-v7a` & `arm64-v8a`) + APK & Release |
 
 ---
 
