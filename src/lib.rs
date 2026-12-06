@@ -1705,6 +1705,19 @@ impl GaiaApp {
         self.idle_watcher.notify_remote_input();
         self.shell.notify_activity();
 
+        if self.shell.dev_console.push_key(key_code) {
+            let open = gaia_core::dev_console::is_open();
+            crate::ring_log::push_log(
+                crate::ring_log::LogLevel::Info,
+                99,
+                if open { "DevConsole OPEN (Konami)" } else { "DevConsole CLOSED" },
+            );
+            crate::notif_toast::push(
+                if open { "🛠 Console Dev activée" } else { "Console Dev fermée" },
+                crate::notif_toast::NotifKind::Info,
+            );
+        }
+
         if crate::convars::is_audio_blackout() {
             crate::convars::set_audio_blackout(false);
             self.audio.trigger_chime();

@@ -6,5 +6,6 @@ pub mod mdns_responder;
 pub mod mqtt_lite;
 pub mod qr_remote;
 pub mod second_screen;
+pub mod upnp_dlna;
 pub mod web_remote_html;
 pub mod wol;

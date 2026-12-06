@@ -359,6 +359,8 @@ pub struct AppShellState {
     pub sumie_particles: crate::sumie_physics::SumieParticleField,
     pub breathing: crate::breathing_zen::BreathingState,
     pub profiler: crate::frame_profiler::FrameProfiler,
+    pub stutter_guard: gaia_core::stutter_guard::StutterGuard,
+    pub dev_console: gaia_core::dev_console::DevConsoleDetector,
     pub drs: crate::color_grading::DrsScaler,
     pub uptime_secs: f32,
     pub boot_stable_marked: bool,
@@ -411,6 +413,8 @@ impl Default for AppShellState {
             sumie_particles: crate::sumie_physics::SumieParticleField::default(),
             breathing: crate::breathing_zen::BreathingState::default(),
             profiler: crate::frame_profiler::FrameProfiler::default(),
+            stutter_guard: gaia_core::stutter_guard::StutterGuard::default(),
+            dev_console: gaia_core::dev_console::DevConsoleDetector::default(),
             drs: crate::color_grading::DrsScaler::default(),
             uptime_secs: 0.0,
             boot_stable_marked: false,
@@ -465,6 +469,18 @@ impl AppShellState {
             crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 101, "Boot stable 15s (SafeMode OK)");
         }
         self.profiler.record_frame_ms(dt_c * 1000.0);
+        match self.stutter_guard.record_frame(dt_c * 1000.0) {
+            gaia_core::stutter_guard::StutterAction::EnableEcoVram => {
+                crate::ring_log::push_log(crate::ring_log::LogLevel::Warn, 201, "StutterGuard: Eco-VRAM ON (>33ms)");
+            }
+            gaia_core::stutter_guard::StutterAction::RequestTrimMemory => {
+                crate::ring_log::push_log(crate::ring_log::LogLevel::Warn, 202, "StutterGuard: TrimMemory requested");
+            }
+            gaia_core::stutter_guard::StutterAction::Recovered => {
+                crate::ring_log::push_log(crate::ring_log::LogLevel::Info, 203, "StutterGuard: FPS recovered");
+            }
+            gaia_core::stutter_guard::StutterAction::None => {}
+        }
         crate::convars::publish_frame_telemetry(self.profiler.avg_fps(), self.profiler.p99_ms);
         self.drs.update(self.profiler.avg_ms);
         self.breathing.tick(dt_c);

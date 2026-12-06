@@ -1312,6 +1312,28 @@ public class MainActivity extends NativeActivity {
                 }
             } else if (rawCmd.startsWith("WAD:")) {
                 Log.i(TAG, "GAIA-WAD-CMD -> " + rawCmd);
+            } else if (rawCmd.startsWith("CAST:")) {
+                triggerHaptic(28);
+                String url = rawCmd.substring(5).trim();
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (url.contains("youtube.com") || url.contains("youtu.be")) {
+                        String[] ytPkgs = new String[] {
+                            "org.smarttube.stable",
+                            "com.teamsmart.videomanager.tv",
+                            "com.google.android.youtube.tv"
+                        };
+                        for (String pkg : ytPkgs) {
+                            if (getPackageManager().getLaunchIntentForPackage(pkg) != null) {
+                                viewIntent.setPackage(pkg);
+                                break;
+                            }
+                        }
+                    }
+                    startActivity(viewIntent);
+                    Log.i(TAG, "GAIA-CAST-OK -> " + url);
+                }
             } else if (rawCmd.startsWith("VOL:")) {
                 try {
                     int pct = Math.max(0, Math.min(100, Integer.parseInt(rawCmd.substring(4).trim())));

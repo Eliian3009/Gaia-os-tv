@@ -369,6 +369,93 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /manifest.webmanifest") {
+                let mf = r##"{"name":"GAIA-TV Remote","short_name":"GAIA Remote","start_url":"/","display":"standalone","background_color":"#0b0f14","theme_color":"#0b0f14","share_target":{"action":"/api/cast","method":"GET","params":{"url":"url","text":"url"}}}"##;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/manifest+json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    mf.len(), mf
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/cast?") {
+                let line = req_str[pos + 14..].lines().next().unwrap_or("");
+                let raw_u = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("url="))
+                    .unwrap_or("");
+                let dec = crate::city_config::url_decode(raw_u);
+                let ok = (dec.starts_with("http://") || dec.starts_with("https://"))
+                    && !dec.contains('\r')
+                    && !dec.contains('\n');
+                if ok {
+                    if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                        q.push_back(format!("CAST:{}", dec));
+                    }
+                    crate::notif_toast::push("📡 Cast URL reçu", crate::notif_toast::NotifKind::Info);
+                }
+                let json = format!("{{\"ok\":{},\"url\":\"{}\"}}", ok, if ok { dec.replace('"', "") } else { String::new() });
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/dlna") {
+                let servers = gaia_companion::upnp_dlna::discover_media_servers(600);
+                let json = gaia_companion::upnp_dlna::servers_json(&servers);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/diag") {
+                use std::sync::atomic::Ordering;
+                let frame_ms = gaia_core::stutter_guard::LAST_FRAME_MS_X10.load(Ordering::Relaxed) as f32 / 10.0;
+                let eco = gaia_core::stutter_guard::ECO_VRAM_AUTO.load(Ordering::Relaxed);
+                let heals = gaia_core::stutter_guard::STUTTER_HEAL_COUNT.load(Ordering::Relaxed);
+                let trims = gaia_core::stutter_guard::TRIM_MEMORY_REQUESTS.load(Ordering::Relaxed);
+                let dev_open = gaia_core::dev_console::is_open();
+                let logs = crate::ring_log::export_logs_json();
+                let json = format!(
+                    "{{\"frame_ms\":{:.1},\"eco_vram_auto\":{},\"stutter_heal_count\":{},\"trim_memory_requests\":{},\"dev_console_open\":{},\"ring_log\":{}}}",
+                    frame_ms, eco, heals, trims, dev_open, logs
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /diag ") || req_str.contains("GET /diag\r") {
+                use std::sync::atomic::Ordering;
+                let frame_ms = gaia_core::stutter_guard::LAST_FRAME_MS_X10.load(Ordering::Relaxed) as f32 / 10.0;
+                let eco = gaia_core::stutter_guard::ECO_VRAM_AUTO.load(Ordering::Relaxed);
+                let heals = gaia_core::stutter_guard::STUTTER_HEAL_COUNT.load(Ordering::Relaxed);
+                let logs = crate::ring_log::export_logs_json();
+                let html = format!(
+                    "<!doctype html><html><head><meta charset='utf-8'><title>GAIA-TV Boîte Noire</title><style>body{{background:#0b0f14;color:#e6edf3;font-family:monospace;padding:24px}}pre{{background:#161b22;padding:16px;border-radius:8px;overflow:auto}}</style></head><body><h2>GAIA-TV OS — Boîte Noire Diagnostic</h2><p>Frame: {:.1} ms | Eco-VRAM Auto: {} | Heals: {}</p><pre>{}</pre></body></html>",
+                    frame_ms, eco, heals, logs
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(), html
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /gamepad") {
+                let html = r##"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,user-scalable=no'><title>GAIA Gamepad</title><style>body{margin:0;background:#0e1217;color:#eef2f7;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:16px;gap:14px}.pad{display:grid;grid-template-columns:repeat(3,64px);gap:8px}.btn{height:58px;border-radius:14px;border:1px solid #2b3545;background:#1b222c;color:#fff;font-weight:700;font-size:16px;touch-action:manipulation}.btn:active{background:#3b82f6}.abxy{display:grid;grid-template-columns:repeat(2,74px);gap:10px}.cast{display:flex;gap:8px;width:100%;max-width:340px}.cast input{flex:1;padding:10px;border-radius:10px;border:1px solid #2b3545;background:#141a22;color:#fff}</style></head><body><h3>GAIA Second Écran &amp; Gamepad</h3><div class='pad'><div></div><button class='btn' onclick="k(19)">▲</button><div></div><button class='btn' onclick="k(21)">◀</button><button class='btn' onclick="k(23)">OK</button><button class='btn' onclick="k(22)">▶</button><div></div><button class='btn' onclick="k(20)">▼</button><div></div></div><div class='abxy'><button class='btn' onclick="k(96)">A / FIRE</button><button class='btn' onclick="k(97)">B / BACK</button><button class='btn' onclick="k(99)">X / USE</button><button class='btn' onclick="k(100)">Y / MAP</button></div><div class='cast'><input id='cu' placeholder='https://youtu.be/...'><button class='btn' style='width:80px;height:42px' onclick='castUrl()'>Cast</button></div><button class='btn' style='width:220px;height:44px' onclick='scanDlna()'>Scanner LAN DLNA</button><pre id='out' style='font-size:12px;max-width:340px;white-space:pre-wrap'></pre><script>function k(c){if(navigator.vibrate)navigator.vibrate(25);fetch('/cmd?c='+c);}function castUrl(){const u=document.getElementById('cu').value;if(!u)return;fetch('/api/cast?url='+encodeURIComponent(u)).then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d));}function scanDlna(){document.getElementById('out').textContent='Scan SSDP...';fetch('/api/dlna').then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d,null,2));}</script></body></html>"##;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(), html
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if let Some(pos) = req_str.find("GET /prefs/lang?") {
                 let line = req_str[pos + 16..].lines().next().unwrap_or("");
                 let code = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
