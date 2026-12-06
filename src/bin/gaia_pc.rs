@@ -154,7 +154,7 @@ fn hit_test_modal_card(folder: ActiveFolderKind, selected: usize, lx: f32, ly: f
                 }
             }
         }
-        ActiveFolderKind::Apps => {
+        ActiveFolderKind::Apps | ActiveFolderKind::Settings => {
             let page = selected / 12;
             let (cw, ch, gx, gy, gy0) = (228.0, 124.0, 16.0, 14.0, py0 + 82.0);
             let gx0 = px0 + (panel_w - (cw * 4.0 + gx * 3.0)) * 0.5;

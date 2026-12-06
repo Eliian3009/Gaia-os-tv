@@ -882,9 +882,10 @@ impl AppShellState {
                 LaunchTarget::None
             }
             6 => {
-                // Paramètres Android TV (Bento 6)
-                self.pending_launch = LaunchTarget::AndroidApp("com.android.tv.settings");
-                self.pending_launch
+                // Paramètres GAIA-TV : Calendrier, Météo, Cycle Horaire & Android TV (Bento 6)
+                self.folders.open(ActiveFolderKind::Settings);
+                self.focus_energy = 1.0;
+                LaunchTarget::None
             }
             7 => {
                 // Apps & Store : Applications Android installées + Catalogue Store (Bento 7)

@@ -5,7 +5,7 @@ use crate::renderer::{StackBuf, ZeroAllocUiBatcher};
 
 pub type DrawGlassCardFn<'a> = &'a dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]);
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub unsafe fn render_calendar_detail(
     gl: &glow::Context,
     batcher: &mut ZeroAllocUiBatcher,
@@ -77,7 +77,7 @@ pub unsafe fn render_calendar_detail(
     fonts.flush(gl);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub unsafe fn render_weather_detail(
     gl: &glow::Context,
     hud_overlay: &mut crate::hud_overlay::HudOverlay,
@@ -200,7 +200,7 @@ pub unsafe fn render_weather_detail(
     fonts.flush(gl);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub unsafe fn render_tv_inputs_detail(
     gl: &glow::Context,
     hud_overlay: &mut crate::hud_overlay::HudOverlay,
@@ -303,7 +303,7 @@ pub unsafe fn render_tv_inputs_detail(
     fonts.flush(gl);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub unsafe fn render_apps_detail(
     gl: &glow::Context,
     hud_overlay: &mut crate::hud_overlay::HudOverlay,
@@ -435,4 +435,66 @@ pub unsafe fn render_apps_detail(
         }
         fonts.flush(gl);
     });
+}
+
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub unsafe fn render_settings_detail(
+    gl: &glow::Context,
+    batcher: &mut crate::renderer::ZeroAllocUiBatcher,
+    fonts: &mut crate::font_renderer::FontRenderer,
+    draw_glass_card: &dyn Fn(&mut crate::renderer::ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]),
+    px0: f32,
+    py0: f32,
+    panel_w: f32,
+    sx: f32,
+    sy: f32,
+    vp_w: f32,
+    vp_h: f32,
+    sel: usize,
+) {
+    let mp = gaia_core::module_prefs::get();
+    let city = crate::city_config::get();
+    let rows: [(&str, String, [f32; 3]); 8] = [
+        ("VILLE METEO & SOLAIRE", city.name().to_string(), [0.35, 0.80, 1.0]),
+        ("UNITE METEO", if mp.temp_fahrenheit { "Fahrenheit (°F)".into() } else { "Celsius (°C)".into() }, [0.35, 0.80, 1.0]),
+        ("EFFETS METEO SHADER", if mp.weather_fx_enabled { "Actifs (Pluie/Neige)".into() } else { "Désactivés".into() }, [0.35, 0.80, 1.0]),
+        ("CALENDRIER : SEMAINE", if mp.week_starts_monday { "Début Lundi".into() } else { "Début Dimanche".into() }, [0.55, 0.78, 1.0]),
+        ("CALENDRIER : PRIVE", if mp.calendar_private_mode { "Titres masqués".into() } else { "Affichage complet".into() }, [0.55, 0.78, 1.0]),
+        ("CYCLE HORAIRE : FORMAT", if mp.clock_24h { "24 Heures".into() } else { "12 Heures AM/PM".into() }, [0.95, 0.78, 0.35]),
+        ("CYCLE HORAIRE : MODE", mp.solar_mode.label().to_string(), [0.95, 0.78, 0.35]),
+        ("PARAMETRES ANDROID TV", "Ouvrir le système TV".into(), [0.75, 0.78, 0.85]),
+    ];
+
+    let cols = 2usize;
+    let cw = 468.0 * sx;
+    let ch = 82.0 * sy;
+    let gx = 20.0 * sx;
+    let gy = 14.0 * sy;
+    let gx0 = px0 + (panel_w - (cw * 2.0 + gx)) * 0.5;
+    let gy0 = py0 + 88.0 * sy;
+    let sel_c = sel.min(7);
+
+    for (i, (_, _, acc)) in rows.iter().enumerate() {
+        let c = i % cols;
+        let r = i / cols;
+        let lift = if i == sel_c { 4.0 * sy } else { 0.0 };
+        let x = gx0 + (c as f32) * (cw + gx);
+        let y = gy0 + (r as f32) * (ch + gy) - lift;
+        draw_glass_card(batcher, x, y, cw, ch, 14.0 * sy, i == sel_c, *acc);
+    }
+
+    fonts.begin();
+    fonts.queue_text("PARAMETRES GAIA-TV  ·  CALENDRIER, METEO & CYCLE HORAIRE", px0 + 36.0 * sx, py0 + 26.0 * sy, 22.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+    fonts.queue_text("[D-PAD] CHOISIR   [OK] MODIFIER   [B] RETOUR", px0 + panel_w - 430.0 * sx, py0 + 30.0 * sy, 15.5 * sy, vp_w, vp_h, [0.90, 0.93, 0.98, 0.88]);
+    for (i, (lbl, val, acc)) in rows.iter().enumerate() {
+        let c = i % cols;
+        let r = i / cols;
+        let lift = if i == sel_c { 4.0 * sy } else { 0.0 };
+        let x = gx0 + (c as f32) * (cw + gx);
+        let y = gy0 + (r as f32) * (ch + gy) - lift;
+        fonts.queue_text(lbl, x + 18.0 * sx, y + 14.0 * sy, 13.5 * sy, vp_w, vp_h, [0.76, 0.84, 0.94, 0.88]);
+        fonts.queue_text(val, x + 18.0 * sx, y + 40.0 * sy, 19.0 * sy, vp_w, vp_h, [acc[0], acc[1], acc[2], 0.98]);
+    }
+    fonts.flush(gl);
 }

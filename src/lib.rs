@@ -596,6 +596,7 @@ fn android_main(app: AndroidApp) {
 fn android_main_impl(app: AndroidApp) {
     crate::city_config::load_from_disk();
     crate::prefs::load_from_disk();
+    gaia_core::module_prefs::load_from_disk();
     crate::live_weather::start_live_weather_sync();
     crate::live_calendar::start_live_calendar_sync();
 

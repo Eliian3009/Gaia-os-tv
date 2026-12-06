@@ -1251,7 +1251,7 @@ pub unsafe fn render_folder_modal<FText>(
 
         }
 
-        ActiveFolderKind::TvInputs | ActiveFolderKind::WeatherDetail | ActiveFolderKind::CalendarDetail | ActiveFolderKind::Apps => {}
+        ActiveFolderKind::TvInputs | ActiveFolderKind::WeatherDetail | ActiveFolderKind::CalendarDetail | ActiveFolderKind::Apps | ActiveFolderKind::Settings => {}
         ActiveFolderKind::None => {}
     }
 
@@ -2828,17 +2828,22 @@ pub unsafe fn render_live_home_ui(
         crate::notif_toast::push("🌙 Minuterie veille activée", crate::notif_toast::NotifKind::Info);
     }
     let weather = crate::live_weather::read_live_weather_snapshot();
-    let (weather_rain, weather_snow, weather_cloud) = match crate::convars::get_weather_fx_override() {
-        1 => (0.0, 0.0, 0.05),   // Ciel clair (aurore nocturne)
-        2 => (0.0, 0.0, 0.96),   // Brouillard dense
-        3 => (0.85, 0.0, 0.90),  // Pluie
-        4 => (0.0, 0.85, 0.86),  // Neige
-        5 => (1.00, 0.0, 0.98),  // Orage + éclairs
-        _ => if weather.ready {
-            crate::renderer::wmo_to_weather_fx(weather.current_wmo)
-        } else {
-            (0.0, 0.0, 0.15)
-        },
+    let mprefs = gaia_core::module_prefs::get();
+    let (weather_rain, weather_snow, weather_cloud) = if !mprefs.weather_fx_enabled {
+        (0.0, 0.0, 0.15)
+    } else {
+        match crate::convars::get_weather_fx_override() {
+            1 => (0.0, 0.0, 0.05),   // Ciel clair (aurore nocturne)
+            2 => (0.0, 0.0, 0.96),   // Brouillard dense
+            3 => (0.85, 0.0, 0.90),  // Pluie
+            4 => (0.0, 0.85, 0.86),  // Neige
+            5 => (1.00, 0.0, 0.98),  // Orage + éclairs
+            _ => if weather.ready {
+                crate::renderer::wmo_to_weather_fx(weather.current_wmo)
+            } else {
+                (0.0, 0.0, 0.15)
+            },
+        }
     };
     {
         use std::sync::atomic::{AtomicU32, Ordering};
@@ -3469,7 +3474,23 @@ pub unsafe fn render_live_home_ui(
     fonts.queue_text("GAIA-TV OS", brand_x, 53.0 * sy, 14.5 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.95]);
 
     // Heure plus grosse et Date plus grosse, centrées entre les boutons gauche et la droite
-    let clock_str = shell.left_header.clock.as_str();
+    let mprefs_hdr = gaia_core::module_prefs::get();
+    let mut clk12_buf = StackBuf::<16>::new();
+    let clock_str = if mprefs_hdr.clock_24h {
+        shell.left_header.clock.as_str()
+    } else {
+        use core::fmt::Write;
+        let raw = shell.left_header.clock.as_str();
+        if let Some((hh, mm)) = raw.split_once(':') {
+            let h24: u32 = hh.trim().parse().unwrap_or(0);
+            let h12 = match h24 % 12 { 0 => 12, x => x };
+            let suf = if h24 >= 12 { "PM" } else { "AM" };
+            let _ = write!(clk12_buf, "{:02}:{} {}", h12, mm, suf);
+            clk12_buf.as_str()
+        } else {
+            raw
+        }
+    };
     let date_str = shell.left_header.date.as_str();
     let clk_w = fonts.measure_text(clock_str, 70.0 * sy);
     let dot_w = fonts.measure_text(" · ", 48.0 * sy);
@@ -3612,14 +3633,17 @@ pub unsafe fn render_live_home_ui(
         }
         fonts.queue_text(cal_hdr.as_str(), x0 + 28.0 * sx, y0 + 14.0 * sy, 27.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
 
-        // Jours de la semaine (colonne droite 500px)
-        const WEEKDAYS: [&str; 7] = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+        let mprefs_cal = gaia_core::module_prefs::get();
+        const WEEKDAYS_SUN: [&str; 7] = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+        const WEEKDAYS_MON: [&str; 7] = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+        let weekdays = if mprefs_cal.week_starts_monday { &WEEKDAYS_MON } else { &WEEKDAYS_SUN };
         let cell_w = 64.0 * sx;
         let cell_h = 34.0 * sy;
         let grid_x = x0 + 26.0 * sx;
         let grid_y = y0 + 84.0 * sy;
-        for (c, wd) in WEEKDAYS.iter().enumerate() {
-            let wd_col = if c == 0 || c == 6 { [0.80, 0.88, 1.0, 0.95] } else { [0.94, 0.97, 1.00, 0.98] };
+        for (c, wd) in weekdays.iter().enumerate() {
+            let is_wknd = if mprefs_cal.week_starts_monday { c >= 5 } else { c == 0 || c == 6 };
+            let wd_col = if is_wknd { [0.80, 0.88, 1.0, 0.95] } else { [0.94, 0.97, 1.00, 0.98] };
             fonts.queue_text(wd, grid_x + (c as f32) * cell_w + 14.0 * sx, y0 + 52.0 * sy, 16.0 * sy, vp_w, vp_h, wd_col);
         }
 
@@ -3633,9 +3657,9 @@ pub unsafe fn render_live_home_ui(
             }
         }
 
-        // Grille des jours 1..cal_days_in_month
+        let first_wd_eff = if mprefs_cal.week_starts_monday { (cal_first_wd + 6) % 7 } else { cal_first_wd };
         for d in 1..=cal_days_in_month {
-            let idx = cal_first_wd + d - 1;
+            let idx = first_wd_eff + d - 1;
             let c = (idx % 7) as f32;
             let row = (idx / 7) as f32;
             let mut dbuf = StackBuf::<4>::new();
@@ -3679,8 +3703,10 @@ pub unsafe fn render_live_home_ui(
                 d_end
             };
             let sep_end = fonts.queue_text(" — ", tm_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.90]);
-            fonts.queue_text(title_str, sep_end, ry + 6.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
-            fonts.queue_text(loc_str, rdv_x0 + 10.0 * sx, ry + 31.0 * sy, 13.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.95]);
+            let shown_title = if mprefs_cal.calendar_private_mode { "Événement privé" } else { title_str };
+            let shown_loc = if mprefs_cal.calendar_private_mode { "••••" } else { loc_str };
+            fonts.queue_text(shown_title, sep_end, ry + 6.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+            fonts.queue_text(shown_loc, rdv_x0 + 10.0 * sx, ry + 31.0 * sy, 13.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.95]);
         }
     }
 
@@ -3694,7 +3720,12 @@ pub unsafe fn render_live_home_ui(
         batcher.begin();
         batcher.push_px_quad(x0 + 4.0 * sx, y0 + 4.0 * sy, (r.w - 8.0) * sx, (r.h - 8.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.58]);
         batcher.flush(gl);
-        fonts.queue_text("Météo Québec", x0 + 22.0 * sx, y0 + 18.0 * sy, 26.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+        let mut wx_hdr = StackBuf::<48>::new();
+        {
+            use core::fmt::Write;
+            let _ = write!(wx_hdr, "Météo {}", crate::city_config::get().name());
+        }
+        fonts.queue_text(wx_hdr.as_str(), x0 + 22.0 * sx, y0 + 18.0 * sy, 26.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
 
         let mut b_sub = StackBuf::<64>::new();
         let insolation_pct = (atmo.insolation_factor * 100.0).round() as i32;
@@ -3714,8 +3745,17 @@ pub unsafe fn render_live_home_ui(
         }
         fonts.queue_text(b_sub.as_str(), x0 + 22.0 * sx, y0 + 52.0 * sy, 16.5 * sy, vp_w, vp_h, [0.94, 0.97, 1.0, 0.96]);
 
+        let mut temp_disp = StackBuf::<16>::new();
+        let temp_str = if weather.ready {
+            use core::fmt::Write;
+            let (tv, tu) = gaia_core::module_prefs::get().convert_temp(weather.current_temp_c);
+            let _ = write!(temp_disp, "{}{}", tv, tu);
+            temp_disp.as_str()
+        } else {
+            weather.current_temp_text.as_str()
+        };
         fonts.queue_text(
-            weather.current_temp_text.as_str(),
+            temp_str,
             x0 + 22.0 * sx,
             y0 + 92.0 * sy,
             66.0 * sy,
@@ -5228,6 +5268,12 @@ pub unsafe fn render_large_glass_folder_modal(
         ActiveFolderKind::Apps => {
             crate::panel_details::render_apps_detail(
                 gl, &mut pipe.hud_overlay, batcher, fonts, &draw_glass_card, px0, py0, panel_w, sx, sy, vp_w, vp_h, sel, t,
+            );
+        }
+
+        ActiveFolderKind::Settings => {
+            crate::panel_details::render_settings_detail(
+                gl, batcher, fonts, &draw_glass_card, px0, py0, panel_w, sx, sy, vp_w, vp_h, sel,
             );
         }
 

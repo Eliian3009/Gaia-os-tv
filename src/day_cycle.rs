@@ -263,11 +263,23 @@ pub fn compute_real_day_atmosphere(_utc_offset_hours: i64, cloud_cover_0_1: f32)
 
 pub fn compute_day_atmosphere_at(secs: i64, _utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
     let city = crate::city_config::get();
-    let utc_offset_hours = city.utc_offset_hours();
+    let mprefs = gaia_core::module_prefs::get();
+    let utc_offset_hours = if mprefs.utc_offset_override == 127 {
+        city.utc_offset_hours()
+    } else {
+        mprefs.utc_offset_override as i64
+    };
     let local_secs = (secs + utc_offset_hours * 3600).rem_euclid(86_400);
-    let hour_f = (local_secs as f32) / 3600.0;
+    let real_hour_f = (local_secs as f32) / 3600.0;
+    let hour_f = mprefs.solar_mode.fixed_hour_f().unwrap_or(real_hour_f);
 
-    let (_, _, _, alpha_deg, day_of_year, base_insolation) = compute_quebec_solar_cycle(secs);
+    let eff_secs = if let Some(fh) = mprefs.solar_mode.fixed_hour_f() {
+        let base_day = secs - (secs + utc_offset_hours * 3600).rem_euclid(86_400);
+        base_day + (fh * 3600.0) as i64
+    } else {
+        secs
+    };
+    let (_, _, _, alpha_deg, day_of_year, base_insolation) = compute_quebec_solar_cycle(eff_secs);
     let (idx_a, idx_b, hermite_w) = compute_diurnal_blend(hour_f);
     let b_rad = 2.0 * std::f32::consts::PI * ((day_of_year as f32) - 81.0) / 365.0;
     let eot_min = 9.87 * (2.0 * b_rad).sin() - 7.53 * b_rad.cos() - 1.5 * b_rad.sin();

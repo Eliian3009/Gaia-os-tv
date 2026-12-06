@@ -21,6 +21,7 @@ pub enum ActiveFolderKind {
     WeatherDetail,
     CalendarDetail,
     Apps,
+    Settings,
 }
 
 #[derive(Clone, Debug)]
@@ -381,6 +382,7 @@ impl FolderNavigationState {
             ActiveFolderKind::WeatherDetail => (3, 3),
             ActiveFolderKind::CalendarDetail => (6, 2),
             ActiveFolderKind::Apps => (with_apps_and_store_items(|l| l.len()) as i32, 4),
+            ActiveFolderKind::Settings => (8, 2),
         };
         if len <= 0 { return; }
         if cols == len && drow != 0 && dcol == 0 {
@@ -422,6 +424,9 @@ impl FolderNavigationState {
                 if len > 0 {
                     self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
                 }
+            }
+            ActiveFolderKind::Settings => {
+                self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(8) as usize;
             }
         }
     }
@@ -476,6 +481,25 @@ impl FolderNavigationState {
             }
             ActiveFolderKind::WeatherDetail => LaunchTarget::None,
             ActiveFolderKind::CalendarDetail => LaunchTarget::None,
+            ActiveFolderKind::Settings => {
+                match self.selected_idx {
+                    0 => {
+                        let cur = crate::city_config::get();
+                        let presets = &gaia_core::onboarding::CITY_PRESETS;
+                        let pos = presets.iter().position(|c| c.name == cur.name()).unwrap_or(0);
+                        let next = presets[(pos + 1) % presets.len()];
+                        let _ = crate::city_config::apply_city(next.name, next.lat, next.lon, next.tz, cur.email());
+                        LaunchTarget::None
+                    }
+                    1 => { gaia_core::module_prefs::update(|p| p.temp_fahrenheit = !p.temp_fahrenheit); LaunchTarget::None }
+                    2 => { gaia_core::module_prefs::update(|p| p.weather_fx_enabled = !p.weather_fx_enabled); LaunchTarget::None }
+                    3 => { gaia_core::module_prefs::update(|p| p.week_starts_monday = !p.week_starts_monday); LaunchTarget::None }
+                    4 => { gaia_core::module_prefs::update(|p| p.calendar_private_mode = !p.calendar_private_mode); LaunchTarget::None }
+                    5 => { gaia_core::module_prefs::update(|p| p.clock_24h = !p.clock_24h); LaunchTarget::None }
+                    6 => { gaia_core::module_prefs::update(|p| p.solar_mode = p.solar_mode.next()); LaunchTarget::None }
+                    _ => LaunchTarget::AndroidApp("com.android.tv.settings"),
+                }
+            }
             ActiveFolderKind::Apps => {
                 with_apps_and_store_items(|list| {
                     if list.is_empty() {

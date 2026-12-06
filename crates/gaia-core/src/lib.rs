@@ -6,6 +6,7 @@
 pub mod dev_console;
 pub mod frame_profiler;
 pub mod i18n;
+pub mod module_prefs;
 pub mod notif_toast;
 pub mod onboarding;
 pub mod patina_overscan;

@@ -278,6 +278,23 @@ pub fn render_remote_page(
                     <input id='accurl' class='search' type='text' placeholder='URL .ics ou hôte IMAP'>\
                     <button class='pill' style='width:100%' onclick='addAcc()'>➕ Connecter le compte</button>\
                   </div>\
+                  <div class='sec'><span>Calendrier, Météo &amp; Cycle Horaire</span></div>\
+                  <div class='card'>\
+                    <div class='grid2' style='margin-bottom:7px'>\
+                      <button class='pill mod' id='mp-unit' onclick=\"toggleModPref('unit',this)\"><span>🌡️ Unité °F</span><span class='st'>OFF</span></button>\
+                      <button class='pill mod' id='mp-wfx' onclick=\"toggleModPref('wfx',this)\"><span>🌧️ Météo Shader</span><span class='st'>ON</span></button>\
+                      <button class='pill mod' id='mp-mon' onclick=\"toggleModPref('cal_mon',this)\"><span>📅 Semaine Lundi</span><span class='st'>OFF</span></button>\
+                      <button class='pill mod' id='mp-priv' onclick=\"toggleModPref('cal_priv',this)\"><span>🔒 Agenda Privé</span><span class='st'>OFF</span></button>\
+                      <button class='pill mod' id='mp-c24' onclick=\"toggleModPref('clock24',this)\"><span>🕒 Horloge 24h</span><span class='st'>ON</span></button>\
+                    </div>\
+                    <select id='mp-solar' class='search' onchange='setSolarMode(this.value)'>\
+                      <option value='0'>Cycle Solaire : Temps Réel</option>\
+                      <option value='1'>Cycle Solaire : Aube fixe (06h30)</option>\
+                      <option value='2'>Cycle Solaire : Midi fixe (12h30)</option>\
+                      <option value='3'>Cycle Solaire : Crépuscule (18h30)</option>\
+                      <option value='4'>Cycle Solaire : Nuit fixe (23h30)</option>\
+                    </select>\
+                  </div>\
                   <div class='sec'><span>Langue, HDMI Multi-Marques &amp; Outils</span></div>\
                   <div class='card'>\
                     <div class='grid2' style='margin-bottom:8px'>\
@@ -376,11 +393,14 @@ pub fn render_remote_page(
                 function resetTiles(){{fetch('/api/tiles/reset').then(function(){{toast('Tuiles réinitialisées ✓');loadTiles();}});}}\
                 function applyCity(){{var p=document.getElementById('citysel').value.split('|'),e=document.getElementById('cityemail').value,u='/city/set?name='+p[0]+'&lat='+p[1]+'&lon='+p[2]+'&tz='+p[3]+(e?'&email='+encodeURIComponent(e):'');fetch(u).then(function(r){{return r.json();}}).then(function(){{toast('Ville : '+decodeURIComponent(p[0])+' ✓');loadSky();}});}}\
                 window._fpsH=[];setInterval(function(){{fetch('/api/telemetry').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('tel_txt');if(el)el.textContent=d.fps.toFixed(0)+' FPS (cible '+d.target_fps+') · P99 '+d.p99_ms.toFixed(1)+'ms · '+d.temp_c.toFixed(1)+'°C · RAM '+(d.vmrss_kb/1024).toFixed(1)+' Mo';window._fpsH.push(d.fps);if(window._fpsH.length>30)window._fpsH.shift();var pts=window._fpsH.map(function(v,i){{return (i*9)+','+(42-Math.min(40,v*0.64)).toFixed(1);}}).join(' ');var sv=document.getElementById('tel_svg');if(sv)sv.innerHTML='<polyline fill=\"none\" stroke=\"#e5a93c\" stroke-width=\"2\" points=\"'+pts+'\"/>';}}).catch(function(){{}});}},2000);\
+                function loadModPrefs(){{fetch('/api/module_prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('mp-unit'),d.temp_fahrenheit);setBtnState(document.getElementById('mp-wfx'),d.weather_fx_enabled);setBtnState(document.getElementById('mp-mon'),d.week_starts_monday);setBtnState(document.getElementById('mp-priv'),d.calendar_private_mode);setBtnState(document.getElementById('mp-c24'),d.clock_24h);var sm=document.getElementById('mp-solar');if(sm)sm.value=String(d.solar_mode||0);}}).catch(function(){{}});}}\
+                function toggleModPref(k,el){{var next=!el.classList.contains('on');var val=k==='unit'?(next?'f':'c'):(next?'1':'0');fetch('/api/module_prefs/set?'+k+'='+val).then(function(){{toast('Paramètre mis à jour ✓');loadModPrefs();}});}}\
+                function setSolarMode(v){{fetch('/api/module_prefs/set?solar='+v).then(function(){{toast('Cycle solaire mis à jour ✓');loadModPrefs();}});}}\
                 function loadPrefs(){{fetch('/api/prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('lang-fr'),d.lang==='fr');setBtnState(document.getElementById('lang-en'),d.lang==='en');var hb=document.getElementById('hdmibrand');if(hb&&d.hdmi_brand)hb.value=d.hdmi_brand;}}).catch(function(){{}});}}\
                 function setLang(v){{fetch('/prefs/lang?v='+v).then(function(){{toast('Langue : '+v.toUpperCase()+' ✓');loadPrefs();}});}}\
                 function setHdmiBrand(b){{fetch('/prefs/hdmi?brand='+encodeURIComponent(b)).then(function(){{toast('HDMI : '+b+' ✓');}});}}\
                 function scanDlnaQuick(){{toast('Scan SSDP LAN...');fetch('/api/dlna').then(function(r){{return r.json();}}).then(function(d){{var n=(d.servers||[]).length;toast(n?(n+' serveur(s) DLNA détecté(s) ✓'):'Aucun serveur DLNA trouvé');}}).catch(function(){{toast('Erreur scan DLNA');}});}}\
-                syncState();loadPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
+                syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
                 </script></body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
     )

@@ -360,6 +360,42 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/module_prefs ") || req_str.contains("GET /api/module_prefs\r") {
+                let json = gaia_core::module_prefs::to_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/module_prefs/set?") {
+                let line = req_str[pos + 26..].lines().next().unwrap_or("");
+                gaia_core::module_prefs::update(|p| {
+                    for part in line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n') {
+                        if let Some(v) = part.strip_prefix("unit=") { p.temp_fahrenheit = v.eq_ignore_ascii_case("f"); }
+                        else if let Some(v) = part.strip_prefix("wfx=") { p.weather_fx_enabled = v != "0"; }
+                        else if let Some(v) = part.strip_prefix("cal_mon=") { p.week_starts_monday = v == "1"; }
+                        else if let Some(v) = part.strip_prefix("cal_priv=") { p.calendar_private_mode = v == "1"; }
+                        else if let Some(v) = part.strip_prefix("clock24=") { p.clock_24h = v != "0"; }
+                        else if let Some(v) = part.strip_prefix("solar=") {
+                            if let Ok(n) = v.parse::<u8>() { p.solar_mode = gaia_core::module_prefs::SolarCycleMode::from_u8(n); }
+                        } else if let Some(v) = part.strip_prefix("tz_off=") {
+                            if v == "auto" { p.utc_offset_override = 127; }
+                            else if let Ok(n) = v.parse::<i8>() {
+                                if (-12..=14).contains(&n) { p.utc_offset_override = n; }
+                            }
+                        }
+                    }
+                });
+                let json = gaia_core::module_prefs::to_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/prefs") {
                 let json = crate::prefs::prefs_json();
                 let resp = format!(
