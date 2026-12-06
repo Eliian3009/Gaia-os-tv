@@ -447,6 +447,29 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if let Some(pos) = req_str.find("GET /api/freedoom/install?") {
+                let line = req_str[pos + 26..].lines().next().unwrap_or("");
+                let id = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("id="))
+                    .unwrap_or("freedoom1");
+                let asset = gaia_retro::freedoom_pack::FREEDOOM_ASSETS.iter().find(|a| a.id == id);
+                let ok = if let Some(a) = asset {
+                    if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                        q.push_back(format!("DL_WAD:{}|{}", a.url, a.filename));
+                    }
+                    crate::notif_toast::push("⬇ Téléchargement Freedoom...", crate::notif_toast::NotifKind::Info);
+                    true
+                } else {
+                    false
+                };
+                let json = format!("{{\"ok\":{}}}", ok);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/freedoom") {
                 let wad_dir = std::path::Path::new("/data/data/org.gaiatv.gaia/files/wads");
                 let json = gaia_retro::freedoom_pack::manifest_json_with_dir(wad_dir);
@@ -493,6 +516,26 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     false,
                 );
                 let json = format!("{{\"hour\":{},\"temp_c\":{:.1},\"triggered\":{}}}", hf as u8, temp_c, acts.len());
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/dlna/browse?") {
+                let line = req_str[pos + 21..].lines().next().unwrap_or("");
+                let mut url_raw = "";
+                let mut obj_id = "0";
+                for part in line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n') {
+                    if let Some(v) = part.strip_prefix("url=") { url_raw = v; }
+                    else if let Some(v) = part.strip_prefix("id=") { obj_id = v; }
+                }
+                let dec_url = crate::city_config::url_decode(url_raw);
+                let json = match gaia_companion::dlna_browse::browse_lan_http(&dec_url, obj_id) {
+                    Ok(items) => gaia_companion::dlna_browse::items_json(&items),
+                    Err(e) => format!("{{\"items\":[],\"error\":\"{}\"}}", e.replace('"', "'")),
+                };
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json

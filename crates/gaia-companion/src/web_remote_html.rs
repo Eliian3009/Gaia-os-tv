@@ -320,6 +320,7 @@ pub fn render_remote_page(
                       <button class='pill' onclick=\"location.href='/diag'\">🛠️ Boîte Noire</button>\
                       <button class='pill' onclick='scanDlnaQuick()'>📡 Scan DLNA</button>\
                     </div>\
+                    <div id='dlnalist' style='margin-top:8px'></div>\
                   </div>\
                   <div class='sec'><span>Boot Direct, Tuiles &amp; Outils</span></div>\
                   <div class='card'>\
@@ -406,7 +407,8 @@ pub fn render_remote_page(
                 function loadPrefs(){{fetch('/api/prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('lang-fr'),d.lang==='fr');setBtnState(document.getElementById('lang-en'),d.lang==='en');var hb=document.getElementById('hdmibrand');if(hb&&d.hdmi_brand)hb.value=d.hdmi_brand;}}).catch(function(){{}});}}\
                 function setLang(v){{fetch('/prefs/lang?v='+v).then(function(){{toast('Langue : '+v.toUpperCase()+' ✓');loadPrefs();}});}}\
                 function setHdmiBrand(b){{fetch('/prefs/hdmi?brand='+encodeURIComponent(b)).then(function(){{toast('HDMI : '+b+' ✓');}});}}\
-                function scanDlnaQuick(){{toast('Scan SSDP LAN...');fetch('/api/dlna').then(function(r){{return r.json();}}).then(function(d){{var n=(d.servers||[]).length;toast(n?(n+' serveur(s) DLNA détecté(s) ✓'):'Aucun serveur DLNA trouvé');}}).catch(function(){{toast('Erreur scan DLNA');}});}}\
+                function scanDlnaQuick(){{toast('Scan SSDP LAN...');fetch('/api/dlna').then(function(r){{return r.json();}}).then(function(d){{var arr=d.servers||[];var box=document.getElementById('dlnalist');if(!arr.length){{toast('Aucun serveur DLNA trouvé');if(box)box.innerHTML='';return;}}toast(arr.length+' serveur(s) DLNA ✓');if(box)box.innerHTML=arr.map(function(s){{return '<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"browseDlna(\\''+encodeURIComponent(s.location)+'\\',\\'0\\')\">📂 '+s.server.split(' ')[0]+'</button>';}}).join('');}}).catch(function(){{toast('Erreur scan DLNA');}});}}\
+                function browseDlna(uEnc,id){{fetch('/api/dlna/browse?url='+uEnc+'&id='+encodeURIComponent(id)).then(function(r){{return r.json();}}).then(function(d){{var box=document.getElementById('dlnalist');if(!box)return;var arr=d.items||[];if(!arr.length){{box.innerHTML='<div class=\"tip\">'+(d.error||'Dossier vide')+'</div>';return;}}box.innerHTML=arr.slice(0,20).map(function(it){{return it.is_container?('<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"browseDlna(\\''+uEnc+'\\',\\''+encodeURIComponent(it.url)+'\\')\">📁 '+it.title+'</button>'):('<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"cmd(\\'/api/cast?url='+encodeURIComponent(it.url)+'\\',\\'Cast DLNA\\')\">▶ '+it.title+'</button>');}}).join('');}});}}\
                 syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
                 </script></body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons

@@ -1357,6 +1357,35 @@ public class MainActivity extends NativeActivity {
                     startActivity(viewIntent);
                     Log.i(TAG, "GAIA-CAST-OK -> " + url);
                 }
+            } else if (rawCmd.startsWith("DL_WAD:")) {
+                String[] parts = rawCmd.substring(7).split("\\|", 2);
+                if (parts.length == 2) {
+                    final String wadUrl = parts[0].trim();
+                    final String fname = parts[1].trim();
+                    new Thread(() -> {
+                        try {
+                            java.io.File wadsDir = new java.io.File(getFilesDir(), "wads");
+                            if (!wadsDir.exists()) wadsDir.mkdirs();
+                            java.io.File outWad = new java.io.File(wadsDir, fname);
+                            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(wadUrl).openConnection();
+                            c.setInstanceFollowRedirects(true);
+                            c.setConnectTimeout(10000);
+                            c.setReadTimeout(20000);
+                            if (c.getResponseCode() == 200) {
+                                try (java.io.InputStream is = c.getInputStream();
+                                     java.io.FileOutputStream fos = new java.io.FileOutputStream(outWad)) {
+                                    byte[] buf = new byte[8192];
+                                    int n;
+                                    while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                                }
+                                Log.i(TAG, "GAIA-FREEDOOM-OK -> " + outWad.getAbsolutePath());
+                            }
+                            c.disconnect();
+                        } catch (Throwable e) {
+                            Log.w(TAG, "GAIA-FREEDOOM-ERR: " + e.getMessage());
+                        }
+                    }, "gaia-dl-wad").start();
+                }
             } else if (rawCmd.equals("WX_REFRESH")) {
                 synchronized (weatherLock) { weatherLock.notifyAll(); }
                 Log.i(TAG, "GAIA-WEATHER -> refresh immédiat déclenché");
