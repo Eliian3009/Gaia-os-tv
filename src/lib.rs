@@ -2655,6 +2655,7 @@ pub fn read_last_measured_fps() -> u32 {
 }
 
 pub static BOOT_WATCHDOG: Mutex<Option<crate::fail_safe::BootWatchdog>> = Mutex::new(None);
+pub static PENDING_JAVA_CMDS: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
 pub static PANIC_COMBO: Mutex<crate::fail_safe::PanicKeyCombo> = Mutex::new(crate::fail_safe::PanicKeyCombo::new());
 pub static RAM_IPC: Mutex<Option<crate::fail_safe::RamOnlyIpc>> = Mutex::new(None);
 
@@ -2716,6 +2717,11 @@ pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativeTick(
         if let Some(ref mut ipc) = *ipc_lock {
             ipc.poll_commands(|cmd| {
                 log::info!("GAIA-IPC-CMD : {}", cmd);
+                if let Ok(mut q) = PENDING_JAVA_CMDS.lock() {
+                    if q.len() < 32 {
+                        q.push_back(cmd.to_string());
+                    }
+                }
             });
         }
     }
@@ -2732,6 +2738,27 @@ pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativePollLaunchTarget(
     env: JNIEnv,
     _class: JClass,
 ) -> jstring {
+    if let Ok(mut ipc_lock) = RAM_IPC.lock() {
+        if let Some(ref mut ipc) = *ipc_lock {
+            ipc.poll_commands(|cmd| {
+                log::info!("GAIA-IPC-CMD : {}", cmd);
+                if let Ok(mut q) = PENDING_JAVA_CMDS.lock() {
+                    if q.len() < 32 {
+                        q.push_back(cmd.to_string());
+                    }
+                }
+            });
+        }
+    }
+    if let Ok(mut q) = PENDING_JAVA_CMDS.lock() {
+        if let Some(cmd) = q.pop_front() {
+            let payload = format!("SYS:{}", cmd);
+            return env
+                .new_string(&payload)
+                .map(|s| s.into_raw())
+                .unwrap_or_else(|_| std::ptr::null_mut());
+        }
+    }
     let payload = if let Ok(mut st) = crate::spatial_os::global_state().lock() {
         match st.take_launch_target() {
             crate::spatial_os::LaunchTarget::None => return std::ptr::null_mut(),
