@@ -315,21 +315,42 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    private final Object weatherLock = new Object();
+
     private void startLiveWeatherWorker() {
         new Thread(() -> {
-            final String urlStr =
-                "https://api.open-meteo.com/v1/forecast"
-                + "?latitude=46.8139&longitude=-71.2080"
-                + "&current=temperature_2m,weather_code"
-                + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
-                + "&timezone=America%2FToronto&forecast_days=3";
-            final String aqUrlStr =
-                "https://air-quality-api.open-meteo.com/v1/air-quality"
-                + "?latitude=46.8139&longitude=-71.2080"
-                + "&current=us_aqi,pm2_5";
             final java.io.File outFile = new java.io.File(getFilesDir(), "weather_live.txt");
             final java.io.File aqFile = new java.io.File(getFilesDir(), "air_quality_live.txt");
+            final java.io.File cityFile = new java.io.File(getFilesDir(), "city_config.txt");
             while (bridgeRunning && !isFinishing()) {
+                String cityName = "Québec";
+                String lat = "46.8139";
+                String lon = "-71.2080";
+                String tz = "America/Toronto";
+                try {
+                    if (cityFile.exists()) {
+                        String raw = new String(java.nio.file.Files.readAllBytes(cityFile.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                        String first = raw.split("\\r?\\n")[0];
+                        String[] parts = first.split("\\|");
+                        if (parts.length >= 4) {
+                            cityName = parts[0].trim();
+                            lat = parts[1].trim();
+                            lon = parts[2].trim();
+                            tz = parts[3].trim();
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                final String tzEnc = tz.replace("/", "%2F");
+                final String urlStr =
+                    "https://api.open-meteo.com/v1/forecast"
+                    + "?latitude=" + lat + "&longitude=" + lon
+                    + "&current=temperature_2m,weather_code"
+                    + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                    + "&timezone=" + tzEnc + "&forecast_days=3";
+                final String aqUrlStr =
+                    "https://air-quality-api.open-meteo.com/v1/air-quality"
+                    + "?latitude=" + lat + "&longitude=" + lon
+                    + "&current=us_aqi,pm2_5";
                 try {
                     java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
                     conn.setConnectTimeout(6000);
@@ -341,7 +362,7 @@ public class MainActivity extends NativeActivity {
                             int n;
                             while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
                         }
-                        android.util.Log.i("GAIA-WEATHER", "Open-Meteo Québec mis à jour");
+                        android.util.Log.i("GAIA-WEATHER", "Open-Meteo " + cityName + " mis à jour (" + lat + "," + lon + ")");
                     }
                     conn.disconnect();
                 } catch (Exception e) {
@@ -358,13 +379,15 @@ public class MainActivity extends NativeActivity {
                             int n;
                             while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
                         }
-                        android.util.Log.i("GAIA-WEATHER", "Qualité de l'air Québec mise à jour");
+                        android.util.Log.i("GAIA-WEATHER", "Qualité de l'air " + cityName + " mise à jour");
                     }
                     aqConn.disconnect();
                 } catch (Exception e) {
                     android.util.Log.w("GAIA-WEATHER", "Sync qualité air reportée: " + e.getMessage());
                 }
-                try { Thread.sleep(15 * 60 * 1000L); } catch (InterruptedException ignored) { break; }
+                synchronized (weatherLock) {
+                    try { weatherLock.wait(15 * 60 * 1000L); } catch (InterruptedException ignored) { break; }
+                }
             }
         }, "gaia-weather-sync").start();
     }
@@ -1334,6 +1357,9 @@ public class MainActivity extends NativeActivity {
                     startActivity(viewIntent);
                     Log.i(TAG, "GAIA-CAST-OK -> " + url);
                 }
+            } else if (rawCmd.equals("WX_REFRESH")) {
+                synchronized (weatherLock) { weatherLock.notifyAll(); }
+                Log.i(TAG, "GAIA-WEATHER -> refresh immédiat déclenché");
             } else if (rawCmd.startsWith("VOL:")) {
                 try {
                     int pct = Math.max(0, Math.min(100, Integer.parseInt(rawCmd.substring(4).trim())));

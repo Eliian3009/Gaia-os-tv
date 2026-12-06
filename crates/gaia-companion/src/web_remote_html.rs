@@ -216,8 +216,13 @@ pub fn render_remote_page(
                   </div>\
                 </div>\
                 <div id='t-sys' class='pane'>\
-                  <div class='sec'><span>Ville, Cycle Solaire &amp; Agenda</span></div>\
+                  <div class='sec'><span>Ville, Emplacement &amp; Cycle Solaire</span></div>\
                   <div class='card'>\
+                    <div style='display:flex;gap:6px;margin-bottom:7px'>\
+                      <input id='cityq' class='search' type='text' placeholder='Rechercher n’importe quelle ville (ex: Marseille, Dakar...)' style='margin:0;flex:1'>\
+                      <button class='pill' style='padding:6px 12px' onclick='searchCity()'>🔍</button>\
+                    </div>\
+                    <div id='cityres' class='grid2' style='margin-bottom:8px'></div>\
                     <select id='citysel' class='search'>\
                       <option value='Qu%C3%A9bec|46.8139|-71.2080|America/Toronto'>Québec (Canada)</option>\
                       <option value='Paris|48.8566|2.3522|Europe/Paris'>Paris (France)</option>\
@@ -391,6 +396,8 @@ pub fn render_remote_page(
                 function toggleTile(id,hid){{fetch('/api/tiles/hide?id='+id+'&hidden='+hid).then(function(r){{return r.json();}}).then(function(d){{if(!d.ok)toast('Au moins 1 tuile requise');else toast(hid?'Tuile masquée ✓':'Tuile affichée ✓');loadTiles();}});}}\
                 function moveTile(id,dir){{fetch('/api/tiles/move?id='+id+'&dir='+dir).then(function(){{toast('Ordre mis à jour ✓');loadTiles();}});}}\
                 function resetTiles(){{fetch('/api/tiles/reset').then(function(){{toast('Tuiles réinitialisées ✓');loadTiles();}});}}\
+                function searchCity(){{var q=document.getElementById('cityq').value.trim();if(q.length<2){{toast('Saisis au moins 2 lettres');return;}}fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(q)+'&count=6&language=fr&format=json').then(function(r){{return r.json();}}).then(function(d){{var box=document.getElementById('cityres');if(!box)return;var arr=d.results||[];if(!arr.length){{box.innerHTML='<div class=\"tip\">Aucune ville trouvée</div>';return;}}box.innerHTML=arr.map(function(c){{var cc=c.country_code||'';var tz=c.timezone||'UTC';var nm=c.name;return '<button class=\"pill\" onclick=\"pickCity(\\''+encodeURIComponent(nm)+'\\','+c.latitude+','+c.longitude+',\\''+encodeURIComponent(tz)+'\\')\">📍 '+nm+' ('+cc+')</button>';}}).join('');}}).catch(function(){{toast('Erreur recherche ville');}});}}\
+                function pickCity(nmEnc,lat,lon,tzEnc){{var e=document.getElementById('cityemail').value;var u='/city/set?name='+nmEnc+'&lat='+lat+'&lon='+lon+'&tz='+tzEnc+(e?'&email='+encodeURIComponent(e):'');fetch(u).then(function(){{toast('Emplacement : '+decodeURIComponent(nmEnc)+' ✓');document.getElementById('cityres').innerHTML='';loadSky();}});}}\
                 function applyCity(){{var p=document.getElementById('citysel').value.split('|'),e=document.getElementById('cityemail').value,u='/city/set?name='+p[0]+'&lat='+p[1]+'&lon='+p[2]+'&tz='+p[3]+(e?'&email='+encodeURIComponent(e):'');fetch(u).then(function(r){{return r.json();}}).then(function(){{toast('Ville : '+decodeURIComponent(p[0])+' ✓');loadSky();}});}}\
                 window._fpsH=[];setInterval(function(){{fetch('/api/telemetry').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('tel_txt');if(el)el.textContent=d.fps.toFixed(0)+' FPS (cible '+d.target_fps+') · P99 '+d.p99_ms.toFixed(1)+'ms · '+d.temp_c.toFixed(1)+'°C · RAM '+(d.vmrss_kb/1024).toFixed(1)+' Mo';window._fpsH.push(d.fps);if(window._fpsH.length>30)window._fpsH.shift();var pts=window._fpsH.map(function(v,i){{return (i*9)+','+(42-Math.min(40,v*0.64)).toFixed(1);}}).join(' ');var sv=document.getElementById('tel_svg');if(sv)sv.innerHTML='<polyline fill=\"none\" stroke=\"#e5a93c\" stroke-width=\"2\" points=\"'+pts+'\"/>';}}).catch(function(){{}});}},2000);\
                 function loadModPrefs(){{fetch('/api/module_prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('mp-unit'),d.temp_fahrenheit);setBtnState(document.getElementById('mp-wfx'),d.weather_fx_enabled);setBtnState(document.getElementById('mp-mon'),d.week_starts_monday);setBtnState(document.getElementById('mp-priv'),d.calendar_private_mode);setBtnState(document.getElementById('mp-c24'),d.clock_24h);var sm=document.getElementById('mp-solar');if(sm)sm.value=String(d.solar_mode||0);}}).catch(function(){{}});}}\

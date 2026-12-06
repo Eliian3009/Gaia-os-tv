@@ -84,12 +84,17 @@ pub struct CityPreset {
     pub tz: &'static str,
 }
 
-pub const CITY_PRESETS: [CityPreset; 5] = [
+pub const CITY_PRESETS: [CityPreset; 10] = [
     CityPreset { name: "Québec", lat: 46.8139, lon: -71.2080, tz: "America/Toronto" },
     CityPreset { name: "Paris", lat: 48.8566, lon: 2.3522, tz: "Europe/Paris" },
     CityPreset { name: "Montréal", lat: 45.5017, lon: -73.5673, tz: "America/Montreal" },
+    CityPreset { name: "Lyon", lat: 45.7640, lon: 4.8357, tz: "Europe/Paris" },
+    CityPreset { name: "Bruxelles", lat: 50.8503, lon: 4.3517, tz: "Europe/Brussels" },
+    CityPreset { name: "Genève", lat: 46.2044, lon: 6.1432, tz: "Europe/Zurich" },
+    CityPreset { name: "Londres", lat: 51.5074, lon: -0.1278, tz: "Europe/London" },
     CityPreset { name: "New York", lat: 40.7128, lon: -74.0060, tz: "America/New_York" },
     CityPreset { name: "Tokyo", lat: 35.6762, lon: 139.6503, tz: "Asia/Tokyo" },
+    CityPreset { name: "Casablanca", lat: 33.5731, lon: -7.5898, tz: "Africa/Casablanca" },
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

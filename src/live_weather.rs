@@ -180,8 +180,8 @@ pub fn start_live_weather_sync() {
     std::thread::Builder::new()
         .name("gaia-weather-reader".into())
         .spawn(move || {
-            let url = crate::city_config::url_forecast();
             loop {
+                let url = crate::city_config::url_forecast();
                 let raw_json: Option<String> = if cfg!(target_os = "android") {
                     std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/weather_live.txt").ok()
                 } else {

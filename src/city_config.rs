@@ -128,6 +128,9 @@ pub fn apply_city(name: &str, lat: f32, lon: f32, tz: &str, email: &str) -> &'st
     c.lat = lat;
     c.lon = lon;
     if let Ok(mut g) = store().lock() { *g = c; save(&c); }
+    if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+        q.push_back("WX_REFRESH".to_string());
+    }
     log::info!("GAIA-CITY : ville='{}' lat={} lon={} tz={} email={}", c.name(), c.lat, c.lon, c.tz(), c.email());
     " configuration ville mise a jour"
 }
