@@ -882,6 +882,65 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if let Some(pos) = req_str.find("GET /api/intent?") {
+                let line = req_str[pos + 16..].lines().next().unwrap_or("");
+                let raw_q = line.split(['&', ' ']).find_map(|p| p.strip_prefix("q=")).unwrap_or("");
+                let dec = crate::city_config::url_decode(raw_q);
+                let intent = gaia_companion::intent::parse_local_intent(&dec);
+                let (ok, action) = match intent {
+                    gaia_companion::intent::LocalIntent::Ritual(r) => {
+                        match r {
+                            "gaming" => {
+                                crate::convars::apply_convar("gaia_target_fps", "60");
+                                crate::convars::apply_convar("gaia_drc", "0");
+                            }
+                            "night" => {
+                                crate::convars::apply_convar("gaia_drc", "1");
+                                crate::convars::apply_convar("gaia_target_fps", "30");
+                            }
+                            _ => {
+                                crate::convars::apply_convar("gaia_eq", "2");
+                                crate::convars::apply_convar("gaia_virtual_bass", "1");
+                                crate::convars::apply_convar("gaia_ambilight", "1");
+                            }
+                        }
+                        (true, format!("ritual:{}", r))
+                    }
+                    gaia_companion::intent::LocalIntent::LaunchDoom => {
+                        REMOTE_PENDING_CMD.store(10, Ordering::Relaxed);
+                        (true, "launch:doom1".to_string())
+                    }
+                    gaia_companion::intent::LocalIntent::SleepMinutes(m) => {
+                        crate::sleep_timer::set_minutes(m as u32);
+                        (true, format!("sleep:{}m", m))
+                    }
+                    gaia_companion::intent::LocalIntent::StopAirPlay => {
+                        gaia_companion::airplay::set_stopped();
+                        if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                            q.push_back("AIRPLAY_STOP".to_string());
+                        }
+                        (true, "airplay:stop".to_string())
+                    }
+                    gaia_companion::intent::LocalIntent::Kiosk(on) => {
+                        crate::convars::set_kiosk_mode(on);
+                        (true, format!("kiosk:{}", on))
+                    }
+                    gaia_companion::intent::LocalIntent::VolumePct(pct) => {
+                        if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                            q.push_back(format!("VOL:{}", pct));
+                        }
+                        (true, format!("volume:{}", pct))
+                    }
+                    gaia_companion::intent::LocalIntent::Unknown => (false, "unknown".to_string()),
+                };
+                let json = format!("{{\"ok\":{},\"action\":\"{}\"}}", ok, action);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/kiosk/status") {
                 let k = crate::convars::is_kiosk_mode();
                 let json = format!("{{\"kiosk\":{}}}", k);

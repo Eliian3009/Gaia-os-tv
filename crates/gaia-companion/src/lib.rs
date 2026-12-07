@@ -4,6 +4,7 @@
 
 pub mod airplay;
 pub mod dlna_browse;
+pub mod intent;
 pub mod local_drop;
 pub mod mdns_responder;
 pub mod mqtt_lite;

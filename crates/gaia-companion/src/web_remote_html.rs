@@ -155,7 +155,12 @@ pub fn render_remote_page(
                       <button class='pill' onclick=\"cmd('/nav/doom1','DOOM 1993')\">🔥 DOOM 1993</button>\
                       <button class='pill' onclick=\"cmd('/nav/hub','Hub Jeux')\">🎮 Hub Jeux</button>\
                     </div>\
+                    <div class='grid2' style='margin-top:6px'>\
+                      <button class='pill' onclick=\"location.href='/gamepad'\">🕹️ Manette P2 (WS)</button>\
+                      <button class='pill' onclick='loadSaves()'>💾 Save States</button>\
+                    </div>\
                   </div>\
+                  <div class='card' id='savesbox' style='display:none;margin-bottom:10px'><div id='saveslist' class='tip'></div></div>\
                   <div class='grid-games' id='ggrid' style='margin-bottom:12px'>{}</div>\
                   <div class='sec'><span>GAIA Open Store</span><button class='mini-off' style='color:#6ee7b7;border-color:rgba(52,211,153,0.45);background:rgba(12,44,36,0.35)' onclick='loadStore()'>Actualiser</button></div>\
                   <div class='card'>\
@@ -259,10 +264,15 @@ pub fn render_remote_page(
                       <button class='pill' onclick='stopAirplay()'>⏹ Stop AirPlay</button>\
                       <button class='pill' id='kioskbtn' onclick='toggleKiosk()'>🔒 Kiosque : OFF</button>\
                     </div>\
-                    <div style='display:flex;gap:6px;align-items:center'>\
+                    <div style='display:flex;gap:6px;align-items:center;margin-bottom:8px'>\
                       <input id='ov_in' class='search' type='number' min='0' max='8' step='0.5' value='0' placeholder='Overscan %' style='margin:0;flex:1'>\
                       <input id='fs_in' class='search' type='number' min='0.85' max='1.35' step='0.05' value='1.0' placeholder='Police' style='margin:0;flex:1'>\
                       <button class='pill' style='padding:6px 12px' onclick='applyCal()'>📐 OK</button>\
+                    </div>\
+                    <div style='display:flex;gap:6px;align-items:center'>\
+                      <input id='intent_in' class='search' type='text' placeholder='Ex: mode cinéma, veille 30, lance doom...' style='margin:0;flex:1'>\
+                      <button class='pill' style='padding:6px 10px' onclick='runIntent()'>⚡</button>\
+                      <button class='pill' style='padding:6px 10px' onclick='voiceIntent()'>🎙️</button>\
                     </div>\
                   </div>\
                   <div class='sec'><span>Home Assistant &amp; Domotique</span></div>\
@@ -427,6 +437,9 @@ pub fn render_remote_page(
                 function stopAirplay(){{fetch('/api/airplay/stop').then(function(){{toast('AirPlay arrêté ✓');loadAirplayKiosk();}});}}\
                 function toggleKiosk(){{fetch('/api/kiosk?on='+(_kioskOn?0:1)).then(function(){{toast('Mode Kiosque : '+(!_kioskOn?'ON':'OFF'));loadAirplayKiosk();}});}}\
                 function applyCal(){{var ov=document.getElementById('ov_in').value,fs=document.getElementById('fs_in').value;fetch('/api/display/calibration?overscan='+encodeURIComponent(ov)+'&font_scale='+encodeURIComponent(fs)).then(function(){{toast('Calibration appliquée ✓');}});}}\
+                function runIntent(){{var q=document.getElementById('intent_in').value;if(!q)return;fetch('/api/intent?q='+encodeURIComponent(q)).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?('Action : '+d.action+' ✓'):'Commande non reconnue');}});}}\
+                function voiceIntent(){{var SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){{toast('Micro non supporté sur ce navigateur');return;}}var rec=new SR();rec.lang='fr-FR';rec.onresult=function(e){{var t=e.results[0][0].transcript;document.getElementById('intent_in').value=t;runIntent();}};rec.start();}}\
+                function loadSaves(){{var box=document.getElementById('savesbox'),lst=document.getElementById('saveslist');if(!box||!lst)return;box.style.display='block';fetch('/api/saves').then(function(r){{return r.json();}}).then(function(arr){{lst.innerHTML=arr.length?arr.map(function(s){{return '<div>💾 '+(s.name||s.state_path)+'</div>';}}).join(''):'Aucun save state RetroArch détecté';}}).catch(function(){{lst.textContent='Erreur lecture saves';}});}}\
                 syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAirplayKiosk();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
                 </script></body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
