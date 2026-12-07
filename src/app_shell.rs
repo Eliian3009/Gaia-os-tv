@@ -511,6 +511,26 @@ impl AppShellState {
         crate::room_acoustics::DUCKING_ACTIVE.store(toast_on, std::sync::atomic::Ordering::Relaxed);
         #[cfg(test)]
         let _ = toast_on;
+        #[cfg(not(test))]
+        if self.tick_counter % 3600 == 120 && crate::automation_links::is_auto_rules_enabled() {
+            let atmo_r = crate::day_cycle::compute_real_day_atmosphere(-5, 0.0);
+            let hr = (atmo_r.hour_f.floor() as u8).min(23);
+            let soc_t = crate::hardware::read_soc_temp_celsius();
+            let playing = crate::renderer::has_now_playing();
+            for act in gaia_core::rituals::eval_rules(&gaia_core::rituals::DEFAULT_LOCAL_RULES, hr, soc_t, playing) {
+                match act {
+                    gaia_core::rituals::RuleAction::EnableNightDrc => {
+                        crate::convars::apply_convar("gaia_drc", "1");
+                    }
+                    gaia_core::rituals::RuleAction::SetTargetFps30 => {
+                        crate::convars::apply_convar("gaia_target_fps", "30");
+                    }
+                    gaia_core::rituals::RuleAction::SetTheme(thm) => {
+                        crate::convars::apply_convar("gaia_theme", thm);
+                    }
+                }
+            }
+        }
         let doy_approx = ((self.tick_counter / 86400) % 365 + 1) as u16;
         let _ = doy_approx;
         if self.modules90.is_active(82) {

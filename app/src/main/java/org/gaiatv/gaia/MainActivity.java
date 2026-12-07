@@ -318,13 +318,22 @@ public class MainActivity extends NativeActivity {
     private android.media.audiofx.DynamicsProcessing globalDynProc = null;
     private android.net.nsd.NsdManager airplayNsdManager = null;
     private android.net.nsd.NsdManager.RegistrationListener airplayNsdListener = null;
+    private android.net.nsd.NsdManager.RegistrationListener raopNsdListener = null;
+    private android.app.AlertDialog airplayActiveDialog = null;
+    private android.widget.VideoView airplayVideoView = null;
     private final Object weatherLock = new Object();
 
     private void registerAirPlayNsd(int port) {
         try {
-            if (airplayNsdManager != null && airplayNsdListener != null) {
-                try { airplayNsdManager.unregisterService(airplayNsdListener); } catch (Throwable ignored) {}
-                airplayNsdListener = null;
+            if (airplayNsdManager != null) {
+                if (airplayNsdListener != null) {
+                    try { airplayNsdManager.unregisterService(airplayNsdListener); } catch (Throwable ignored) {}
+                    airplayNsdListener = null;
+                }
+                if (raopNsdListener != null) {
+                    try { airplayNsdManager.unregisterService(raopNsdListener); } catch (Throwable ignored) {}
+                    raopNsdListener = null;
+                }
             }
             android.net.nsd.NsdServiceInfo info = new android.net.nsd.NsdServiceInfo();
             info.setServiceName("GAIA-TV");
@@ -336,6 +345,22 @@ public class MainActivity extends NativeActivity {
             info.setAttribute("srcvers", "220.68");
             info.setAttribute("flags", "0x4");
             info.setAttribute("vv", "2");
+
+            android.net.nsd.NsdServiceInfo raop = new android.net.nsd.NsdServiceInfo();
+            raop.setServiceName("58B62300A110@GAIA-TV");
+            raop.setServiceType("_raop._tcp.");
+            raop.setPort(port);
+            raop.setAttribute("am", "AppleTV3,2");
+            raop.setAttribute("cn", "0,1");
+            raop.setAttribute("da", "true");
+            raop.setAttribute("et", "0,3,5");
+            raop.setAttribute("md", "0,1,2");
+            raop.setAttribute("sv", "false");
+            raop.setAttribute("tp", "UDP");
+            raop.setAttribute("vn", "65537");
+            raop.setAttribute("vs", "220.68");
+            raop.setAttribute("sf", "0x4");
+
             airplayNsdManager = (android.net.nsd.NsdManager) getSystemService(Context.NSD_SERVICE);
             if (airplayNsdManager != null) {
                 airplayNsdListener = new android.net.nsd.NsdManager.RegistrationListener() {
@@ -348,7 +373,16 @@ public class MainActivity extends NativeActivity {
                     @Override public void onServiceUnregistered(android.net.nsd.NsdServiceInfo s) {}
                     @Override public void onUnregistrationFailed(android.net.nsd.NsdServiceInfo s, int err) {}
                 };
+                raopNsdListener = new android.net.nsd.NsdManager.RegistrationListener() {
+                    @Override public void onServiceRegistered(android.net.nsd.NsdServiceInfo s) {
+                        Log.i(TAG, "GAIA-RAOP -> mDNS enregistré: " + s.getServiceName());
+                    }
+                    @Override public void onRegistrationFailed(android.net.nsd.NsdServiceInfo s, int err) {}
+                    @Override public void onServiceUnregistered(android.net.nsd.NsdServiceInfo s) {}
+                    @Override public void onUnregistrationFailed(android.net.nsd.NsdServiceInfo s, int err) {}
+                };
                 airplayNsdManager.registerService(info, android.net.nsd.NsdManager.PROTOCOL_DNS_SD, airplayNsdListener);
+                airplayNsdManager.registerService(raop, android.net.nsd.NsdManager.PROTOCOL_DNS_SD, raopNsdListener);
             }
         } catch (Throwable e) {
             Log.w(TAG, "GAIA-AIRPLAY NSD indisponible: " + e.getMessage());
@@ -740,9 +774,15 @@ public class MainActivity extends NativeActivity {
             gaiaTts = null;
             gaiaTtsReady = false;
         }
-        if (airplayNsdManager != null && airplayNsdListener != null) {
-            try { airplayNsdManager.unregisterService(airplayNsdListener); } catch (Throwable ignored) {}
-            airplayNsdListener = null;
+        if (airplayNsdManager != null) {
+            if (airplayNsdListener != null) {
+                try { airplayNsdManager.unregisterService(airplayNsdListener); } catch (Throwable ignored) {}
+                airplayNsdListener = null;
+            }
+            if (raopNsdListener != null) {
+                try { airplayNsdManager.unregisterService(raopNsdListener); } catch (Throwable ignored) {}
+                raopNsdListener = null;
+            }
         }
         gaiaIoExecutor.shutdownNow();
         super.onDestroy();
@@ -1465,23 +1505,59 @@ public class MainActivity extends NativeActivity {
                     registerAirPlayNsd(p);
                 } catch (Throwable ignored) {}
             } else if (rawCmd.startsWith("AIRPLAY_VIDEO:")) {
-                String url = rawCmd.substring(14).trim();
+                final String url = rawCmd.substring(14).trim();
                 if (url.startsWith("http://") || url.startsWith("https://")) {
-                    Intent viewIntent = new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(Uri.parse(url), "video/*")
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try {
-                        startActivity(viewIntent);
-                    } catch (Throwable e) {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    }
-                    Log.i(TAG, "GAIA-AIRPLAY-VIDEO -> " + url);
+                    mainHandler.post(() -> {
+                        try {
+                            if (airplayActiveDialog != null && airplayActiveDialog.isShowing()) {
+                                airplayActiveDialog.dismiss();
+                            }
+                            android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+                            box.setBackgroundColor(android.graphics.Color.BLACK);
+                            android.widget.VideoView vv = new android.widget.VideoView(this);
+                            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                    android.view.Gravity.CENTER);
+                            box.addView(vv, lp);
+                            android.widget.MediaController mc = new android.widget.MediaController(this);
+                            mc.setAnchorView(vv);
+                            vv.setMediaController(mc);
+                            vv.setVideoURI(Uri.parse(url));
+                            android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(
+                                    this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                                    .setView(box)
+                                    .create();
+                            dlg.setOnDismissListener(d -> {
+                                try { vv.stopPlayback(); } catch (Throwable ignored) {}
+                                airplayVideoView = null;
+                            });
+                            vv.setOnPreparedListener(mp -> vv.start());
+                            vv.setOnCompletionListener(mp -> dlg.dismiss());
+                            vv.setOnErrorListener((mp, what, extra) -> {
+                                dlg.dismiss();
+                                try {
+                                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                                } catch (Throwable ignored) {}
+                                return true;
+                            });
+                            airplayVideoView = vv;
+                            airplayActiveDialog = dlg;
+                            dlg.show();
+                            Log.i(TAG, "GAIA-AIRPLAY-VIDEO -> " + url);
+                        } catch (Throwable e) {
+                            Log.w(TAG, "GAIA-AIRPLAY-VIDEO err: " + e.getMessage());
+                        }
+                    });
                 }
             } else if (rawCmd.startsWith("AIRPLAY_PHOTO:")) {
                 final String path = rawCmd.substring(14).trim();
                 mainHandler.post(() -> {
                     try {
+                        if (airplayActiveDialog != null && airplayActiveDialog.isShowing()) {
+                            airplayActiveDialog.dismiss();
+                        }
                         android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(path);
                         if (bmp != null) {
                             android.widget.ImageView iv = new android.widget.ImageView(this);
@@ -1493,6 +1569,8 @@ public class MainActivity extends NativeActivity {
                                     .setView(iv)
                                     .create();
                             iv.setOnClickListener(v -> dlg.dismiss());
+                            airplayVideoView = null;
+                            airplayActiveDialog = dlg;
                             dlg.show();
                             Log.i(TAG, "GAIA-AIRPLAY-PHOTO -> " + path);
                         }
@@ -1500,7 +1578,30 @@ public class MainActivity extends NativeActivity {
                         Log.w(TAG, "GAIA-AIRPLAY-PHOTO err: " + e.getMessage());
                     }
                 });
+            } else if (rawCmd.startsWith("AIRPLAY_RATE:")) {
+                try {
+                    final float r = Float.parseFloat(rawCmd.substring(13).trim());
+                    mainHandler.post(() -> {
+                        if (airplayVideoView != null) {
+                            if (r <= 0.01f) airplayVideoView.pause();
+                            else airplayVideoView.start();
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            } else if (rawCmd.startsWith("AIRPLAY_SEEK:")) {
+                try {
+                    final int ms = Math.round(Float.parseFloat(rawCmd.substring(13).trim()) * 1000.0f);
+                    mainHandler.post(() -> {
+                        if (airplayVideoView != null) airplayVideoView.seekTo(Math.max(0, ms));
+                    });
+                } catch (Throwable ignored) {}
             } else if (rawCmd.equals("AIRPLAY_STOP")) {
+                mainHandler.post(() -> {
+                    if (airplayActiveDialog != null && airplayActiveDialog.isShowing()) {
+                        airplayActiveDialog.dismiss();
+                    }
+                    airplayVideoView = null;
+                });
                 Log.i(TAG, "GAIA-AIRPLAY-STOP");
             } else if (rawCmd.startsWith("NIGHT_DRC:")) {
                 boolean enable = rawCmd.endsWith("ON");

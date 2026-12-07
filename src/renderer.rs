@@ -3139,10 +3139,20 @@ pub unsafe fn render_live_home_ui(
         if !crate::tile_config::is_hidden(3) {
             batcher.push_px_quad(x0 + 14.0 * sx, y0 + 12.0 * sy, (cal_rect.w - 28.0) * sx, 286.0 * sy, vp_w, vp_h, [0.02, 0.04, 0.09, 0.62]);
         }
+        let patina = crate::convars::patina_warmth_snapshot();
         for dock_idx in [0usize, 1, 2, 5, 6, 7] {
             if crate::tile_config::is_hidden(dock_idx) { continue; }
             let dr = crate::tile_config::effective_rect(dock_idx);
-            batcher.push_px_quad((dr.x + 3.0) * sx, (dr.y + 3.0) * sy, (dr.w - 6.0) * sx, (dr.h - 6.0) * sy, vp_w, vp_h, [0.02, 0.04, 0.08, 0.42]);
+            let pw = (patina[dock_idx] - 0.25).clamp(0.0, 0.75);
+            batcher.push_px_quad(
+                (dr.x + 3.0) * sx,
+                (dr.y + 3.0) * sy,
+                (dr.w - 6.0) * sx,
+                (dr.h - 6.0) * sy,
+                vp_w,
+                vp_h,
+                [0.02 + pw * 0.14, 0.04 + pw * 0.08, 0.08, 0.42 + pw * 0.05],
+            );
         }
         batcher.flush(gl);
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
