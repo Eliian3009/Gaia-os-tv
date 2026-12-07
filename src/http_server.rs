@@ -471,6 +471,15 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/cast/history") {
+                let json = gaia_companion::airplay::cast_history_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if let Some(pos) = req_str.find("GET /api/cast?") {
                 let line = req_str[pos + 14..].lines().next().unwrap_or("");
                 let raw_u = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
@@ -481,6 +490,7 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     && !dec.contains('\r')
                     && !dec.contains('\n');
                 if ok {
+                    gaia_companion::airplay::record_cast_history("cast_url", &dec);
                     if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
                         q.push_back(format!("CAST:{}", dec));
                     }

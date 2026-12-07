@@ -319,7 +319,8 @@ La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée**.
 | **S5.1–5.4** | Audio spatial : Sweep `/api/audio/sweep`, Silence 0-alloc, EQ contenu `/api/audio/content`, `DynamicsProcessing` global | ✅ livré |
 | **S6–S9** | Patine `/api/patina`, Validateur shader `/api/shader/validate`, Local Drop+EXIF `/api/drop`, Règles `/api/rules/eval`, Overscan `/api/display/calibration` | ✅ livré |
 | **S10** | Mode Kiosque/PIN (`/api/kiosk`), CI émulateur `x86_64` + `arm64-v8a` | ✅ livré |
-| **AirPlay** | Récepteur AirPlay (`_airplay._tcp` via `NsdManager`, `:7000`/`:7100`, `/play`, `/photo` EXIF-scrubbed, `/api/airplay/*`) | ✅ livré |
+| **S12** | AirPlay (`_airplay._tcp` + `_raop._tcp`), `VideoView` intégré, `/play`, `/photo` EXIF-scrubbed, `/api/cast/history` | ✅ livré |
+| **S13–S15** | Tuiles gauche `204×204` + patine GPU, Save States & Manette P2 WebRemote, `/api/intent`, règles auto 60s | ✅ livré |
 
 ---
 

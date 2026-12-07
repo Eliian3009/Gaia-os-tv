@@ -269,11 +269,17 @@ pub fn render_remote_page(
                       <input id='fs_in' class='search' type='number' min='0.85' max='1.35' step='0.05' value='1.0' placeholder='Police' style='margin:0;flex:1'>\
                       <button class='pill' style='padding:6px 12px' onclick='applyCal()'>📐 OK</button>\
                     </div>\
-                    <div style='display:flex;gap:6px;align-items:center'>\
+                    <div style='display:flex;gap:6px;align-items:center;margin-bottom:8px'>\
                       <input id='intent_in' class='search' type='text' placeholder='Ex: mode cinéma, veille 30, lance doom...' style='margin:0;flex:1'>\
                       <button class='pill' style='padding:6px 10px' onclick='runIntent()'>⚡</button>\
                       <button class='pill' style='padding:6px 10px' onclick='voiceIntent()'>🎙️</button>\
                     </div>\
+                    <div style='display:flex;gap:6px;align-items:center'>\
+                      <input id='dropfile' type='file' style='flex:1;color:#cbd5e1;font-size:11px'>\
+                      <button class='pill' style='padding:6px 10px' onclick='localDrop()'>📥 Drop</button>\
+                      <button class='pill' style='padding:6px 10px' onclick='loadCastHist()'>📜</button>\
+                    </div>\
+                    <div id='casthist' class='tip' style='margin-top:6px'></div>\\
                   </div>\
                   <div class='sec'><span>Home Assistant &amp; Domotique</span></div>\
                   <div class='card'>\
@@ -440,6 +446,8 @@ pub fn render_remote_page(
                 function runIntent(){{var q=document.getElementById('intent_in').value;if(!q)return;fetch('/api/intent?q='+encodeURIComponent(q)).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?('Action : '+d.action+' ✓'):'Commande non reconnue');}});}}\
                 function voiceIntent(){{var SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){{toast('Micro non supporté sur ce navigateur');return;}}var rec=new SR();rec.lang='fr-FR';rec.onresult=function(e){{var t=e.results[0][0].transcript;document.getElementById('intent_in').value=t;runIntent();}};rec.start();}}\
                 function loadSaves(){{var box=document.getElementById('savesbox'),lst=document.getElementById('saveslist');if(!box||!lst)return;box.style.display='block';fetch('/api/saves').then(function(r){{return r.json();}}).then(function(arr){{lst.innerHTML=arr.length?arr.map(function(s){{return '<div>💾 '+(s.name||s.state_path)+'</div>';}}).join(''):'Aucun save state RetroArch détecté';}}).catch(function(){{lst.textContent='Erreur lecture saves';}});}}\
+                function localDrop(){{var f=document.getElementById('dropfile').files[0];if(!f){{toast('Choisis un fichier');return;}}toast('Local Drop...');fetch('/api/drop?name='+encodeURIComponent(f.name),{{method:'POST',body:f}}).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?('Déposé ('+d.kind+(d.exif_scrubbed?' · EXIF purgé':'')+') ✓'):(d.error||'Refusé'));}}).catch(function(){{toast('Erreur Drop');}});}}\
+                function loadCastHist(){{fetch('/api/cast/history').then(function(r){{return r.json();}}).then(function(arr){{var el=document.getElementById('casthist');if(!el)return;el.innerHTML=arr.length?arr.map(function(x){{return '<div>• ['+x.kind+'] '+x.url+'</div>';}}).join(''):'Historique Cast/AirPlay vide';}}).catch(function(){{}});}}\
                 syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAirplayKiosk();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
                 </script></body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons

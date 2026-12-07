@@ -45,6 +45,7 @@ impl Default for AirPlayState {
 }
 
 static STATE: OnceLock<Mutex<AirPlayState>> = OnceLock::new();
+static CAST_HISTORY: OnceLock<Mutex<std::collections::VecDeque<(&'static str, String)>>> = OnceLock::new();
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static ACTUAL_PORT: AtomicU16 = AtomicU16::new(AIRPLAY_PORT);
 static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
@@ -67,6 +68,32 @@ pub fn set_stopped() {
         g.kind = AirPlayKind::Idle;
         g.rate = 0.0;
     }
+}
+
+pub fn record_cast_history(kind: &'static str, url: &str) {
+    let store = CAST_HISTORY.get_or_init(|| Mutex::new(std::collections::VecDeque::with_capacity(8)));
+    if let Ok(mut q) = store.lock() {
+        q.push_front((kind, url.chars().take(256).collect()));
+        while q.len() > 8 {
+            q.pop_back();
+        }
+    }
+}
+
+pub fn cast_history_json() -> String {
+    let store = CAST_HISTORY.get_or_init(|| Mutex::new(std::collections::VecDeque::with_capacity(8)));
+    let Ok(q) = store.lock() else {
+        return "[]".to_string();
+    };
+    let mut out = String::from("[");
+    for (i, (k, u)) in q.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!("{{\"kind\":\"{}\",\"url\":\"{}\"}}", k, u.replace('"', "'")));
+    }
+    out.push(']');
+    out
 }
 
 pub fn status_json() -> String {
@@ -290,7 +317,8 @@ where
                 g.position_secs = start_pos;
                 g.rate = 1.0;
             }
-            on_event(AirPlayEvent::PlayVideo { url, start_pos });
+            on_event(AirPlayEvent::PlayVideo { url: url.clone(), start_pos });
+            record_cast_history("airplay_video", &url);
             send_http(&mut s, "200 OK", "text/plain", b"");
         } else {
             send_http(&mut s, "400 Bad Request", "text/plain", b"missing url");
@@ -307,7 +335,8 @@ where
                 g.url = dest.clone();
                 g.rate = 0.0;
             }
-            on_event(AirPlayEvent::ShowPhoto { path: dest });
+            on_event(AirPlayEvent::ShowPhoto { path: dest.clone() });
+            record_cast_history("airplay_photo", &dest);
             send_http(&mut s, "200 OK", "text/plain", b"");
         } else {
             send_http(&mut s, "500 Internal Server Error", "text/plain", b"write failed");
