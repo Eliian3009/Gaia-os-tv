@@ -92,6 +92,42 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
     const MAX_HTTP_WORKERS: usize = 6;
 
     crate::mdns_responder::spawn_mdns_responder(&tv_ip);
+    gaia_companion::airplay::spawn_airplay_server("58:B6:23:00:A1:10".to_string(), |ev| {
+        match ev {
+            gaia_companion::airplay::AirPlayEvent::Ready { port } => {
+                if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                    q.push_back(format!("AIRPLAY_NSD:{}", port));
+                }
+            }
+            gaia_companion::airplay::AirPlayEvent::PlayVideo { url, .. } => {
+                crate::notif_toast::push("📺 AirPlay : lecture vidéo", crate::notif_toast::NotifKind::Info);
+                if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                    q.push_back(format!("AIRPLAY_VIDEO:{}", url));
+                }
+            }
+            gaia_companion::airplay::AirPlayEvent::ShowPhoto { path } => {
+                crate::notif_toast::push("📷 AirPlay : photo reçue", crate::notif_toast::NotifKind::Info);
+                if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                    q.push_back(format!("AIRPLAY_PHOTO:{}", path));
+                }
+            }
+            gaia_companion::airplay::AirPlayEvent::Stop => {
+                if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                    q.push_back("AIRPLAY_STOP".to_string());
+                }
+            }
+            gaia_companion::airplay::AirPlayEvent::Rate(r) => {
+                if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                    q.push_back(format!("AIRPLAY_RATE:{:.2}", r));
+                }
+            }
+            gaia_companion::airplay::AirPlayEvent::Seek(p) => {
+                if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                    q.push_back(format!("AIRPLAY_SEEK:{:.2}", p));
+                }
+            }
+        }
+    });
     std::thread::spawn(move || {
         let Ok(listener) = TcpListener::bind("0.0.0.0:8080") else { return; };
         crate::vpn_tunnel::refresh_live_ip_async();
@@ -817,6 +853,28 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     "{{\"overscan_pct\":{:.2},\"font_scale\":{:.2},\"safe_inset\":{:.4}}}",
                     cal.overscan_pct, cal.font_scale, crate::convars::get_overscan_inset()
                 );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/airplay/status") {
+                let json = gaia_companion::airplay::status_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/airplay/stop") {
+                gaia_companion::airplay::set_stopped();
+                if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                    q.push_back("AIRPLAY_STOP".to_string());
+                }
+                let json = "{\"ok\":true,\"playing\":false}";
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json

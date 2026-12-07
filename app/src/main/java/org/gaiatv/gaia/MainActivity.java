@@ -316,7 +316,44 @@ public class MainActivity extends NativeActivity {
     }
 
     private android.media.audiofx.DynamicsProcessing globalDynProc = null;
+    private android.net.nsd.NsdManager airplayNsdManager = null;
+    private android.net.nsd.NsdManager.RegistrationListener airplayNsdListener = null;
     private final Object weatherLock = new Object();
+
+    private void registerAirPlayNsd(int port) {
+        try {
+            if (airplayNsdManager != null && airplayNsdListener != null) {
+                try { airplayNsdManager.unregisterService(airplayNsdListener); } catch (Throwable ignored) {}
+                airplayNsdListener = null;
+            }
+            android.net.nsd.NsdServiceInfo info = new android.net.nsd.NsdServiceInfo();
+            info.setServiceName("GAIA-TV");
+            info.setServiceType("_airplay._tcp.");
+            info.setPort(port);
+            info.setAttribute("deviceid", "58:B6:23:00:A1:10");
+            info.setAttribute("features", "0x5A7FFFF7,0x1E");
+            info.setAttribute("model", "AppleTV3,2");
+            info.setAttribute("srcvers", "220.68");
+            info.setAttribute("flags", "0x4");
+            info.setAttribute("vv", "2");
+            airplayNsdManager = (android.net.nsd.NsdManager) getSystemService(Context.NSD_SERVICE);
+            if (airplayNsdManager != null) {
+                airplayNsdListener = new android.net.nsd.NsdManager.RegistrationListener() {
+                    @Override public void onServiceRegistered(android.net.nsd.NsdServiceInfo s) {
+                        Log.i(TAG, "GAIA-AIRPLAY -> mDNS enregistré: " + s.getServiceName());
+                    }
+                    @Override public void onRegistrationFailed(android.net.nsd.NsdServiceInfo s, int err) {
+                        Log.w(TAG, "GAIA-AIRPLAY -> échec mDNS: " + err);
+                    }
+                    @Override public void onServiceUnregistered(android.net.nsd.NsdServiceInfo s) {}
+                    @Override public void onUnregistrationFailed(android.net.nsd.NsdServiceInfo s, int err) {}
+                };
+                airplayNsdManager.registerService(info, android.net.nsd.NsdManager.PROTOCOL_DNS_SD, airplayNsdListener);
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "GAIA-AIRPLAY NSD indisponible: " + e.getMessage());
+        }
+    }
 
     private void startLiveWeatherWorker() {
         new Thread(() -> {
@@ -702,6 +739,10 @@ public class MainActivity extends NativeActivity {
             try { gaiaTts.stop(); gaiaTts.shutdown(); } catch (Throwable ignored) {}
             gaiaTts = null;
             gaiaTtsReady = false;
+        }
+        if (airplayNsdManager != null && airplayNsdListener != null) {
+            try { airplayNsdManager.unregisterService(airplayNsdListener); } catch (Throwable ignored) {}
+            airplayNsdListener = null;
         }
         gaiaIoExecutor.shutdownNow();
         super.onDestroy();
@@ -1418,6 +1459,49 @@ public class MainActivity extends NativeActivity {
                         }
                     }
                 }
+            } else if (rawCmd.startsWith("AIRPLAY_NSD:")) {
+                try {
+                    int p = Integer.parseInt(rawCmd.substring(12).trim());
+                    registerAirPlayNsd(p);
+                } catch (Throwable ignored) {}
+            } else if (rawCmd.startsWith("AIRPLAY_VIDEO:")) {
+                String url = rawCmd.substring(14).trim();
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    Intent viewIntent = new Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(Uri.parse(url), "video/*")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        startActivity(viewIntent);
+                    } catch (Throwable e) {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    }
+                    Log.i(TAG, "GAIA-AIRPLAY-VIDEO -> " + url);
+                }
+            } else if (rawCmd.startsWith("AIRPLAY_PHOTO:")) {
+                final String path = rawCmd.substring(14).trim();
+                mainHandler.post(() -> {
+                    try {
+                        android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(path);
+                        if (bmp != null) {
+                            android.widget.ImageView iv = new android.widget.ImageView(this);
+                            iv.setBackgroundColor(android.graphics.Color.BLACK);
+                            iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                            iv.setImageBitmap(bmp);
+                            android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(
+                                    this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                                    .setView(iv)
+                                    .create();
+                            iv.setOnClickListener(v -> dlg.dismiss());
+                            dlg.show();
+                            Log.i(TAG, "GAIA-AIRPLAY-PHOTO -> " + path);
+                        }
+                    } catch (Throwable e) {
+                        Log.w(TAG, "GAIA-AIRPLAY-PHOTO err: " + e.getMessage());
+                    }
+                });
+            } else if (rawCmd.equals("AIRPLAY_STOP")) {
+                Log.i(TAG, "GAIA-AIRPLAY-STOP");
             } else if (rawCmd.startsWith("NIGHT_DRC:")) {
                 boolean enable = rawCmd.endsWith("ON");
                 try {

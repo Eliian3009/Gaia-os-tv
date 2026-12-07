@@ -2,6 +2,7 @@
 //! Couche réseau compagnon : mDNS (`gaia-tv.local`), MQTT, Wake-on-LAN,
 //! QR Code télécommande, Second Écran et UI Web `:8080`.
 
+pub mod airplay;
 pub mod dlna_browse;
 pub mod local_drop;
 pub mod mdns_responder;

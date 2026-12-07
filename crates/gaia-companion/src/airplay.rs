@@ -1,0 +1,378 @@
+//! GAIA-TV OS — Récepteur AirPlay (`_airplay._tcp`, port HTTP/RTSP `:7000`)
+//! Supporte `/server-info`, `/playback-info`, `/play` (texte + XML/bplist),
+//! `/photo` (JPEG/PNG avec purge EXIF), `/scrub`, `/rate`, `/stop` et `/reverse`.
+//! 100% std Rust, 0 dépendance externe, pool de workers borné.
+
+#![allow(dead_code)]
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+pub const AIRPLAY_PORT: u16 = 7000;
+const MAX_AIRPLAY_WORKERS: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AirPlayKind {
+    Idle,
+    Video,
+    Photo,
+}
+
+#[derive(Clone, Debug)]
+pub struct AirPlayState {
+    pub playing: bool,
+    pub kind: AirPlayKind,
+    pub url: String,
+    pub position_secs: f32,
+    pub duration_secs: f32,
+    pub rate: f32,
+}
+
+impl Default for AirPlayState {
+    fn default() -> Self {
+        Self {
+            playing: false,
+            kind: AirPlayKind::Idle,
+            url: String::new(),
+            position_secs: 0.0,
+            duration_secs: 0.0,
+            rate: 0.0,
+        }
+    }
+}
+
+static STATE: OnceLock<Mutex<AirPlayState>> = OnceLock::new();
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static ACTUAL_PORT: AtomicU16 = AtomicU16::new(AIRPLAY_PORT);
+static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn bound_port() -> u16 {
+    ACTUAL_PORT.load(Ordering::Relaxed)
+}
+
+fn state_lock() -> &'static Mutex<AirPlayState> {
+    STATE.get_or_init(|| Mutex::new(AirPlayState::default()))
+}
+
+pub fn get_state() -> AirPlayState {
+    state_lock().lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+pub fn set_stopped() {
+    if let Ok(mut g) = state_lock().lock() {
+        g.playing = false;
+        g.kind = AirPlayKind::Idle;
+        g.rate = 0.0;
+    }
+}
+
+pub fn status_json() -> String {
+    let st = get_state();
+    let kind_str = match st.kind {
+        AirPlayKind::Idle => "idle",
+        AirPlayKind::Video => "video",
+        AirPlayKind::Photo => "photo",
+    };
+    let clean_url = st.url.replace('"', "'");
+    format!(
+        "{{\"enabled\":{},\"port\":{},\"playing\":{},\"kind\":\"{}\",\"url\":\"{}\",\"position\":{:.2},\"rate\":{:.2}}}",
+        RUNNING.load(Ordering::Relaxed),
+        bound_port(),
+        st.playing,
+        kind_str,
+        clean_url,
+        st.position_secs,
+        st.rate
+    )
+}
+
+/// Extrait l'URL média et la position de départ depuis un payload `/play` AirPlay
+/// (supporte le format texte `Content-Location: ...` ainsi que les plists XML/binaires).
+pub fn parse_play_payload(body: &[u8]) -> Option<(String, f32)> {
+    let text = String::from_utf8_lossy(body);
+    let mut url: Option<String> = None;
+    let mut start_pos: f32 = 0.0;
+
+    // 1. Format texte classique AirPlay : "Content-Location: http://...\nStart-Position: 0.0"
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed
+            .strip_prefix("Content-Location:")
+            .or_else(|| trimmed.strip_prefix("content-location:"))
+        {
+            let candidate = rest.trim();
+            if candidate.starts_with("http://") || candidate.starts_with("https://") {
+                url = Some(candidate.to_string());
+            }
+        } else if let Some(rest) = trimmed
+            .strip_prefix("Start-Position:")
+            .or_else(|| trimmed.strip_prefix("start-position:"))
+        {
+            if let Ok(p) = rest.trim().parse::<f32>() {
+                start_pos = p.max(0.0);
+            }
+        }
+    }
+
+    // 2. Fallback plist XML (<key>Content-Location</key><string>...</string>) ou bplist00 brut
+    if url.is_none() {
+        if let Some(pos) = text.find("https://").or_else(|| text.find("http://")) {
+            let slice = &text[pos..];
+            let end = slice
+                .find(|c: char| c.is_control() || c == '<' || c == '"' || c == '\'' || c == ' ')
+                .unwrap_or(slice.len());
+            let candidate = &slice[..end];
+            if candidate.len() > 10 {
+                url = Some(candidate.to_string());
+            }
+        }
+    }
+
+    url.map(|u| (u, start_pos))
+}
+
+pub fn build_server_info_plist(device_id: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\r\n\
+         <plist version=\"1.0\">\r\n\
+         <dict>\r\n\
+         <key>deviceid</key><string>{}</string>\r\n\
+         <key>features</key><integer>1518338039</integer>\r\n\
+         <key>model</key><string>AppleTV3,2</string>\r\n\
+         <key>protovers</key><string>1.0</string>\r\n\
+         <key>srcvers</key><string>220.68</string>\r\n\
+         <key>vv</key><integer>2</integer>\r\n\
+         </dict>\r\n\
+         </plist>\r\n",
+        device_id
+    )
+}
+
+pub fn build_playback_info_plist(st: &AirPlayState) -> String {
+    let ready = if st.playing { "<true/>" } else { "<false/>" };
+    let dur = if st.duration_secs > 0.0 { st.duration_secs } else { 3600.0 };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\r\n\
+         <plist version=\"1.0\">\r\n\
+         <dict>\r\n\
+         <key>duration</key><real>{:.3}</real>\r\n\
+         <key>position</key><real>{:.3}</real>\r\n\
+         <key>rate</key><real>{:.3}</real>\r\n\
+         <key>readyToPlay</key>{}\r\n\
+         <key>playbackBufferEmpty</key><false/>\r\n\
+         <key>playbackBufferFull</key><true/>\r\n\
+         <key>playbackLikelyToKeepUp</key><true/>\r\n\
+         </dict>\r\n\
+         </plist>\r\n",
+        dur, st.position_secs, st.rate, ready
+    )
+}
+
+#[derive(Clone, Debug)]
+pub enum AirPlayEvent {
+    Ready { port: u16 },
+    PlayVideo { url: String, start_pos: f32 },
+    ShowPhoto { path: String },
+    Rate(f32),
+    Seek(f32),
+    Stop,
+}
+
+/// Démarre le serveur AirPlay (`:7000` ou fallback `:7100`/`:7001`/`:7200`) en arrière-plan.
+pub fn spawn_airplay_server<F>(device_id: String, on_event: F)
+where
+    F: Fn(AirPlayEvent) + Send + Sync + 'static,
+{
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let cb = std::sync::Arc::new(on_event);
+    std::thread::spawn(move || {
+        let mut bound = None;
+        for port in [AIRPLAY_PORT, 7100, 7001, 7200] {
+            if let Ok(l) = TcpListener::bind(("0.0.0.0", port)) {
+                ACTUAL_PORT.store(port, Ordering::Relaxed);
+                bound = Some((port, l));
+                break;
+            }
+        }
+        let Some((port, listener)) = bound else {
+            RUNNING.store(false, Ordering::Relaxed);
+            return;
+        };
+        cb(AirPlayEvent::Ready { port });
+        for stream in listener.incoming().flatten() {
+            if ACTIVE_WORKERS.load(Ordering::Relaxed) >= MAX_AIRPLAY_WORKERS {
+                drop(stream);
+                continue;
+            }
+            let dev_id = device_id.clone();
+            let cb_c = cb.clone();
+            ACTIVE_WORKERS.fetch_add(1, Ordering::Relaxed);
+            std::thread::spawn(move || {
+                handle_airplay_client(stream, &dev_id, cb_c.as_ref());
+                ACTIVE_WORKERS.fetch_sub(1, Ordering::Relaxed);
+            });
+        }
+    });
+}
+
+fn send_http(s: &mut std::net::TcpStream, status: &str, ctype: &str, body: &[u8]) {
+    let hdr = format!(
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        status, ctype, body.len()
+    );
+    let _ = s.write_all(hdr.as_bytes());
+    if !body.is_empty() {
+        let _ = s.write_all(body);
+    }
+}
+
+fn handle_airplay_client<F>(mut s: std::net::TcpStream, device_id: &str, on_event: &F)
+where
+    F: Fn(AirPlayEvent),
+{
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut head = [0u8; 8192];
+    let Ok(n) = s.read(&mut head) else {
+        return;
+    };
+    if n == 0 {
+        return;
+    }
+    let req_str = String::from_utf8_lossy(&head[..n]);
+    let first_line = req_str.lines().next().unwrap_or("");
+    let hdr_end = head[..n].windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4).unwrap_or(n);
+    let content_len = req_str
+        .lines()
+        .find_map(|l| {
+            let lo = l.to_ascii_lowercase();
+            lo.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())
+        })
+        .unwrap_or(n.saturating_sub(hdr_end))
+        .min(8 * 1024 * 1024);
+
+    let mut body = Vec::with_capacity(content_len);
+    let initial = &head[hdr_end..n];
+    body.extend_from_slice(&initial[..initial.len().min(content_len)]);
+    let mut chunk = [0u8; 16 * 1024];
+    while body.len() < content_len {
+        match s.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(k) => {
+                let need = (content_len - body.len()).min(k);
+                body.extend_from_slice(&chunk[..need]);
+            }
+        }
+    }
+
+    if first_line.starts_with("GET /server-info") || first_line.starts_with("GET /info") {
+        let plist = build_server_info_plist(device_id);
+        send_http(&mut s, "200 OK", "text/x-apple-plist+xml", plist.as_bytes());
+    } else if first_line.starts_with("GET /playback-info") {
+        let st = get_state();
+        let plist = build_playback_info_plist(&st);
+        send_http(&mut s, "200 OK", "text/x-apple-plist+xml", plist.as_bytes());
+    } else if first_line.starts_with("POST /reverse") {
+        let resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: PTTH/1.0\r\nConnection: Upgrade\r\n\r\n";
+        let _ = s.write_all(resp.as_bytes());
+    } else if first_line.starts_with("POST /play") {
+        if let Some((url, start_pos)) = parse_play_payload(&body) {
+            if let Ok(mut g) = state_lock().lock() {
+                g.playing = true;
+                g.kind = AirPlayKind::Video;
+                g.url = url.clone();
+                g.position_secs = start_pos;
+                g.rate = 1.0;
+            }
+            on_event(AirPlayEvent::PlayVideo { url, start_pos });
+            send_http(&mut s, "200 OK", "text/plain", b"");
+        } else {
+            send_http(&mut s, "400 Bad Request", "text/plain", b"missing url");
+        }
+    } else if first_line.starts_with("PUT /photo") {
+        let clean = crate::local_drop::scrub_jpeg_exif(&body);
+        let dir = "/sdcard/Pictures/GAIA";
+        let _ = std::fs::create_dir_all(dir);
+        let dest = format!("{}/airplay_photo.jpg", dir);
+        if std::fs::write(&dest, &clean).is_ok() {
+            if let Ok(mut g) = state_lock().lock() {
+                g.playing = true;
+                g.kind = AirPlayKind::Photo;
+                g.url = dest.clone();
+                g.rate = 0.0;
+            }
+            on_event(AirPlayEvent::ShowPhoto { path: dest });
+            send_http(&mut s, "200 OK", "text/plain", b"");
+        } else {
+            send_http(&mut s, "500 Internal Server Error", "text/plain", b"write failed");
+        }
+    } else if first_line.starts_with("POST /scrub") {
+        let pos = first_line
+            .split(['?', '&', ' '])
+            .find_map(|p| p.strip_prefix("position="))
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(0.0)
+            .max(0.0);
+        if let Ok(mut g) = state_lock().lock() {
+            g.position_secs = pos;
+        }
+        on_event(AirPlayEvent::Seek(pos));
+        send_http(&mut s, "200 OK", "text/plain", b"");
+    } else if first_line.starts_with("POST /rate") {
+        let rate = first_line
+            .split(['?', '&', ' '])
+            .find_map(|p| p.strip_prefix("value="))
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(1.0);
+        if let Ok(mut g) = state_lock().lock() {
+            g.rate = rate;
+            g.playing = rate > 0.0;
+        }
+        on_event(AirPlayEvent::Rate(rate));
+        send_http(&mut s, "200 OK", "text/plain", b"");
+    } else if first_line.starts_with("POST /stop") {
+        set_stopped();
+        on_event(AirPlayEvent::Stop);
+        send_http(&mut s, "200 OK", "text/plain", b"");
+    } else {
+        send_http(&mut s, "200 OK", "text/plain", b"");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_text_and_plist_play_payloads() {
+        let txt = b"Content-Location: https://example.com/video.mp4\r\nStart-Position: 12.5\r\n";
+        let (u, p) = parse_play_payload(txt).unwrap();
+        assert_eq!(u, "https://example.com/video.mp4");
+        assert!((p - 12.5).abs() < 1e-4);
+
+        let xml = b"<plist><dict><key>Content-Location</key><string>http://192.168.2.5:8000/clip.m3u8</string></dict></plist>";
+        let (u2, _) = parse_play_payload(xml).unwrap();
+        assert_eq!(u2, "http://192.168.2.5:8000/clip.m3u8");
+    }
+
+    #[test]
+    fn builds_valid_airplay_plists() {
+        let info = build_server_info_plist("AA:BB:CC:DD:EE:FF");
+        assert!(info.contains("<key>model</key><string>AppleTV3,2</string>"));
+        let pb = build_playback_info_plist(&AirPlayState {
+            playing: true,
+            kind: AirPlayKind::Video,
+            url: "http://x/a.mp4".into(),
+            position_secs: 4.5,
+            duration_secs: 120.0,
+            rate: 1.0,
+        });
+        assert!(pb.contains("<key>readyToPlay</key><true/>"));
+    }
+}
