@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **93/93 passés** (`45 + 16 + 3 + 26 + 3`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **111/111 passés** (`46 + 18 + 12 + 31 + 4`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
 
 ---
 

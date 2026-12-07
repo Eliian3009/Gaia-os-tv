@@ -23,7 +23,7 @@
 
 ### Stabilité & vérification
 - `cargo check --target armv7-linux-androideabi --lib` : **0 erreur / 0 warning**.
-- `cargo test --lib` : **69/69 passés**.
+- `cargo test --workspace` : **111/111 passés** (46 + 18 + 12 + 31 + 4).
 - PSS stable **~112 Mo** (gate recalibré 125 Mo).
 - 20/20 cycles `force-stop`/`am start` sans `GAIA PANIC FFI`.
 
