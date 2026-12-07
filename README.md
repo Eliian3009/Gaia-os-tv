@@ -317,8 +317,8 @@ La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée**.
 | **S4.3** | Rituels locaux & Focus prédictif Markov 16×16 (`rituals.rs`, `/api/ritual`) | ✅ livré |
 | **S4.4** | Réveil CEC depuis Standby (`AlarmManager` + `/api/alarm`) | ✅ livré |
 | **S5.1–5.4** | Audio spatial : Sweep `/api/audio/sweep`, Silence 0-alloc, EQ contenu `/api/audio/content`, `DynamicsProcessing` global | ✅ livré |
-| S6–S9 | Patine (`patina_overscan.rs`), Validateur shader (`shader_guard.rs`), Local Drop/EXIF (`local_drop.rs`), Règles & Overscan | 🧩 Modulaire |
-| S10 | Validation `arm64-v8a`, CI émulateur `x86_64`, Mode Kiosque/PIN, `v1.0.0` | ⬜ |
+| **S6–S9** | Patine `/api/patina`, Validateur shader `/api/shader/validate`, Local Drop+EXIF `/api/drop`, Règles `/api/rules/eval`, Overscan `/api/display/calibration` | ✅ livré |
+| **S10** | Mode Kiosque/PIN (`/api/kiosk`), CI émulateur `x86_64` + `arm64-v8a` | ✅ livré |
 
 ---
 

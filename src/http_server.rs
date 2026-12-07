@@ -36,6 +36,7 @@ pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
     let is_mutating = first_line.starts_with("POST ")
         || first_line.contains("/convar?")
         || first_line.contains("/api/pin?")
+        || first_line.contains("/api/kiosk?")
         || first_line.contains("/launch/")
         || first_line.contains("/ws");
     if !is_mutating {
@@ -62,6 +63,22 @@ pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
 
 #[cfg(target_os = "android")]
 fn verify_http_pin_access(req_str: &str) -> bool {
+    if crate::convars::is_kiosk_mode() {
+        let first_line = req_str.lines().next().unwrap_or("");
+        let locked_route = first_line.contains("/convar?")
+            || first_line.contains("/api/vpn/")
+            || first_line.contains("/api/ha/")
+            || first_line.contains("/api/iptv/")
+            || first_line.contains("/api/upload")
+            || first_line.contains("/api/drop");
+        if locked_route {
+            let pin = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt").unwrap_or_default();
+            if pin.trim().is_empty() {
+                return false;
+            }
+            return verify_pin_match(&pin, req_str);
+        }
+    }
     let Ok(pin) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt") else {
         return true;
     };
@@ -609,6 +626,219 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let vb = crate::room_acoustics::VIRTUAL_BASS_ACTIVE.load(Ordering::Relaxed);
                 let eq = crate::room_acoustics::get_eq_profile().label();
                 let json = format!("{{\"silence_auto_paused\":{},\"drc\":{},\"vbass\":{},\"eq\":\"{}\"}}", sil, drc, vb, eq);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/patina") {
+                if let Some(pos) = req_str.find("GET /api/patina?") {
+                    let line = req_str[pos + 16..].lines().next().unwrap_or("");
+                    if let Some(idx_str) = line.split(['&', ' ']).find_map(|p| p.strip_prefix("open=")) {
+                        if let Ok(idx) = idx_str.parse::<usize>() {
+                            crate::convars::record_patina_open(idx);
+                        }
+                    } else if line.contains("decay=1") {
+                        crate::convars::decay_patina_day();
+                    }
+                }
+                let w = crate::convars::patina_warmth_snapshot();
+                let json = format!(
+                    "{{\"warmth\":[{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}]}}",
+                    w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("POST /api/shader/validate") {
+                let hdr_end = req[..n].windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4).unwrap_or(n);
+                let content_len = req_str
+                    .lines()
+                    .find_map(|l| {
+                        let lo = l.to_ascii_lowercase();
+                        lo.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())
+                    })
+                    .unwrap_or(n.saturating_sub(hdr_end))
+                    .min(64 * 1024);
+                let mut buf = Vec::with_capacity(content_len);
+                let initial = &req[hdr_end..n];
+                buf.extend_from_slice(&initial[..initial.len().min(content_len)]);
+                let mut chunk = [0u8; 4096];
+                let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+                while buf.len() < content_len {
+                    match s.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(k) => {
+                            let need = (content_len - buf.len()).min(k);
+                            buf.extend_from_slice(&chunk[..need]);
+                        }
+                    }
+                }
+                let body = String::from_utf8_lossy(&buf);
+                let (status, json) = match gaia_core::shader_guard::validate_community_shader(&body) {
+                    Ok(()) => ("200 OK", "{\"ok\":true}".to_string()),
+                    Err(reason) => ("400 Bad Request", format!("{{\"ok\":false,\"reason\":\"{:?}\"}}", reason)),
+                };
+                let resp = format!(
+                    "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    status, json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("POST /api/drop?name=") {
+                let raw_q = req_str[pos + 20..].split_whitespace().next().unwrap_or("");
+                let dec_name = crate::city_config::url_decode(raw_q);
+                let hdr_end = req[..n].windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4).unwrap_or(n);
+                let content_len = req_str
+                    .lines()
+                    .find_map(|l| {
+                        let lo = l.to_ascii_lowercase();
+                        lo.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())
+                    })
+                    .unwrap_or(n.saturating_sub(hdr_end))
+                    .min(16 * 1024 * 1024);
+                let (status, json) = match gaia_companion::local_drop::classify_drop_filename(&dec_name) {
+                    Some((kind, clean_name)) if kind != gaia_companion::local_drop::DropKind::Unsupported && content_len > 0 => {
+                        let mut buf = Vec::with_capacity(content_len);
+                        let initial = &req[hdr_end..n];
+                        let first_len = initial.len().min(content_len);
+                        buf.extend_from_slice(&initial[..first_len]);
+                        let mut chunk = [0u8; 32 * 1024];
+                        let _ = s.set_read_timeout(Some(Duration::from_secs(15)));
+                        while buf.len() < content_len {
+                            match s.read(&mut chunk) {
+                                Ok(0) | Err(_) => break,
+                                Ok(k) => {
+                                    let need = (content_len - buf.len()).min(k);
+                                    buf.extend_from_slice(&chunk[..need]);
+                                }
+                            }
+                        }
+                        let lower = clean_name.to_ascii_lowercase();
+                        let exif_scrubbed = kind == gaia_companion::local_drop::DropKind::Image
+                            && (lower.ends_with(".jpg") || lower.ends_with(".jpeg"));
+                        let final_bytes = if exif_scrubbed {
+                            gaia_companion::local_drop::scrub_jpeg_exif(&buf)
+                        } else {
+                            buf
+                        };
+                        let dir = match kind {
+                            gaia_companion::local_drop::DropKind::WadOrRom => {
+                                if lower.ends_with(".wad") { "/data/data/org.gaiatv.gaia/files/wads" } else { "/sdcard/ROMs" }
+                            }
+                            gaia_companion::local_drop::DropKind::Audio => "/sdcard/Music/GAIA",
+                            gaia_companion::local_drop::DropKind::Image => "/sdcard/Pictures/GAIA",
+                            gaia_companion::local_drop::DropKind::Apk => "/data/data/org.gaiatv.gaia/files/cache_apks",
+                            gaia_companion::local_drop::DropKind::Unsupported => "/sdcard/Download",
+                        };
+                        let _ = std::fs::create_dir_all(dir);
+                        let dest = format!("{}/{}", dir, clean_name);
+                        match std::fs::write(&dest, &final_bytes) {
+                            Ok(()) => (
+                                "200 OK",
+                                format!(
+                                    "{{\"ok\":true,\"kind\":\"{:?}\",\"path\":\"{}\",\"exif_scrubbed\":{},\"bytes\":{}}}",
+                                    kind, dest, exif_scrubbed, final_bytes.len()
+                                ),
+                            ),
+                            Err(e) => ("500 Internal Server Error", format!("{{\"ok\":false,\"error\":\"{}\"}}", e)),
+                        }
+                    }
+                    _ => ("400 Bad Request", "{\"ok\":false,\"error\":\"invalid_or_unsupported\"}".to_string()),
+                };
+                let resp = format!(
+                    "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    status, json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/rules/eval") {
+                let q = req_str.find("GET /api/rules/eval?").map(|p| req_str[p + 20..].lines().next().unwrap_or("")).unwrap_or("");
+                let atmo = crate::day_cycle::compute_real_day_atmosphere(-5, 0.0);
+                let mut hour = (atmo.hour_f.floor() as u8).min(23);
+                let mut temp_c = crate::hardware::read_soc_temp_celsius();
+                let mut playing = crate::renderer::has_now_playing();
+                let apply = !q.contains("apply=0");
+                for kv in q.split(['&', ' ']) {
+                    if let Some(v) = kv.strip_prefix("hour=").and_then(|s| s.parse::<u8>().ok()) { hour = v.min(23); }
+                    if let Some(v) = kv.strip_prefix("temp=").and_then(|s| s.parse::<f32>().ok()) { temp_c = v; }
+                    if let Some(v) = kv.strip_prefix("playing=") { playing = v == "1" || v == "true"; }
+                }
+                let actions = gaia_core::rituals::eval_rules(&gaia_core::rituals::DEFAULT_LOCAL_RULES, hour, temp_c, playing);
+                let mut names = Vec::new();
+                for act in &actions {
+                    match act {
+                        gaia_core::rituals::RuleAction::EnableNightDrc => {
+                            if apply { crate::convars::apply_convar("gaia_drc", "1"); }
+                            names.push("\"EnableNightDrc\"");
+                        }
+                        gaia_core::rituals::RuleAction::SetTargetFps30 => {
+                            if apply { crate::convars::apply_convar("gaia_target_fps", "30"); }
+                            names.push("\"SetTargetFps30\"");
+                        }
+                        gaia_core::rituals::RuleAction::SetTheme(t) => {
+                            if apply { crate::convars::apply_convar("gaia_theme", t); }
+                            names.push("\"SetTheme\"");
+                        }
+                    }
+                }
+                let json = format!(
+                    "{{\"hour\":{},\"temp_c\":{:.1},\"playing\":{},\"applied\":{},\"triggered\":[{}]}}",
+                    hour, temp_c, playing, apply, names.join(",")
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/display/calibration") {
+                if let Some(pos) = req_str.find("GET /api/display/calibration?") {
+                    let q = req_str[pos + 29..].lines().next().unwrap_or("");
+                    let mut ov = None;
+                    let mut fs = None;
+                    for kv in q.split(['&', ' ']) {
+                        if let Some(v) = kv.strip_prefix("overscan=").and_then(|s| s.parse::<f32>().ok()) { ov = Some(v); }
+                        if let Some(v) = kv.strip_prefix("font_scale=").and_then(|s| s.parse::<f32>().ok()) { fs = Some(v); }
+                    }
+                    crate::convars::set_display_calibration(ov, fs);
+                }
+                let cal = crate::convars::get_display_calibration();
+                let json = format!(
+                    "{{\"overscan_pct\":{:.2},\"font_scale\":{:.2},\"safe_inset\":{:.4}}}",
+                    cal.overscan_pct, cal.font_scale, crate::convars::get_overscan_inset()
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/kiosk/status") {
+                let k = crate::convars::is_kiosk_mode();
+                let json = format!("{{\"kiosk\":{}}}", k);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/kiosk?") {
+                let q = req_str[pos + 15..].lines().next().unwrap_or("");
+                let on = q.contains("on=1") || q.contains("on=true");
+                crate::convars::set_kiosk_mode(on);
+                let json = format!("{{\"ok\":true,\"kiosk\":{}}}", on);
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json

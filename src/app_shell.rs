@@ -466,6 +466,8 @@ impl AppShellState {
 impl AppShellState {
     pub fn tick(&mut self, dt: f32) {
         self.solar.tick(dt);
+        self.safe_inset = crate::convars::get_overscan_inset();
+        self.future.settings.font_scale = crate::convars::get_font_scale_factor();
         let wx = crate::live_weather::read_live_weather_snapshot();
         let temp_c = if wx.ready { wx.current_temp_c } else { 0.0 };
         let in_games = self.folders.active_folder == crate::folders::ActiveFolderKind::Games;
@@ -703,6 +705,7 @@ impl AppShellState {
                 if next == self.selected_tile {
                     // Rangée 1 (0,1,2) → header ; rangée 2 (5,6,7) → rangée 1
                     self.markov.record_transition(self.selected_tile);
+        crate::convars::record_patina_open(self.selected_tile);
         let pred = self.markov.predict_next(self.selected_tile).unwrap_or(0);
         PREDICTED_TILE.store(pred, std::sync::atomic::Ordering::Relaxed);
 
@@ -850,6 +853,7 @@ impl AppShellState {
         }
 
         self.markov.record_transition(self.selected_tile);
+        crate::convars::record_patina_open(self.selected_tile);
         let pred = self.markov.predict_next(self.selected_tile).unwrap_or(0);
         PREDICTED_TILE.store(pred, std::sync::atomic::Ordering::Relaxed);
 

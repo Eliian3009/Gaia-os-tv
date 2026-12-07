@@ -453,6 +453,81 @@ pub fn convars_json() -> String {
     )
 }
 
+// ---------------------------------------------------------------------------
+// S6.1 Patine Organique, S9.3 Calibration Overscan/Police & S10 Mode Kiosque
+// ---------------------------------------------------------------------------
+
+static TILE_PATINA: std::sync::OnceLock<std::sync::Mutex<gaia_core::patina_overscan::TilePatina>> =
+    std::sync::OnceLock::new();
+static DISPLAY_CAL: std::sync::OnceLock<std::sync::Mutex<gaia_core::patina_overscan::DisplayCalibration>> =
+    std::sync::OnceLock::new();
+static DISPLAY_OVERSCAN_X100: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static DISPLAY_FONT_SCALE_X100: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+pub static KIOSK_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn patina_store() -> &'static std::sync::Mutex<gaia_core::patina_overscan::TilePatina> {
+    TILE_PATINA.get_or_init(|| std::sync::Mutex::new(gaia_core::patina_overscan::TilePatina::default()))
+}
+
+fn cal_store() -> &'static std::sync::Mutex<gaia_core::patina_overscan::DisplayCalibration> {
+    DISPLAY_CAL.get_or_init(|| std::sync::Mutex::new(gaia_core::patina_overscan::DisplayCalibration::default()))
+}
+
+pub fn record_patina_open(tile_idx: usize) {
+    if let Ok(mut g) = patina_store().lock() {
+        g.record_open(tile_idx);
+    }
+}
+
+pub fn decay_patina_day() {
+    if let Ok(mut g) = patina_store().lock() {
+        g.decay_day();
+    }
+}
+
+pub fn patina_warmth_snapshot() -> [f32; 8] {
+    patina_store().lock().map(|g| g.warmth).unwrap_or([0.25; 8])
+}
+
+pub fn set_display_calibration(
+    overscan_pct: Option<f32>,
+    font_scale: Option<f32>,
+) -> gaia_core::patina_overscan::DisplayCalibration {
+    if let Ok(mut g) = cal_store().lock() {
+        if let Some(o) = overscan_pct {
+            g.set_overscan(o);
+            DISPLAY_OVERSCAN_X100.store((g.overscan_pct * 100.0).round() as u32, Ordering::Relaxed);
+        }
+        if let Some(s) = font_scale {
+            g.set_font_scale(s);
+            DISPLAY_FONT_SCALE_X100.store((g.font_scale * 100.0).round() as u32, Ordering::Relaxed);
+        }
+        *g
+    } else {
+        gaia_core::patina_overscan::DisplayCalibration::default()
+    }
+}
+
+pub fn get_display_calibration() -> gaia_core::patina_overscan::DisplayCalibration {
+    cal_store().lock().map(|g| *g).unwrap_or_default()
+}
+
+pub fn get_overscan_inset() -> f32 {
+    0.04 + (DISPLAY_OVERSCAN_X100.load(Ordering::Relaxed) as f32 / 10_000.0)
+}
+
+pub fn get_font_scale_factor() -> f32 {
+    DISPLAY_FONT_SCALE_X100.load(Ordering::Relaxed) as f32 / 100.0
+}
+
+pub fn is_kiosk_mode() -> bool {
+    KIOSK_MODE.load(Ordering::Relaxed)
+}
+
+pub fn set_kiosk_mode(on: bool) {
+    KIOSK_MODE.store(on, Ordering::Relaxed);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,5 +564,23 @@ mod tests {
 
         apply_convar("gaia_exposure", "1.0");
         apply_convar("gaia_eq", "0");
+    }
+
+    #[test]
+    fn test_s6_s9_s10_patina_cal_kiosk() {
+        record_patina_open(2);
+        let w = patina_warmth_snapshot();
+        assert!(w[2] > 0.25);
+
+        let cal = set_display_calibration(Some(6.0), Some(1.25));
+        assert!((cal.overscan_pct - 6.0).abs() < 1e-4);
+        assert!((cal.font_scale - 1.25).abs() < 1e-4);
+        assert!(get_overscan_inset() > 0.09);
+        assert!((get_font_scale_factor() - 1.25).abs() < 0.02);
+
+        set_kiosk_mode(true);
+        assert!(is_kiosk_mode());
+        set_kiosk_mode(false);
+        assert!(!is_kiosk_mode());
     }
 }
