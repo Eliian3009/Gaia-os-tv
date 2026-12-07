@@ -252,6 +252,19 @@ pub fn render_remote_page(
                       <button class='pill' onclick='setSleep(90)'>90m</button>\
                     </div>\
                   </div>\
+                  <div class='sec'><span>AirPlay, Calibration &amp; Kiosque</span><button class='mini-off' onclick='loadAirplayKiosk()'>Actualiser</button></div>\
+                  <div class='card'>\
+                    <div class='tip' id='apstat' style='margin-bottom:8px'>AirPlay : chargement...</div>\
+                    <div class='grid2' style='margin-bottom:8px'>\
+                      <button class='pill' onclick='stopAirplay()'>⏹ Stop AirPlay</button>\
+                      <button class='pill' id='kioskbtn' onclick='toggleKiosk()'>🔒 Kiosque : OFF</button>\
+                    </div>\
+                    <div style='display:flex;gap:6px;align-items:center'>\
+                      <input id='ov_in' class='search' type='number' min='0' max='8' step='0.5' value='0' placeholder='Overscan %' style='margin:0;flex:1'>\
+                      <input id='fs_in' class='search' type='number' min='0.85' max='1.35' step='0.05' value='1.0' placeholder='Police' style='margin:0;flex:1'>\
+                      <button class='pill' style='padding:6px 12px' onclick='applyCal()'>📐 OK</button>\
+                    </div>\
+                  </div>\
                   <div class='sec'><span>Home Assistant &amp; Domotique</span></div>\
                   <div class='card'>\
                     <div style='display:flex;gap:6px;margin-bottom:8px'>\
@@ -409,7 +422,12 @@ pub fn render_remote_page(
                 function setHdmiBrand(b){{fetch('/prefs/hdmi?brand='+encodeURIComponent(b)).then(function(){{toast('HDMI : '+b+' ✓');}});}}\
                 function scanDlnaQuick(){{toast('Scan SSDP LAN...');fetch('/api/dlna').then(function(r){{return r.json();}}).then(function(d){{var arr=d.servers||[];var box=document.getElementById('dlnalist');if(!arr.length){{toast('Aucun serveur DLNA trouvé');if(box)box.innerHTML='';return;}}toast(arr.length+' serveur(s) DLNA ✓');if(box)box.innerHTML=arr.map(function(s){{return '<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"browseDlna(\\''+encodeURIComponent(s.location)+'\\',\\'0\\')\">📂 '+s.server.split(' ')[0]+'</button>';}}).join('');}}).catch(function(){{toast('Erreur scan DLNA');}});}}\
                 function browseDlna(uEnc,id){{fetch('/api/dlna/browse?url='+uEnc+'&id='+encodeURIComponent(id)).then(function(r){{return r.json();}}).then(function(d){{var box=document.getElementById('dlnalist');if(!box)return;var arr=d.items||[];if(!arr.length){{box.innerHTML='<div class=\"tip\">'+(d.error||'Dossier vide')+'</div>';return;}}box.innerHTML=arr.slice(0,20).map(function(it){{return it.is_container?('<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"browseDlna(\\''+uEnc+'\\',\\''+encodeURIComponent(it.url)+'\\')\">📁 '+it.title+'</button>'):('<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"cmd(\\'/api/cast?url='+encodeURIComponent(it.url)+'\\',\\'Cast DLNA\\')\">▶ '+it.title+'</button>');}}).join('');}});}}\
-                syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
+                var _kioskOn=false;\
+                function loadAirplayKiosk(){{fetch('/api/airplay/status').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('apstat');if(el)el.textContent='AirPlay :'+(d.port||7100)+' · '+(d.playing?(d.kind+' actif'):'En attente');}}).catch(function(){{}});fetch('/api/kiosk/status').then(function(r){{return r.json();}}).then(function(d){{_kioskOn=!!d.kiosk;var b=document.getElementById('kioskbtn');if(b){{b.textContent='🔒 Kiosque : '+(_kioskOn?'ON':'OFF');b.classList.toggle('on',_kioskOn);}}}}).catch(function(){{}});fetch('/api/display/calibration').then(function(r){{return r.json();}}).then(function(d){{var ov=document.getElementById('ov_in'),fs=document.getElementById('fs_in');if(ov)ov.value=d.overscan_pct;if(fs)fs.value=d.font_scale;}}).catch(function(){{}});}}\
+                function stopAirplay(){{fetch('/api/airplay/stop').then(function(){{toast('AirPlay arrêté ✓');loadAirplayKiosk();}});}}\
+                function toggleKiosk(){{fetch('/api/kiosk?on='+(_kioskOn?0:1)).then(function(){{toast('Mode Kiosque : '+(!_kioskOn?'ON':'OFF'));loadAirplayKiosk();}});}}\
+                function applyCal(){{var ov=document.getElementById('ov_in').value,fs=document.getElementById('fs_in').value;fetch('/api/display/calibration?overscan='+encodeURIComponent(ov)+'&font_scale='+encodeURIComponent(fs)).then(function(){{toast('Calibration appliquée ✓');}});}}\
+                syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAirplayKiosk();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
                 </script></body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
     )
