@@ -406,9 +406,10 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
         "gaia_theme" => {
             if let Some(v) = v_f32 {
                 let t = match v as u32 {
+                    0 => crate::bento_renderer::DiurnalTheme::MontFuji,
                     1 => crate::bento_renderer::DiurnalTheme::DanDaDan,
                     2 => crate::bento_renderer::DiurnalTheme::DanDaDanV2,
-                    _ => crate::bento_renderer::DiurnalTheme::MontFuji,
+                    _ => return "theme invalide (0-2 uniquement)",
                 };
                 crate::bento_renderer::set_diurnal_theme(t);
                 #[cfg(not(test))]

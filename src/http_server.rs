@@ -167,6 +167,15 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 return;
             }
 
+            if req_str.contains("GET /api/states") {
+                let json = format!("{{\"ok\":true,\"convars\":{}}}", crate::convars::convars_json());
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             if let Some(pos) = req_str.find("GET /api/pin?set=") {
                 let raw_val = req_str[pos + 17..].split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next().unwrap_or("");
                 let pin_path = "/data/data/org.gaiatv.gaia/files/gaia_pin.txt";
@@ -204,7 +213,16 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 });
                 return;
             }
-            if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
+                        if req_str.contains("GET /api/recent") {
+                let json = crate::recent_targets::to_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let (temp, free_ram) = crate::powervr_cache::read_tv_vitals();
                 let (h, m, _, _, sun_el) = get_quebec_hm_and_solar();
                 let globe_act = GLOBE_ACTIVE_ATOMIC.load(Ordering::Relaxed);
@@ -486,9 +504,22 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     .find_map(|p| p.strip_prefix("url="))
                     .unwrap_or("");
                 let dec = crate::city_config::url_decode(raw_u);
-                let ok = (dec.starts_with("http://") || dec.starts_with("https://"))
-                    && !dec.contains('\r')
-                    && !dec.contains('\n');
+                let low = dec.to_ascii_lowercase();
+                let mut ok = (low.starts_with("http://") || low.starts_with("https://"));
+                if ok {
+                    let rest = &dec[dec.find("://").unwrap() + 4..];
+                    let hostport = rest.split('/').next().unwrap_or("");
+                    let hostport = hostport.rsplit('@').next().unwrap_or(hostport);
+                    let (host, port) = match hostport.rsplit_once(':') {
+                        Some((h, p)) => (h, p.parse::<u16>().ok()),
+                        None => (hostport, None),
+                    };
+                    let bad_host = host.is_empty() || host == "::1" || host == "[::1]"
+                        || host.starts_with("127.") || host.starts_with("169.254.")
+                        || dec.contains("127.") || dec.contains("169.254.") || dec.contains("0.0.0.0");
+                    let bad_port = port.map(|p| p == 0).unwrap_or(false);
+                    ok = !bad_host && !bad_port;
+                }
                 if ok {
                     gaia_companion::airplay::record_cast_history("cast_url", &dec);
                     if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
@@ -1885,7 +1916,7 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
             }
             else if req_str.contains("GET /api/voice") {
                 crate::ipc_ram::send_abstract_ipc("VOICE_LISTEN");
-                let json = "{\"ok\":true,\"msg\":\"Micro TV activé\"}";
+                let json = "{\"ok\":true,\"msg\":\"Ecoute du micro demandee (reponse a venir)\"}";
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
@@ -2040,7 +2071,21 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
             else if let Some(pos) = req_str.find("GET /api/cast?url=") {
                 let raw = req_str[pos + 18..].split_whitespace().next().unwrap_or("");
                 let url = raw.replace("%3A", ":").replace("%2F", "/").replace("%3F", "?").replace("%3D", "=").replace("%26", "&");
-                let ok = url.starts_with("http://") || url.starts_with("https://");
+                let low = url.to_ascii_lowercase();
+                let mut ok = low.starts_with("http://") || low.starts_with("https://");
+                if ok {
+                    let rest = &url[url.find("://").unwrap() + 4..];
+                    let hostport = rest.split('/').next().unwrap_or("");
+                    let hostport = hostport.rsplit('@').next().unwrap_or(hostport);
+                    let (host, port) = match hostport.rsplit_once(':') {
+                        Some((h, p)) => (h, p.parse::<u16>().ok()),
+                        None => (hostport, None),
+                    };
+                    let bad_host = host.is_empty() || host == "0.0.0.0" || host == "[::1]"
+                        || host == "::1" || host.starts_with("127.") || host.starts_with("169.254.");
+                    let bad_port = port.map(|p| p == 0).unwrap_or(false);
+                    ok = !bad_host && !bad_port;
+                }
                 if ok {
                     crate::ipc_ram::send_abstract_ipc(&format!("CAST_URL:{}", url));
                 }
@@ -2058,7 +2103,7 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 if !txt.is_empty() {
                     crate::ipc_ram::send_abstract_ipc(&format!("KBD_TEXT:{}", txt));
                 }
-                let json = "{\"ok\":true}";
+                let json = "{\"ok\":true,\"verified\":false,\"msg\":\"Texte transmis au clavier (non verifie)\"}";
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
@@ -2068,7 +2113,7 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
             }
             else if req_str.contains("GET /api/wol") {
                 let mac_path = "/data/data/org.gaiatv.gaia/files/wol_mac.txt";
-                let mut mac_str = std::fs::read_to_string(mac_path).unwrap_or_else(|_| "FF:FF:FF:FF:FF:FF".to_string());
+                let mut mac_str = std::fs::read_to_string(mac_path).unwrap_or_default();
                 if let Some(pos) = req_str.find("mac=") {
                     let raw = req_str[pos + 4..].split(&['&', ' ', '\r', '\n'][..]).next().unwrap_or("");
                     let clean = raw.replace("%3A", ":").replace('-', ":");
@@ -2077,15 +2122,23 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                         mac_str = clean;
                     }
                 }
-                let mut mac = [0xFFu8; 6];
                 let parts: Vec<&str> = mac_str.trim().split(':').collect();
-                if parts.len() == 6 {
+                let mut mac = [0xFFu8; 6];
+                let mut valid = mac_str.trim().len() >= 11 && parts.len() == 6;
+                if valid {
                     for i in 0..6 {
-                        if let Ok(b) = u8::from_str_radix(parts[i], 16) { mac[i] = b; }
+                        match u8::from_str_radix(parts[i], 16) {
+                            Ok(b) => mac[i] = b,
+                            Err(_) => { valid = false; break; }
+                        }
                     }
                 }
-                let ok = crate::modules_90::send_wol_magic_packet(mac);
-                let json = format!("{{\"ok\":{},\"mac\":\"{}\",\"msg\":\"WOL envoyé ({})\"}}", ok, mac_str.trim(), mac_str.trim());
+                let (ok, msg) = if valid {
+                    (crate::modules_90::send_wol_magic_packet(mac), format!("WOL envoyé ({})", mac_str.trim()))
+                } else {
+                    (false, "MAC manquant ou invalide (AA:BB:CC:DD:EE:FF)".to_string())
+                };
+                let json = format!("{{\"ok\":{},\"mac\":\"{}\",\"msg\":\"{}\"}}", ok, mac_str.trim(), msg);
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
@@ -2192,10 +2245,25 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     || decoded.starts_with("/mnt/")
                     || decoded.starts_with("/storage/")
                     || decoded.starts_with("/data/data/org.gaiatv.gaia/");
-                if safe_prefix && !decoded.contains("..") && !decoded.contains('\0') {
-                    if let Ok(mut guard) = REMOTE_CUSTOM_ROM_PATH.lock() {
-                        *guard = Some(decoded);
-                    }
+                let exists = safe_prefix && !decoded.contains("..") && !decoded.contains('\0')
+                    && std::fs::metadata(&decoded).map(|m| m.is_file()).unwrap_or(false);
+                if !exists {
+                    let json = "{\"ok\":false,\"err\":\"not_found\"}";
+                    let resp = format!(
+                        "HTTP/1.1 404 Not Found
+\nContent-Type: application/json; charset=utf-8
+\nAccess-Control-Allow-Origin: *
+\nContent-Length: {}
+\nConnection: close
+\n
+\n{}",
+                        json.len(), json
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                    return;
+                }
+                if let Ok(mut guard) = REMOTE_CUSTOM_ROM_PATH.lock() {
+                    *guard = Some(decoded);
                 }
                 let json = "{\"ok\":true}";
                 let resp = format!(
