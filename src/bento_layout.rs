@@ -37,10 +37,10 @@ pub struct BentoTile {
 }
 
 pub const BENTO_TILES: [BentoTile; 8] = [
-    // Dock haut-gauche agrandi sous le logo GAIA-TV OS (rangée 1 : y=104, 152×152)
-    BentoTile { id: TileId::Videos,        title: "Vidéos",       subtitle: "Cinéma & Séries",        rect: Rect::new(36.0,   104.0, 152.0, 152.0), radius: 18.0 },
-    BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · Détectés",       rect: Rect::new(204.0,  104.0, 152.0, 152.0), radius: 18.0 },
-    BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(372.0,  104.0, 152.0, 152.0), radius: 18.0 },
+    // Dock haut-gauche agrandi sous le logo GAIA-TV OS (rangée 1 : y=104, 204×204)
+    BentoTile { id: TileId::Videos,        title: "Vidéos",       subtitle: "Cinéma & Séries",        rect: Rect::new(36.0,   104.0, 204.0, 204.0), radius: 20.0 },
+    BentoTile { id: TileId::Games,         title: "Jeux",         subtitle: "Rétro · Détectés",       rect: Rect::new(258.0,  104.0, 204.0, 204.0), radius: 20.0 },
+    BentoTile { id: TileId::TvInputs,      title: "Sources TV",   subtitle: "HDMI 1 · 2 · 3",         rect: Rect::new(480.0,  104.0, 204.0, 204.0), radius: 20.0 },
 
     // Droite-bas : Calendrier & Rendez-vous (500×616) — libère l'escalier central
     BentoTile { id: TileId::Calendar,      title: "Calendrier",   subtitle: "Agenda Multi-Comptes",   rect: Rect::new(1384.0, 428.0, 500.0, 616.0), radius: 18.0 },
@@ -48,26 +48,26 @@ pub const BENTO_TILES: [BentoTile; 8] = [
     // Droite-haut : Météo Québec (500×308)
     BentoTile { id: TileId::WeatherQuebec, title: "Météo Québec", subtitle: "En direct · Open-Meteo", rect: Rect::new(1384.0, 104.0, 500.0, 308.0), radius: 18.0 },
 
-    // 2e rangée haut-gauche (y=272, 152×152) : GAIA Modules, Paramètres, Apps & Store
-    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(36.0,   272.0, 152.0, 152.0), radius: 18.0 },
-    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(204.0,  272.0, 152.0, 152.0), radius: 18.0 },
-    BentoTile { id: TileId::Apps,          title: "Apps",         subtitle: "Android & Store",        rect: Rect::new(372.0,  272.0, 152.0, 152.0), radius: 18.0 },
+    // 2e rangée haut-gauche (y=326, 204×204) : GAIA Modules, Paramètres, Apps & Store
+    BentoTile { id: TileId::GaiaModules,   title: "GAIA Modules", subtitle: "Maison & Réseau",        rect: Rect::new(36.0,   326.0, 204.0, 204.0), radius: 20.0 },
+    BentoTile { id: TileId::Settings,      title: "Paramètres",   subtitle: "Système & Affichage",    rect: Rect::new(258.0,  326.0, 204.0, 204.0), radius: 20.0 },
+    BentoTile { id: TileId::Apps,          title: "Apps",         subtitle: "Android & Store",        rect: Rect::new(480.0,  326.0, 204.0, 204.0), radius: 20.0 },
 ];
 
 pub const TOP_BANNER_RECT: Rect = Rect::new(0.0, 0.0, 1920.0, 84.0);
 
-/// 2 sous-cartes empilées dans GAIA Modules carré (x: 46..178, y: 304..412)
+/// 2 sous-cartes empilées dans GAIA Modules carré (x: 48..228, y: 368..514)
 pub const MODULE_SUBTILES: [Rect; 2] = [
-    Rect::new(46.0, 304.0, 132.0, 50.0), // Smart Home (haut)
-    Rect::new(46.0, 362.0, 132.0, 50.0), // Wi-Fi 6 (bas)
+    Rect::new(48.0, 368.0, 180.0, 68.0), // Smart Home (haut)
+    Rect::new(48.0, 446.0, 180.0, 68.0), // Wi-Fi 6 (bas)
 ];
 
-/// 4 vignettes vidéo en grille 2×2 centrées dans le carré Vidéos (36, 104, 152×152) avec marge >= 12px
+/// 4 vignettes vidéo en grille 2×2 centrées dans le carré Vidéos (36, 104, 204×204)
 pub const VIDEO_THUMBS: [Rect; 4] = [
-    Rect::new(60.0,  142.0, 48.0, 48.0),
-    Rect::new(116.0, 142.0, 48.0, 48.0),
-    Rect::new(60.0,  196.0, 48.0, 48.0),
-    Rect::new(116.0, 196.0, 48.0, 48.0),
+    Rect::new(64.0,  148.0, 68.0, 68.0),
+    Rect::new(144.0, 148.0, 68.0, 68.0),
+    Rect::new(64.0,  228.0, 68.0, 68.0),
+    Rect::new(144.0, 228.0, 68.0, 68.0),
 ];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
