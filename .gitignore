@@ -38,3 +38,6 @@ src/tile_ref_*.png
 assets/diurnal_pc/
 assets/diurnal_dandadan_pc/
 app/src/main/assets/manga_brush_icons.raw_rgba
+
+# archive de travail (non versionnee)
+_archive/
