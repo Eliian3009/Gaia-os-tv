@@ -3319,11 +3319,11 @@ pub unsafe fn render_live_home_ui(
         pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::WxSnowSun, (w_r.x + w_r.w - 110.0) * sx, (w_r.y + 42.0) * sy, 88.0 * sx, 88.0 * sx, cur_tint);
     }
 
-    // GAIA Modules : Pagode Smart Home 22px, Wi-Fi 22px (centrées dans les sous-tuiles avec marge)
+    // GAIA Modules : Pagode Smart Home 30px, Wi-Fi 30px (centrées dans les sous-tuiles 180×68)
     if !crate::tile_config::is_hidden(5) {
         let mod_r = crate::tile_config::effective_rect(5);
-        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::SmartHome, (mod_r.x + mod_r.w - 38.0) * sx, (mod_r.y + 46.0) * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
-        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6,     (mod_r.x + mod_r.w - 38.0) * sx, (mod_r.y + 104.0) * sy, 22.0 * sx, 22.0 * sy, [0, 0, 0, 0]);
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::SmartHome, (mod_r.x + mod_r.w - 48.0) * sx, (mod_r.y + 61.0) * sy, 30.0 * sx, 30.0 * sy, [0, 0, 0, 0]);
+        pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Wifi6,     (mod_r.x + mod_r.w - 48.0) * sx, (mod_r.y + 139.0) * sy, 30.0 * sx, 30.0 * sy, [0, 0, 0, 0]);
     }
 
     // Icônes Médaillons Verre Fumé SSAA 4x dans les Tuiles Bento (Ratio 1:1 parfait)
@@ -3354,14 +3354,14 @@ pub unsafe fn render_live_home_ui(
             }
         }
 
-        // 1. Jeux (carré 152×152) : 3 icônes 48px en triangle équilibré (marge >= 12px)
+        // 1. Jeux (carré 204×204) : 3 icônes 64px en triangle équilibré
         if !crate::tile_config::is_hidden(1) {
             let j_r = crate::tile_config::effective_rect(1);
-            let icon_sz_j = 48.0 * sy;
+            let icon_sz_j = 64.0 * sy;
             let game_pos = [
-                (j_r.x + 22.0, j_r.y + 38.0),
-                (j_r.x + 82.0, j_r.y + 38.0),
-                (j_r.x + 52.0, j_r.y + 92.0),
+                (j_r.x + 30.0, j_r.y + 52.0),
+                (j_r.x + 110.0, j_r.y + 52.0),
+                (j_r.x + 70.0, j_r.y + 124.0),
             ];
             let game_icons = [
                 crate::hud_data::UiIcon::Doom,
@@ -3373,43 +3373,43 @@ pub unsafe fn render_live_home_ui(
             }
         }
 
-        // 2. Sources TV (carré 152×152) : 3 ports HDMI 48px en triangle équilibré (marge >= 12px)
+        // 2. Sources TV (carré 204×204) : 3 ports HDMI 64px en triangle équilibré
         if !crate::tile_config::is_hidden(2) {
             let s_r = crate::tile_config::effective_rect(2);
-            let icon_sz_s = 48.0 * sy;
+            let icon_sz_s = 64.0 * sy;
             let hdmi_pos = [
-                (s_r.x + 22.0, s_r.y + 38.0),
-                (s_r.x + 82.0, s_r.y + 38.0),
-                (s_r.x + 52.0, s_r.y + 92.0),
+                (s_r.x + 30.0, s_r.y + 52.0),
+                (s_r.x + 110.0, s_r.y + 52.0),
+                (s_r.x + 70.0, s_r.y + 124.0),
             ];
             for (px, py) in hdmi_pos {
                 pipe.hud_overlay.push_icon(crate::hud_data::UiIcon::Hdmi, px * sx, py * sy, icon_sz_s, icon_sz_s, [0, 0, 0, 0]);
             }
         }
 
-        // 6. Paramètres (carré 152×152) : icône Settings 72px centrée
+        // 6. Paramètres (carré 204×204) : icône Settings 94px centrée
         if !crate::tile_config::is_hidden(6) {
             let p_r = crate::tile_config::effective_rect(6);
-            let util_sz = 72.0 * sy;
+            let util_sz = 94.0 * sy;
             pipe.hud_overlay.push_icon(
                 crate::hud_data::UiIcon::Settings,
-                (p_r.x + (p_r.w - 72.0) * 0.5) * sx,
-                (p_r.y + 38.0) * sy,
+                (p_r.x + (p_r.w - 94.0) * 0.5) * sx,
+                (p_r.y + 54.0) * sy,
                 util_sz,
                 util_sz,
                 [0, 0, 0, 0],
             );
         }
 
-        // 7. Apps & Store (carré 152×152) : icône 72px centrée
+        // 7. Apps & Store (carré 204×204) : icône 94px centrée
         if !crate::tile_config::is_hidden(7) {
             let a_r = crate::tile_config::effective_rect(7);
             pipe.hud_overlay.push_icon(
                 crate::hud_data::UiIcon::SmartHome,
-                (a_r.x + (a_r.w - 72.0) * 0.5) * sx,
-                (a_r.y + 38.0) * sy,
-                72.0 * sy,
-                72.0 * sy,
+                (a_r.x + (a_r.w - 94.0) * 0.5) * sx,
+                (a_r.y + 54.0) * sy,
+                94.0 * sy,
+                94.0 * sy,
                 [0, 0, 0, 0],
             );
         }
@@ -3587,31 +3587,31 @@ pub unsafe fn render_live_home_ui(
 
     // 2. Textes des 9 Tuiles Bento
 
-    // 0: Vidéos (carré 124×124)
+    // 0: Vidéos (carré 204×204)
     if !crate::tile_config::is_hidden(0) {
         let r = crate::tile_config::effective_rect(0);
         let t0 = crate::tile_config::effective_title(0, "Vidéos");
-        fonts.queue_text(&t0, (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text("6", (r.x + r.w - 24.0) * sx, (r.y + 9.0) * sy, 14.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
+        fonts.queue_text(&t0, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("6", (r.x + r.w - 28.0) * sx, (r.y + 12.0) * sy, 18.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
     }
 
-    // 1: Jeux (carré 124×124)
+    // 1: Jeux (carré 204×204)
     if !crate::tile_config::is_hidden(1) {
         let r = crate::tile_config::effective_rect(1);
         let t1 = crate::tile_config::effective_title(1, "Jeux");
         let cnt = crate::app_grid::detected_compatible_games().len();
         let mut cnt_buf = [0u8; 16];
         let cnt_txt = fmt_stack_str(&mut cnt_buf, format_args!("{}", cnt));
-        fonts.queue_text(&t1, (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text(cnt_txt, (r.x + r.w - 30.0) * sx, (r.y + 9.0) * sy, 14.0 * sy, vp_w, vp_h, [0.95, 0.65, 0.35, 0.95]);
+        fonts.queue_text(&t1, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(cnt_txt, (r.x + r.w - 38.0) * sx, (r.y + 12.0) * sy, 18.0 * sy, vp_w, vp_h, [0.95, 0.65, 0.35, 0.95]);
     }
 
-    // 2: Sources TV (carré 124×124)
+    // 2: Sources TV (carré 204×204)
     if !crate::tile_config::is_hidden(2) {
         let r = crate::tile_config::effective_rect(2);
         let t2 = crate::tile_config::effective_title(2, "HDMI");
-        fonts.queue_text(&t2, (r.x + 10.0) * sx, (r.y + 7.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text("1·2·3", (r.x + r.w - 46.0) * sx, (r.y + 9.0) * sy, 13.0 * sy, vp_w, vp_h, [0.72, 0.80, 0.92, 0.90]);
+        fonts.queue_text(&t2, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text("1·2·3", (r.x + r.w - 58.0) * sx, (r.y + 13.0) * sy, 16.5 * sy, vp_w, vp_h, [0.72, 0.80, 0.92, 0.90]);
     }
 
     // 3: Calendrier standard + RDV (1428×368)
@@ -3819,11 +3819,11 @@ pub unsafe fn render_live_home_ui(
             );
         }
     }
-    // 5: GAIA Modules (carré 152×152)
+    // 5: GAIA Modules (carré 204×204)
     if !crate::tile_config::is_hidden(5) {
         let r = crate::tile_config::effective_rect(5);
         let t5 = crate::tile_config::effective_title(5, "Modules");
-        fonts.queue_text(&t5, (r.x + 12.0) * sx, (r.y + 8.0) * sy, 19.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(&t5, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
 
         if let Some(ha_t) = read_ha_indoor_temp_cached(t) {
             let mut hbuf = StackBuf::<16>::new();
@@ -3831,12 +3831,12 @@ pub unsafe fn render_live_home_ui(
                 use core::fmt::Write;
                 let _ = write!(hbuf, "{:.1}°C", ha_t);
             }
-            fonts.queue_text("Maison", (r.x + 18.0) * sx, (r.y + 38.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
-            fonts.queue_text(hbuf.as_str(), (r.x + 18.0) * sx, (r.y + 56.0) * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("Maison", (r.x + 22.0) * sx, (r.y + 50.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+            fonts.queue_text(hbuf.as_str(), (r.x + 22.0) * sx, (r.y + 74.0) * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         } else {
             let ext_str = if weather.ready { weather.current_temp_text.as_str() } else { "--°C" };
-            fonts.queue_text("Québec", (r.x + 18.0) * sx, (r.y + 38.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
-            fonts.queue_text(ext_str, (r.x + 18.0) * sx, (r.y + 56.0) * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+            fonts.queue_text("Québec", (r.x + 22.0) * sx, (r.y + 50.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+            fonts.queue_text(ext_str, (r.x + 22.0) * sx, (r.y + 74.0) * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         }
 
         let vst_m = crate::vpn_tunnel::get_status();
@@ -3848,15 +3848,15 @@ pub unsafe fn render_live_home_ui(
         } else {
             ("Hors ligne", [0.98, 0.52, 0.35, 0.95])
         };
-        fonts.queue_text("Réseau", (r.x + 18.0) * sx, (r.y + 96.0) * sy, 14.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text(net_lbl, (r.x + 18.0) * sx, (r.y + 114.0) * sy, 15.0 * sy, vp_w, vp_h, net_col);
+        fonts.queue_text("Réseau", (r.x + 22.0) * sx, (r.y + 128.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(net_lbl, (r.x + 22.0) * sx, (r.y + 152.0) * sy, 18.5 * sy, vp_w, vp_h, net_col);
     }
 
-    // 6: Paramètres (carré 152×152)
+    // 6: Paramètres (carré 204×204)
     if !crate::tile_config::is_hidden(6) {
         let r = crate::tile_config::effective_rect(6);
         let t6 = crate::tile_config::effective_title(6, "Paramètres");
-        fonts.queue_text(&t6, (r.x + 12.0) * sx, (r.y + 8.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(&t6, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         let res_tag = if vp_w >= 3800.0 { "4K" } else { "1080p" };
         let fps_live = crate::read_last_measured_fps();
         let mut pbuf = StackBuf::<24>::new();
@@ -3864,22 +3864,22 @@ pub unsafe fn render_live_home_ui(
             use core::fmt::Write;
             let _ = write!(pbuf, "{} · {} FPS", res_tag, fps_live);
         }
-        let bw = fonts.measure_text(pbuf.as_str(), 14.5 * sy);
-        fonts.queue_text(pbuf.as_str(), (r.x + r.w * 0.5) * sx - bw * 0.5, (r.y + 120.0) * sy, 14.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
+        let bw = fonts.measure_text(pbuf.as_str(), 18.5 * sy);
+        fonts.queue_text(pbuf.as_str(), (r.x + r.w * 0.5) * sx - bw * 0.5, (r.y + 164.0) * sy, 18.5 * sy, vp_w, vp_h, [0.35, 0.92, 0.75, 0.98]);
     }
 
-    // 7: Apps & Store (carré 152×152)
+    // 7: Apps & Store (carré 204×204)
     if !crate::tile_config::is_hidden(7) {
         let r = crate::tile_config::effective_rect(7);
         let t7 = crate::tile_config::effective_title(7, "Apps");
         let app_cnt = crate::folders::with_apps_and_store_items(|l| l.len());
         let mut abuf = [0u8; 16];
         let atxt = fmt_stack_str(&mut abuf, format_args!("{}", app_cnt));
-        fonts.queue_text(&t7, (r.x + 12.0) * sx, (r.y + 8.0) * sy, 19.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-        fonts.queue_text(atxt, (r.x + r.w - 34.0) * sx, (r.y + 10.0) * sy, 15.0 * sy, vp_w, vp_h, [0.35, 0.88, 1.0, 0.95]);
+        fonts.queue_text(&t7, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(atxt, (r.x + r.w - 40.0) * sx, (r.y + 12.0) * sy, 18.5 * sy, vp_w, vp_h, [0.35, 0.88, 1.0, 0.95]);
         let sub_lbl = "Store";
-        let sw = fonts.measure_text(sub_lbl, 14.5 * sy);
-        fonts.queue_text(sub_lbl, (r.x + r.w * 0.5) * sx - sw * 0.5, (r.y + 120.0) * sy, 14.5 * sy, vp_w, vp_h, [0.98, 0.78, 0.35, 0.98]);
+        let sw = fonts.measure_text(sub_lbl, 18.5 * sy);
+        fonts.queue_text(sub_lbl, (r.x + r.w * 0.5) * sx - sw * 0.5, (r.y + 164.0) * sy, 18.5 * sy, vp_w, vp_h, [0.98, 0.78, 0.35, 0.98]);
     }
 
     fonts.flush(gl);
