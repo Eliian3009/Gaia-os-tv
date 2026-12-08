@@ -41,6 +41,9 @@ jobs:
           targets: armv7-linux-androideabi,aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Accept SDK licences (non-interactive)
         run: yes | sdkmanager --licenses
       - name: Install NDK & cargo-ndk
@@ -96,11 +99,14 @@ jobs:
           targets: x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Accept SDK licences (non-interactive)
         run: yes | sdkmanager --licenses
       - name: Install NDK, platform & system image (emulator)
         run: |
-          sdkmanager "platforms;android-29" "build-tools;34.0.0" "ndk;26.3.11579264" "system-images;android-29;google_apis;x86_64"
+          sdkmanager "platforms;android-29" "build-tools;34.0.0" "ndk;26.3.11579264" "system-images;android-29;google_apis;x86_64" "emulator"
           echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
           cargo install cargo-ndk --locked
       - name: Build Rust x86_64 libgaia.so
