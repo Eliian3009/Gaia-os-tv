@@ -122,8 +122,9 @@ jobs:
           api-level: 29
           arch: x86_64
           profile: tv_1080p
-          emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 2048 -cores 2
           disable-animations: true
+          emulator-boot-timeout: 900
           script: |
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -n org.gaiatv.gaia/.MainActivity
