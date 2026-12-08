@@ -13,6 +13,7 @@ pub mod gaia_future;
 pub mod radial_ui;
 pub mod chalkboard_news;
 mod city_config;
+#[cfg(target_os = "android")]
 mod recent_targets;
 mod prefs;
 pub mod audio;
