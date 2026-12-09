@@ -37,7 +37,7 @@
 |---|---|---|---|---|
 | 1 | Reload apres resume depuis SmartTube : **FIXÉ 9 déc** — `window.request_redraw()` ajoute dans `resumed()` (`suspended` detruisait la surface EGL) ; verifye meme PID 6759 : SmartTube bg+resume = 71.8 (avant 7.9), clean 0→2 toujours lumineux | ✅ fixé | deploye+verifie (PID 6759) ; commit/push | Louis |
 | 2 | Version : **FIXÉ 9 déc** — `versionCode 20100` / `versionName 2.1.0` (aligné tag v2.1.0), vérifié via `dumpsys` | ✅ fixé | build affiche 2.1.0/20100, upgrade TV OK | Louis |
-| 3 | Build **debug** seulement, pas d'APK release signée | 🟡 P1 (distribution) | pas de binaire signé pour prod | Guye |
+| 3 | Release signée : **FIXÉ 9 déc** — keystore hors dépôt, `app-release.apk` signé (apksigner v2 OK, SHA-256 6fd81e71…), 2.1.0/20100, 2 ABI | ✅ fixé | APK release signé produit/vérifié ; TV tourne debug (install release = uninstall, signature diff.) | Guye/Louis |
 | 4 | ABI : **FIXÉ 9 déc** — build multi-ABI (armeabi-v7a + arm64-v8a) dans `build_and_deploy.ps1` ; APK contient les deux `libgaia.so`, TV v7a OK | ✅ fixé | APK 2 ABI, TV v7a bright | Louis |
 | 5 | Sous-module `doomgeneric_src` **non initialisé** (`-` dans `submodule status`) + ` m` | 🟡 P2 | DOOM dépend des `.so` préemballés | Louis |
 | 6 | Incohérence dossiers MontFuji : **patché working tree** (`modules_90.rs` → `diurnal`, aligne sur `bento_renderer.rs`) ; build/deploy inclus | 🟡 P1 → patché | un build cherche le bon dossier ; commit/push | Louis |
@@ -67,7 +67,7 @@
 |---|---|---|---|---|---|
 | P0 | Corriger le reload thème **0 → 2** (recharger KTX / éviter l'écran sombre) | bug observé, usage quotidien | 0,5-1 j | switch 0→2 → V2 lumineux **sans restart**, log BENTO nouveau | Louis |
 | P1 | Aligner `versionName`/`versionCode` avec la tag de release — **fixé 2.1.0/20100** | éviter confusion/update | ✅ | `dumpsys` = 2.1.0/20100, upgrade TV OK | Louis |
-| P1 | Produire un **APK release signé** (keystore) + script | distribution | 1 j | APK release signée installée, signature vérifiée | Guye |
+| P1 | Produire un **APK release signé** + script — **fixé** (keystore hors dépôt, apksigner v2 OK) | distribution | ✅ | `app-release.apk` signé/vérifié, 2 ABI, 2.1.0 ; install TV = uninstall (signature diff.) | Guye/Louis |
 | P1 | Corriger l'incohérence de dossiers MontFuji (`diurnal_fuji` vs `diurnal`) | un build ne cherche pas le bon dossier | 0,5 j | build + thème 0 charge le bon dossier, test | Louis |
 | P2 | Build **multi-ABI** (arm64-v8a + v7a) — **fixé**, APK 2 ABI, TV v7a OK | compat | ✅ | APK contient les deux `libgaia.so`, TV v7a bright | Louis |
 | P2 | Nettoyer les 3 warnings rustc / garder clippy 0 | qualité | 0,5 j | build 0 warning | Louis |
