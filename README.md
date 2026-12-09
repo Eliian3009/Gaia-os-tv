@@ -327,6 +327,40 @@ La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée**.
 
 ---
 
+## 🗺️ Roadmap 2026-12-09 — qualification release 2.1.0
+
+> Intégration de `docs/ROADMAP_GAIA_2026-12-09.md` + `docs/PROTOCOLE_TV_2.1.0.md`. Cible : TCL TV (Android 14, `rtd6748`, ARMv7/PowerVR SGX). Release **2.1.0/20100** installée sur TV (`lastUpdateTime 2026-12-09 15:21:05`, sideload). Statut global : **qualification exécutée**, matrice interactive sémantique et décision doomgeneric restent.
+
+### Résultats de qualification (preuves réelles)
+
+| Contrôle | Résultat |
+|---|---|
+| Install release | Debug désinstallé → release installée (2.1.0/20100, 15:21:05) ; `aapt` : minSdk 31 / target 34, **arm64-v8a + armeabi-v7a** (libgaia/libdoom1993/libboringtun) |
+| Certificats | Debug `55361d07…` vs release `6fd81e71…` → **clés différentes** ; backup `/data/data/org.gaiatv.gaia` tar vérifié (6 entrées : `gaia_state.bin`, `gaia_phases.cfg`…) avant uninstall |
+| CI | Run `48397579688` (8409fe4) **vert** : Clippy/Unit Tests + Multi-ABI APK success, smoke émulateur skip ; `e69f0d0` smoke API 34 vert |
+| Cycles/switch | 3 redémarrages stables (PIDs 6053/6237/6391), logcat propre ; SmartTube→Gaia tâche restaurée (PID 6391) ; captures `release-home/cycle1-3/switchback*.png` |
+| PSS | Contexte propre (SmartTube/Kodi tuées, 3 relevés) : **95000 / 119031 / 103941 Ko** vs debug 122728 / baseline 118124 ; ~130k avec apps tiers en mémoire (contexte, pas fuite) |
+| Entrée ADB | DPAD_DOWN/OK x2 → écrans identiques ; BACK → changement plein écran ; logcat propre ; PSS 112995 (sémantique non vérifiable sur renderer custom) |
+| doomgeneric | Dirty sauvegardé (`scratch/doombackup/`), patch `docs/patches/doomgeneric-src.patch` (`git apply --check` OK e257a09), vendor local commit `5a5040c` (5 fichiers/293 insertions) prêt à pousser sur un fork |
+
+### Bloquants — responsable / prochaine action
+
+| Bloquant | Responsable | Prochaine action | Preuve attendue |
+|---|---|---|---|
+| Matrice interactive TCL (file browser/apps/installateur/permissions/thèmes) | Louis + Joanne + sangoku | Interaction manuelle TV ou automatisation niveau renderer (uiautomator ne voit pas les vues custom) | Parcours complets, captures, logcat |
+| Push vendor doomgeneric `5a5040c` + pointer superprojet | propriétaire (sangoku) | Pousser sur un fork, mettre à jour le pointer, vérifier `--strict` éligible | Fork + `git status` propre + strict vert |
+| Gate `--strict` local | Louis | Corriger le chemin clang PE/NDK (CI vert sur checkout propre) | Run `--strict` vert |
+| S2.1 « Continuer » / appairage réseau / 20 redémarrages | Joanne + Guye + Louis | Spécifier/implémenter/valider sur release | Tests D-Pad, spec, 20 redémarrages, logcat |
+
+### Reste / prochaines étapes
+- Matrice interactive sémantique (manuel/rendu) — principal gap fonctionnel.
+- Push vendor doomgeneric + gate `--strict` local (outillage NDK).
+- S2.1 « Continuer », appairage réseau, protocole 20 redémarrages sur release.
+
+Détails complets : [docs/ROADMAP_GAIA_2026-12-09.md](docs/ROADMAP_GAIA_2026-12-09.md) · protocole TV : [docs/PROTOCOLE_TV_2.1.0.md](docs/PROTOCOLE_TV_2.1.0.md) · patch doomgeneric : [docs/patches/doomgeneric-src.patch](docs/patches/doomgeneric-src.patch).
+
+---
+
 ## ⚖️ Licence
 
 - Code Rust / Java : **projet personnel**.
