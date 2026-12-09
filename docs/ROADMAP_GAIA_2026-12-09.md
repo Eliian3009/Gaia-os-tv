@@ -46,7 +46,7 @@
 | Retrait permissions | Louis + Guye | Tests réels file browser/apps/installateur AVANT tout retrait. | Matrice permission→fonction→test. |
 | Tuile « Continuer » S2.1 | Joanne + Louis | Placement/D-Pad/reprise, cible absente/état vide. | Test D-Pad, captures. |
 | Appairage réseau | Guye + Louis | Spécifier PIN absent/routes protégées/CORS/réseau invité. | Tests public/refusé/appairé, aucun secret dans URL. |
-| Protocole TV reproductible | Annie + Louis | Fiche : démarrage, D-Pad, thèmes, sortie/reprise, file browser, apps, installateur, 20 redémarrages, logcat. | Fiche + hash APK/appareil/résultats par release candidate. |
+| Protocole TV reproductible | Annie + Louis | Brouillon `docs/PROTOCOLE_TV_2.1.0.md` : démarrage, D-Pad, thèmes, sortie/reprise, file browser, apps, installateur, 20 redémarrages, logcat. | Fiche + hash APK/appareil/résultats par release candidate. |
 
 ## Moyen terme — fiabilité et usage quotidien (1–3 mois)
 
@@ -69,4 +69,4 @@
 | P2 | Tester lisibilité à 3 m, overscan, contraste, focus D-Pad et FR/EN sur écrans réels. | Parcours principaux utilisables sans téléphone ; captures et réglages validés. |
 | P3 | Étendre les intégrations selon l'usage réel ; archiver celles sans responsable ni tests. | Toute intégration a un responsable, des tests, des limites connues et un plan de retrait. |
 
-Le fichier local de l'auteur contient aussi les priorités, dépendances et critères de sortie dans ce format. Ici, le contenu est intégré et commité (`38a35fa` + précisions `4a1a92c` + qualification `8409fe4`) ; le checkout de l'auteur reste sur `491b1e6` (roadmap locale non commitée/poussée). Les statuts « vérifié ici » correspondent au clone courant ; le reste reste à exécuter (matrice interactive custom renderer, PSS contexte propre formel 95000/119031/103941, gate `--strict` local avec clang PE/NDK corrigé, décision `doomgeneric_src`, S2.1, appairage, protocole).
+Le fichier local de l'auteur contient aussi les priorités, dépendances et critères de sortie dans ce format. Ici, le contenu est intégré et commité (`38a35fa` + précisions `4a1a92c` + qualification `8409fe4`) ; le checkout de l'auteur reste sur `491b1e6` (roadmap locale non commitée/poussée). Les statuts « vérifié ici » correspondent au clone courant ; le reste reste à exécuter (matrice interactive custom renderer, PSS contexte propre formel 95000/119031/103941, gate `--strict` local avec clang PE/NDK corrigé, décision `doomgeneric_src`, S2.1, appairage, protocole (brouillon `docs/PROTOCOLE_TV_2.1.0.md`).
