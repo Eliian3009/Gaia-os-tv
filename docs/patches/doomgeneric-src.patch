@@ -1,0 +1,333 @@
+diff --git a/doomgeneric/doomgeneric.c b/doomgeneric/doomgeneric.c
+index 881d700..04d1f42 100644
+--- a/doomgeneric/doomgeneric.c
++++ b/doomgeneric/doomgeneric.c
+@@ -10,8 +10,11 @@ void M_FindResponseFile(void);
+ void D_DoomMain (void);
+ 
+ 
++extern void patch_save_dir(void);
++
+ void doomgeneric_Create(int argc, char **argv)
+ {
++    patch_save_dir();
+ 	// save arguments
+     myargc = argc;
+     myargv = argv;
+diff --git a/doomgeneric/doomgeneric_android.c b/doomgeneric/doomgeneric_android.c
+new file mode 100644
+index 0000000..b3902e9
+--- /dev/null
++++ b/doomgeneric/doomgeneric_android.c
+@@ -0,0 +1,136 @@
++#include "doomgeneric.h"
++#include "doomkeys.h"
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
++
++static uint32_t g_frame_rgba[DOOMGENERIC_RESX * DOOMGENERIC_RESY];
++static int g_initialized = 0;
++
++#define KEYQ_SIZE 128
++static unsigned short g_key_queue[KEYQ_SIZE];
++static int g_key_r = 0;
++static int g_key_w = 0;
++
++void dg_push_key(int pressed, unsigned char doom_key) {
++    unsigned short kd = (unsigned short)(((pressed ? 1 : 0) << 8) | doom_key);
++    int next = (g_key_w + 1) % KEYQ_SIZE;
++    if (next != g_key_r) {
++        g_key_queue[g_key_w] = kd;
++        g_key_w = next;
++    }
++}
++
++void DG_Init(void) {
++    if (!DG_ScreenBuffer) {
++        DG_ScreenBuffer = (uint32_t*)calloc(DOOMGENERIC_RESX * DOOMGENERIC_RESY, sizeof(uint32_t));
++    }
++}
++
++void DG_DrawFrame(void) {
++    if (!DG_ScreenBuffer) return;
++    for (int i = 0; i < DOOMGENERIC_RESX * DOOMGENERIC_RESY; i++) {
++        uint32_t px = DG_ScreenBuffer[i];
++        uint8_t r = (px >> 16) & 0xFF;
++        uint8_t g = (px >> 8)  & 0xFF;
++        uint8_t b =  px        & 0xFF;
++        g_frame_rgba[i] = 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
++    }
++}
++
++void DG_SleepMs(uint32_t ms) {
++    struct timespec ts;
++    ts.tv_sec = ms / 1000;
++    ts.tv_nsec = (ms % 1000) * 1000000L;
++    nanosleep(&ts, NULL);
++}
++
++uint32_t DG_GetTicksMs(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
++}
++
++int DG_GetKey(int* pressed, unsigned char* doomKey) {
++    if (g_key_r == g_key_w) return 0;
++    unsigned short kd = g_key_queue[g_key_r];
++    g_key_r = (g_key_r + 1) % KEYQ_SIZE;
++    *pressed = (kd >> 8) & 1;
++    *doomKey = (unsigned char)(kd & 0xFF);
++    return 1;
++}
++
++void DG_SetWindowTitle(const char * title) { (void)title; }
++
++void dg_init_campaign(const char* iwad_path, int arg1_num, int arg2_num, int is_doom2, int skill, int idkfa) {
++    chdir("/sdcard/Android/data/org.gaiatv.gaia/files/wads");
++    DG_Init();
++
++    static char arg0[] = "doom";
++    static char arg_iwad[] = "-iwad";
++    static char buf_iwad[512];
++    static char arg_warp[] = "-warp";
++    static char buf_w1[16];
++    static char buf_w2[16];
++    static char arg_skill[] = "-skill";
++    static char buf_skill[8];
++
++    const char* src_wad = (iwad_path && iwad_path[0] != '\0') ? iwad_path : "DOOM.WAD";
++    strncpy(buf_iwad, src_wad, sizeof(buf_iwad) - 1);
++    buf_iwad[sizeof(buf_iwad) - 1] = '\0';
++
++    int sk = (skill < 1) ? 3 : ((skill > 5) ? 5 : skill);
++    buf_skill[0] = (char)('0' + sk);
++    buf_skill[1] = '\0';
++
++    if (is_doom2) {
++        int m = (arg1_num < 1) ? 1 : ((arg1_num > 32) ? 32 : arg1_num);
++        buf_w1[0] = (char)('0' + (m / 10));
++        buf_w1[1] = (char)('0' + (m % 10));
++        buf_w1[2] = '\0';
++        char* argv[] = { arg0, arg_iwad, buf_iwad, arg_warp, buf_w1, arg_skill, buf_skill, NULL };
++        doomgeneric_Create(7, argv);
++    } else {
++        int ep = (arg1_num < 1) ? 1 : ((arg1_num > 4) ? 4 : arg1_num);
++        int mp = (arg2_num < 1) ? 1 : ((arg2_num > 9) ? 9 : arg2_num);
++        buf_w1[0] = (char)('0' + ep); buf_w1[1] = '\0';
++        buf_w2[0] = (char)('0' + mp); buf_w2[1] = '\0';
++        char* argv[] = { arg0, arg_iwad, buf_iwad, arg_warp, buf_w1, buf_w2, arg_skill, buf_skill, NULL };
++        doomgeneric_Create(8, argv);
++    }
++
++    if (idkfa) {
++        const char* cheat = "idkfa";
++        for (int i = 0; cheat[i] != '\0'; i++) {
++            dg_push_key(1, (unsigned char)cheat[i]);
++            dg_push_key(0, (unsigned char)cheat[i]);
++        }
++    }
++
++    g_initialized = 1;
++}
++
++void dg_tick(void) {
++    if (g_initialized) {
++        doomgeneric_Tick();
++    }
++}
++
++void dg_start_campaign(const char* iwad_path, int arg1_num, int arg2_num, int is_doom2, int skill, int idkfa) {
++    dg_init_campaign(iwad_path, arg1_num, arg2_num, is_doom2, skill, idkfa);
++    while (1) {
++        dg_tick();
++    }
++}
++
++void dg_start_full_doom1(const char* iwad_path, int episode, int map, int skill, int give_all) {
++    dg_start_campaign(iwad_path, episode, map, 0, skill, give_all);
++}
++
++const uint8_t* dg_get_rgba_buffer(int* out_w, int* out_h) {
++    if (out_w) *out_w = DOOMGENERIC_RESX;
++    if (out_h) *out_h = DOOMGENERIC_RESY;
++    return (const uint8_t*)g_frame_rgba;
++}
+\ No newline at end of file
+diff --git a/doomgeneric/doomgeneric_gaia.c b/doomgeneric/doomgeneric_gaia.c
+new file mode 100644
+index 0000000..bc052b5
+--- /dev/null
++++ b/doomgeneric/doomgeneric_gaia.c
+@@ -0,0 +1,115 @@
++#include "doomgeneric.h"
++#include "doomkeys.h"
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <windows.h>
++
++static uint32_t g_frame_rgba[DOOMGENERIC_RESX * DOOMGENERIC_RESY];
++
++#define KEYQ_SIZE 128
++static unsigned short g_key_queue[KEYQ_SIZE];
++static int g_key_r = 0;
++static int g_key_w = 0;
++
++void dg_push_key(int pressed, unsigned char doom_key) {
++    unsigned short kd = (unsigned short)((pressed << 8) | doom_key);
++    int next = (g_key_w + 1) % KEYQ_SIZE;
++    if (next != g_key_r) {
++        g_key_queue[g_key_w] = kd;
++        g_key_w = next;
++    }
++}
++
++void DG_Init(void) {
++    if (!DG_ScreenBuffer) {
++        DG_ScreenBuffer = (uint32_t*)calloc(DOOMGENERIC_RESX * DOOMGENERIC_RESY, sizeof(uint32_t));
++    }
++}
++
++void DG_DrawFrame(void) {
++    if (!DG_ScreenBuffer) return;
++    for (int i = 0; i < DOOMGENERIC_RESX * DOOMGENERIC_RESY; i++) {
++        uint32_t px = DG_ScreenBuffer[i];
++        uint8_t r = (px >> 16) & 0xFF;
++        uint8_t g = (px >> 8)  & 0xFF;
++        uint8_t b =  px        & 0xFF;
++        g_frame_rgba[i] = 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
++    }
++}
++
++void DG_SleepMs(uint32_t ms) {
++    Sleep(ms);
++}
++
++uint32_t DG_GetTicksMs(void) {
++    return (uint32_t)GetTickCount();
++}
++
++int DG_GetKey(int* pressed, unsigned char* doomKey) {
++    if (g_key_r == g_key_w) return 0;
++    unsigned short kd = g_key_queue[g_key_r];
++    g_key_r = (g_key_r + 1) % KEYQ_SIZE;
++    *pressed = (kd >> 8) & 1;
++    *doomKey = kd & 0xFF;
++    return 1;
++}
++
++void DG_SetWindowTitle(const char * title) { (void)title; }
++
++void patch_save_dir(void) {
++    // No-op
++}
++
++void dg_init_campaign(const char* iwad_path, int arg1_num, int arg2_num, int is_doom2, int skill, int idkfa) {
++    DG_Init();
++
++    static char arg0[] = "doom";
++    static char arg_iwad[] = "-iwad";
++    static char buf_iwad[512];
++    static char arg_warp[] = "-warp";
++    static char buf_w1[16];
++    static char buf_w2[16];
++    static char arg_skill[] = "-skill";
++    static char buf_skill[8];
++
++    strncpy(buf_iwad, iwad_path, sizeof(buf_iwad) - 1);
++    buf_iwad[sizeof(buf_iwad) - 1] = '\0';
++
++    buf_skill[0] = (char)('0' + (skill < 1 ? 3 : (skill > 5 ? 5 : skill)));
++    buf_skill[1] = '\0';
++
++    if (is_doom2) {
++        int m = arg1_num < 1 ? 1 : (arg1_num > 32 ? 32 : arg1_num);
++        buf_w1[0] = (char)('0' + (m / 10));
++        buf_w1[1] = (char)('0' + (m % 10));
++        buf_w1[2] = '\0';
++        char* argv[] = { arg0, arg_iwad, buf_iwad, arg_warp, buf_w1, arg_skill, buf_skill, NULL };
++        doomgeneric_Create(7, argv);
++    } else {
++        int ep = arg1_num < 1 ? 1 : (arg1_num > 4 ? 4 : arg1_num);
++        int mp = arg2_num < 1 ? 1 : (arg2_num > 9 ? 9 : arg2_num);
++        buf_w1[0] = (char)('0' + ep); buf_w1[1] = '\0';
++        buf_w2[0] = (char)('0' + mp); buf_w2[1] = '\0';
++        char* argv[] = { arg0, arg_iwad, buf_iwad, arg_warp, buf_w1, buf_w2, arg_skill, buf_skill, NULL };
++        doomgeneric_Create(8, argv);
++    }
++
++    if (idkfa) {
++        const char* cheat = "idkfa";
++        for (int i = 0; cheat[i] != '\0'; i++) {
++            dg_push_key(1, (unsigned char)cheat[i]);
++            dg_push_key(0, (unsigned char)cheat[i]);
++        }
++    }
++}
++
++void dg_tick(void) {
++    doomgeneric_Tick();
++}
++
++const uint8_t* dg_get_rgba_buffer(int* out_w, int* out_h) {
++    *out_w = DOOMGENERIC_RESX;
++    *out_h = DOOMGENERIC_RESY;
++    return (const uint8_t*)g_frame_rgba;
++}
+diff --git a/doomgeneric/i_audio_android.c b/doomgeneric/i_audio_android.c
+new file mode 100644
+index 0000000..650b48f
+--- /dev/null
++++ b/doomgeneric/i_audio_android.c
+@@ -0,0 +1,32 @@
++#include <aaudio/AAudio.h>
++#include <stdint.h>
++#include <android/log.h>
++#define TAG "GAIA-AUDIO"
++#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
++
++static AAudioStream *g_stream = NULL;
++
++int i_audio_init(void) {
++    AAudioStreamBuilder *b;
++    if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return 0;
++    AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT);
++    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
++    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
++    AAudioStreamBuilder_setChannelCount(b, 2);
++    AAudioStreamBuilder_setSampleRate(b, 48000);
++    if (AAudioStreamBuilder_openStream(b, &g_stream) != AAUDIO_OK) {
++        AAudioStreamBuilder_delete(b); return 0;
++    }
++    AAudioStreamBuilder_delete(b);
++    AAudioStream_requestStart(g_stream);
++    LOGI("AAudio started 48kHz stereo");
++    return 1;
++}
++
++void i_audio_submit(const int16_t *samples, int frames) {
++    if (g_stream) AAudioStream_write(g_stream, samples, frames, 1000000);
++}
++
++void i_audio_shutdown(void) {
++    if (g_stream) { AAudioStream_requestStop(g_stream); AAudioStream_close(g_stream); g_stream = NULL; }
++}
+\ No newline at end of file
+diff --git a/doomgeneric/patch_save.c b/doomgeneric/patch_save.c
+new file mode 100644
+index 0000000..4b0e0fa
+--- /dev/null
++++ b/doomgeneric/patch_save.c
+@@ -0,0 +1,7 @@
++#include <stdlib.h>
++static int g_save_dir_set = 0;
++void patch_save_dir(void) {
++    if (g_save_dir_set) return;
++    setenv("HOME", "/sdcard/Android/data/org.gaiatv.gaia/files/doom_saves", 1);
++    g_save_dir_set = 1;
++}
+\ No newline at end of file
