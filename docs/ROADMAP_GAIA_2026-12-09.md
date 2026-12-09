@@ -4,7 +4,7 @@
 
 ## Preuves brutes et état actuel (clone 8409fe4)
 - **CI gates** : code commité (`0d1fed4`, `e69f0d0`) + YAML validé. Runs GitHub Actions : **VERTS** (workflow `verify`) — 8409fe4 run 48397579688 : Clippy & Unit Tests success, Build Multi-ABI APK success, Smoke Emulator skipped ; e69f0d0 (smoke API 34) success ; 0d1fed4/3b4cd8e/c18e358/5d1cbd1 success. URL : https://github.com/Eliian3009/Gaia-os-tv/actions/runs/48397579688
-- **APK release** : buildé/signé multi-ABI 2.1.0 (`c18e358`). `apksigner verify` : v2 = true, SHA-256 `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0`. **Installée** sur TV (2.1.0/20100, lastUpdateTime 15:21:05), cert release vérifiée (SHA-256 6fd81e71...); debug 55361d07... (clés différentes).
+- **APK release** : buildé/signé multi-ABI 2.1.0 (`c18e358`). `apksigner verify` : v2 = true, SHA-256 `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0`. **Installée** sur TV (2.1.0/20100, lastUpdateTime 15:21:05), cert release vérifiée (SHA-256 6fd81e71...); debug 55361d07... (clés différentes). `aapt dump badging` : versionCode 20100/2.1.0, minSdk 31, targetSdk 34, native-code 'arm64-v8a' 'armeabi-v7a' (libgaia/libdoom1993/libboringtun).
 - **`dumpsys` (TV)** : `versionCode 20100` / `versionName 2.1.0` (release installée, dernier debug 14:32:19), `lastUpdateTime=2026-12-09 15:21:05`.
 - **`doomgeneric_src`** : dirty (` m doomgeneric_src`), parent enregistré `e257a09` ; working tree : `doomgeneric.c` +3 (avertissement LF/CRLF) + non trackés `doomgeneric_android.c` / `doomgeneric_gaia.c` / `i_audio_android.c` / `patch_save.c`. Changements préservés dans `scratch/doombackup/` (tar.gz working tree + working.diff/untracked/status.txt) ; worktree propre `f5c70da` créé (submodule e257a09) ; `--strict` bloqué par résolution de chemin clang/NDK dans l'environ MSYS (cc crate ne peut pas exécuter le clang target), pas un échec de code.
 - **PSS** : 122728 Ko / dérive 3 % vs baseline **118124 Ko** ; scénario : TV/GAIA au premier plan, **debug 2.1.0**, step `verify_local` (`dumpsys meminfo TOTAL PSS`), plafond 128000. Release mesurée : froid 101724, chaud 121782, chaud 122735 (TOTAL PSS, dumpsys, TV/GAIA foreground) vs debug 122728 ; baseline 118124 → chaud ≈ debug (< 1 %), froid plus bas.
@@ -12,7 +12,7 @@
 - **Permissions** : `docs/PERMISSIONS.md` rédigé (`3b4cd8e`) ; retrait conditionné aux tests réels file browser / apps / installateur (et ROM/médias/Store).
 
 ## Qualification release 2.1.0 — résultat (2026-12-09)
-- **Install** : debug désinstallé puis release installée (`adb install` success), `dumpsys` 2.1.0/20100, lastUpdateTime 15:21:05, installerPackageName=null (sideload).
+- **Install** : debug désinstallé puis release installée (`adb install` success), `dumpsys` 2.1.0/20100, lastUpdateTime 15:21:05, installerPackageName=null (sideload). `aapt` : native-code arm64-v8a + armeabi-v7a, min 31 / target 34.
 - **Certificats** : debug installé 55361d079bf000a92eaad228d1d1546ba31129f94b961dd870ed8642a326fc43 (Android Debug) vs release 6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0 → **clés différentes** ; d'où uninstall + install (sauvegarde obligatoire).
 - **Sauvegarde** : `gaia-debug-backup.tar` (1,758,261 o) vérifiée (6 entrées : `gaia_state.bin`, `gaia_phases.cfg`, etc.) avant uninstall.
 - **Smoke** : release lancée (PID 4929/5196), topResumedActivity `.MainActivity`, reprise home→relaunch OK, logcat sans FATAL/AndroidRuntime/GLSL/PAINEL/EGL/died. Matrice complète (file browser/apps/installateur/permissions/thèmes) encore à faire sur TV.
