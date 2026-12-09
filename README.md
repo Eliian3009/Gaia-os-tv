@@ -271,6 +271,32 @@ curl http://<TV_IP>:8080/api/health
 
 ---
 
+## 📥 Installation pour les utilisateurs (APK signé)
+
+> Installer Gaia-OS TV sur une TV sans builder le source : l'APK release **signé multi-ABI** est publié dans les Releases GitHub / artifacts CI. Référence : TCL Android 14 (`rtd6748`, ARMv7/PowerVR SGX).
+
+### Prérequis
+- TV **Android TV / Google TV**, **Android 14 (API 31+)**.
+- ABI **ARM 32 & 64** (`armeabi-v7a` + `arm64-v8a`) inclus dans l'APK (multi-ABI).
+- ~125 Mo de PSS disponibles (gate mémoire).
+
+### Téléchargement
+- **Release GitHub v2.1.0** : https://github.com/Eliian3009/Gaia-os-tv/releases/tag/v2.1.0 — asset `app-release.apk` (multi-ABI, signé).
+- Ou artifact CI `gaia-tv-universal-apk` (Actions) si la Release n'a pas encore l'asset.
+- Empreinte de **certificat** (release) : SHA-256 `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0`. Fichier local build 2.1.0 : SHA-256 `e79750ec3a5a1f6f33c4d769ae8660d00507eccb0358b7bd006359adfd1a01a7` — utiliser l'hash de l'asset téléchargé.
+
+### Installation
+1. Sur la TV : autoriser l'installation depuis des sources inconnues (Paramètres → Applications → « Installer des apps inconnues » / équivalent).
+2. Ouvrir le gestionnaire de fichiers (ou l'APK) et sélectionner `app-release.apk` → **Installer**. Si Play Protect avertit, « Installation quand même » (app signée, non référencée Play Store).
+3. Vérifier : l'app s'ouvre en version **2.1.0 / 20100** (About ou `adb shell dumpsys package org.gaiatv.gaia`).
+
+> ⚠️ **Signature** : la release est signée avec la **clé release** (différente du debug). Si une version debug/ancienne signature est installée : sauvegarder `/data/data/org.gaiatv.gaia` puis désinstaller avant d'installer la release (risque d'effacement des données privées). Une mise à jour **release→release** (même clé) s'installe par-dessus sans perdre les données.
+
+### Mise à jour
+- Télécharger la nouvelle release signée et l'installer par-dessus (même clé release) : données conservées.
+
+---
+
 ## 🧪 Tests & gates
 
 | Outil | Rôle |
