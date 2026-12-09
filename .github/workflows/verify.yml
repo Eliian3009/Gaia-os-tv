@@ -132,9 +132,10 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Accept SDK licences (non-interactive)
         run: yes | sdkmanager --licenses
+      # API 34 = targetSdk 34 (minSdk 31) : l'ancien 29 etait < minSdk, l'app n'installait pas.
       - name: Install NDK, platform & system image (emulator)
         run: |
-          sdkmanager "platforms;android-29" "build-tools;34.0.0" "ndk;26.3.11579264" "system-images;android-29;google_apis;x86_64" "emulator"
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" "system-images;android-34;google_apis;x86_64" "emulator"
           echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
           cargo install cargo-ndk --locked
       - name: Build Rust x86_64 libgaia.so
@@ -163,7 +164,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         if: steps.kvm.outputs.available == 'true' || inputs.force_emulator == true
         with:
-          api-level: 29
+          api-level: 34
           arch: x86_64
           profile: tv_1080p
           emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 2048 -cores 2
