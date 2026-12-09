@@ -46,7 +46,7 @@
 | Retrait permissions | Louis + Guye | Tests réels file browser/apps/installateur AVANT tout retrait. | Matrice permission→fonction→test. |
 | Tuile « Continuer » S2.1 | Joanne + Louis | Placement/D-Pad/reprise, cible absente/état vide. | Test D-Pad, captures. |
 | Appairage réseau | Guye + Louis | Spécifier PIN absent/routes protégées/CORS/réseau invité. | Tests public/refusé/appairé, aucun secret dans URL. |
-| Distribution utilisateurs (Release v2.1.0 + APK multi-ABI + instructions) | Louis + sangoku | Vérifier/créer la Release v2.1.0 avec l'APK + SHA-256, publier les instructions d'installation (README) | Release asset + installation sur TV d'un autre utilisateur |
+| Distribution utilisateurs (APK multi-ABI + instructions) | Louis + sangoku | APK commité dans `dist/` (`app-release.apk` + `SHA256SUMS`, SHA-256 `e79750ec…`) ; publier la Release GitHub v2.1.0 (aucune existante) et les instructions (README) | `dist/`/Release asset + installation sur TV d'un autre utilisateur |
 | Protocole TV reproductible | Annie + Louis | Brouillon `docs/PROTOCOLE_TV_2.1.0.md` : démarrage, D-Pad, thèmes, sortie/reprise, file browser, apps, installateur, 20 redémarrages, logcat. | Fiche + hash APK/appareil/résultats par release candidate. |
 
 ## Moyen terme — fiabilité et usage quotidien (1–3 mois)
