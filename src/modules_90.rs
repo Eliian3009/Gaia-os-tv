@@ -633,7 +633,7 @@ impl Modules90State {
                         crate::notif_toast::push(&format!("Briefing : {} · {} · SoC {:.0}°C", wx_str, rdv_str, tc), crate::notif_toast::NotifKind::Info);
                     } else if id == 83 {
                         let free_gb = free_storage_gb();
-                        let ktx_mb = dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_fuji")
+                        let ktx_mb = dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal")
                             + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_dandadan")
                             + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_dandadan_v2");
                         let wad_mb = dir_size_mb("/data/data/org.gaiatv.gaia/files/wads")

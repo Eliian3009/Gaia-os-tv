@@ -2591,6 +2591,11 @@ impl ApplicationHandler for GaiaApp {
             let w = self.window.clone().unwrap();
             self.state = self.init_gl(&w);
         }
+        // Apres resume, suspended a detruit la surface EGL : sans RedrawRequested explicite,
+        // la surface peut rester noire jusqu'a un evenement externe. On force un premier frame.
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {

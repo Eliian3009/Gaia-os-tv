@@ -35,12 +35,12 @@
 
 | # | Écart | Gravité | Impact | Route |
 |---|---|---|---|---|
-| 1 | Reload thème **0 → 2** : investigué 9 déc, **non reproductible en propre** (0→2 revient lumineux, resume recharge surface+texture) ; les sombres précedentes étaient transitoires/apres background SmartTube ; restart = workaround | 🟡 surveiller | pas de changement code a ce stade ; si reproduction, log+timeline | Louis |
+| 1 | Reload apres resume depuis SmartTube : **FIXÉ 9 déc** — `window.request_redraw()` ajoute dans `resumed()` (`suspended` detruisait la surface EGL) ; verifye meme PID 6759 : SmartTube bg+resume = 71.8 (avant 7.9), clean 0→2 toujours lumineux | ✅ fixé | deploye+verifie (PID 6759) ; commit/push | Louis |
 | 2 | `versionName` **0.1.0** alors que des tags `v1.0.0`/`v2.x` existent | 🟡 P1 | confusion de version / mise à jour | Louis + Guye |
 | 3 | Build **debug** seulement, pas d'APK release signée | 🟡 P1 (distribution) | pas de binaire signé pour prod | Guye |
 | 4 | APK **armeabi-v7a seul** (pas d'arm64-v8a) | 🟡 P2 | incompatibles appareils arm64 | Louis |
 | 5 | Sous-module `doomgeneric_src` **non initialisé** (`-` dans `submodule status`) + ` m` | 🟡 P2 | DOOM dépend des `.so` préemballés | Louis |
-| 6 | Incohérence dossiers MontFuji dans le repo (`diurnal_fuji` dans `modules_90.rs` vs `diurnal` dans `bento_renderer.rs`) | 🟡 P1 | un build peut chercher le mauvais dossier | Louis |
+| 6 | Incohérence dossiers MontFuji : **patché working tree** (`modules_90.rs` → `diurnal`, aligne sur `bento_renderer.rs`) ; build/deploy inclus | 🟡 P1 → patché | un build cherche le bon dossier ; commit/push | Louis |
 | 7 | 3 warnings rustc | 🟢 P3 | bruit de build | Louis |
 
 *Note : le déploiement des KTX dans les deux dossiers a mitigé #6 sur la TV, mais l'incohérence de code reste.*
