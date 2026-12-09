@@ -13,12 +13,15 @@ $env:ANDROID_SDK_ROOT = $Sdk
 
 Set-Location $Root
 
-Write-Host "=== [1/3] Compilation Rust armeabi-v7a (Release) ===" -ForegroundColor Cyan
-Remove-Item "$Root\target\armv7-linux-androideabi\release\libgaia.so" -Force -ErrorAction SilentlyContinue
-Remove-Item "$Root\app\src\main\jniLibs\armeabi-v7a\libgaia.so" -Force -ErrorAction SilentlyContinue
-
-cargo ndk -t armeabi-v7a -P 26 -o "app\src\main\jniLibs" build --release --lib
-if ($LASTEXITCODE -ne 0) { throw "Échec compilation Rust." }
+foreach ($abi in @('armeabi-v7a','arm64-v8a')) {
+    $target = if ($abi -eq 'armeabi-v7a') { 'armv7-linux-androideabi' } else { 'aarch64-linux-android' }
+    Write-Host "=== [1/3] Compilation Rust $abi (Release) ===" -ForegroundColor Cyan
+    Remove-Item "$Root\target\$target\release\libgaia.so" -Force -ErrorAction SilentlyContinue
+    Remove-Item "$Root\app\src\main\jniLibs\$abi\libgaia.so" -Force -ErrorAction SilentlyContinue
+    cargo ndk -t $abi -P 26 -o "app\src\main\jniLibs" build --release --lib
+    if ($LASTEXITCODE -ne 0) { throw "Échec compilation Rust $abi." }
+    if (-not (Test-Path "$Root\app\src\main\jniLibs\$abi\libgaia.so")) { throw "libgaia.so absent pour $abi." }
+}
 
 Write-Host "=== [2/3] Assemblage APK Gradle ===" -ForegroundColor Cyan
 Remove-Item "$Root\app\build\outputs\apk\debug\*.apk" -Force -ErrorAction SilentlyContinue
