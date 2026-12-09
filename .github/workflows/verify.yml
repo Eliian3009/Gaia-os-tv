@@ -66,30 +66,44 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Assemble universal APK (Signed Release if keystore secret, else Debug)
+      - name: Assemble universal APK (Release signed if keystore, else Debug on branch)
         env:
           GAIA_KEYSTORE_B64: ${{ secrets.GAIA_KEYSTORE_B64 }}
           GAIA_STORE_PASS: ${{ secrets.GAIA_STORE_PASS }}
           GAIA_KEY_ALIAS: ${{ secrets.GAIA_KEY_ALIAS }}
           GAIA_KEY_PASS: ${{ secrets.GAIA_KEY_PASS }}
         run: |
+          IS_TAG=false
+          case "$GITHUB_REF" in refs/tags/v*) IS_TAG=true ;; esac
           if [ -n "$GAIA_KEYSTORE_B64" ]; then
             echo "$GAIA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gaia-release.jks"
             export GAIA_KEYSTORE_PATH="$RUNNER_TEMP/gaia-release.jks"
             gradle assembleRelease --no-daemon
             mkdir -p app/build/outputs/apk/ci_out
             cp app/build/outputs/apk/release/*.apk app/build/outputs/apk/ci_out/
+            echo "IS_RELEASE=true" >> "$GITHUB_ENV"
           else
+            if [ "$IS_TAG" = true ]; then
+              echo "::error::Release taguée sans keystore (GAIA_KEYSTORE_B64). Configurez le secret de signature, ou poussez sur une branche pour un build debug."
+              exit 1
+            fi
             gradle assembleDebug --no-daemon
             mkdir -p app/build/outputs/apk/ci_out
             cp app/build/outputs/apk/debug/*.apk app/build/outputs/apk/ci_out/
+            echo "IS_RELEASE=false" >> "$GITHUB_ENV"
           fi
+      - name: Verify signed release APK (tag only)
+        if: env.IS_RELEASE == 'true'
+        run: |
+          APK=$(ls app/build/outputs/apk/ci_out/*.apk | head -1)
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+          echo "APK signé vérifié: $APK"
       - uses: actions/upload-artifact@v4
         with:
           name: gaia-tv-universal-apk
           path: app/build/outputs/apk/ci_out/*.apk
-      - name: Publish GitHub Release on tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release on tag (signed only)
+        if: startsWith(github.ref, 'refs/tags/v') && env.IS_RELEASE == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: app/build/outputs/apk/ci_out/*.apk
