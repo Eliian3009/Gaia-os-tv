@@ -1,6 +1,6 @@
 # 📋 Rapport + Roadmap — GAIA-TV OS (9 décembre 2026)
 
-> Document de synthèse. Aucun ✅ sans preuve. Statut TV : build debug 0.1.0 installé, V2 (Dan Da Dan) lumineux. Fix CI `1e0cd33` (KVM fail-fast + dispatch manuel) commité/pushé ; ce doc est archivé en conséquence.
+> Document de synthèse. Aucun ✅ sans preuve. Statut TV : build debug 2.1.0 installé (multi-ABI), V2 (Dan Da Dan) lumineux ; release signée 2.1.0 produite. Fix CI `1e0cd33` (KVM fail-fast + dispatch manuel) commité/pushé ; ce doc est archivé en conséquence.
 
 ---
 
@@ -11,11 +11,13 @@
 | Élément | État | Preuve |
 |---|---|---|
 | Dépôt | `main`, HEAD `1e0cd33` (2026-12-09, CI KVM fail-fast) | `git log` |
-| Version buildée | **0.1.0** (versionCode 1), **debug** | `app/build.gradle`, `dumpsys package` |
+| Version buildée | **2.1.0** (versionCode 20100), debug (TV) + release signée | `app/build.gradle`, `dumpsys package` |
 | Tags existants | `S1-stable`, `v1.0.0`, `v2.0.0`, `v2.1.0` | `git tag` |
 | TV de référence | TCL Android 14, ARMv7, PowerVR SGX (GLES 3.2) | `README.md` |
 | Build session | **BUILD SUCCESSFUL** — Rust release 21,9 s + Gradle 12 s | log `build_and_deploy.ps1` |
-| APK installé | 0.1.0, `lastUpdateTime=2026-12-09 11:38:58` | `dumpsys package` |
+| APK installé | 2.1.0 debug, `lastUpdateTime=2026-12-09 14:32:19` | `dumpsys package` |
+
+> ℹ️ État courant : multi-ABI (armeabi-v7a + arm64-v8a), version 2.1.0 (debug TV + release signée). Les mentions « ARMv7 seul / 0.1.0 / debug seulement » dans ce doc et le README sont historiques ou des exemples manuels ; l'état réel est multi-ABI 2.1.0.
 | Tests workspace | 111/111 (46+18+12+31+4) — doc 29 nov | `README.md` / `RELEASE_NOTES.md` |
 | Clippy | 0 erreur / 0 warning (doc 29 nov) | `README.md` |
 | Warnings rustc (session) | 3 non bloquants (parenthèses, 2 fonctions mortes) | log Rust |

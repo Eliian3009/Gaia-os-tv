@@ -107,7 +107,7 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 flowchart TD
     UI["Écran TV 1080p (OpenGL ES 3.0)"]
     WEB["Télécommande Web :8080 (Liquid Glass)"]
-    RUST["Cœur Natif Rust (libgaia.so · ARMv7)"]
+    RUST["Cœur Natif Rust (libgaia.so · multi-ABI v7a+arm64)"]
     JAVA["Pont Android Java (MainActivity.java)"]
     PERSIST["Persistance (gaia_state.bin 32 B + last_target.txt)"]
     DATA["Sources Live (Open-Meteo · Google Calendar · J2000 · USB)"]
@@ -141,10 +141,10 @@ flowchart LR
 
 ```text
 C:\GAIA-TV\gaia-native/
-├── Cargo.toml / Cargo.lock          # ARMv7 + LTO fat + panic=unwind
+├── Cargo.toml / Cargo.lock          # multi-ABI + LTO fat + panic=unwind
 ├── .cargo/config.toml               # clang.exe NDK + cortex-a55 (versionné, 0 warning)
 ├── .github/workflows/verify.yml     # CI : cargo check + build release ARM
-├── build_and_deploy.ps1             # Build Rust ARMv7 + Gradle APK + deploy TV + check logcat
+├── build_and_deploy.ps1             # Build Rust multi-ABI (v7a+arm64) + Gradle APK + deploy TV + check logcat
 ├── check.ps1                        # Vérification rapide locale
 ├── README.md
 ├── crates/
@@ -247,9 +247,12 @@ La ville n'est plus figée sur Québec. Le module `city_config.rs` expose une st
 # 1. Vérification cible (0 erreur / 0 warning attendu)
 cargo check --target armv7-linux-androideabi --lib
 
-# 2. Build release
-cargo build --release --target armv7-linux-androideabi --lib
+# 2. Build release (multi-ABI)
+cargo build --release --lib --target armv7-linux-androideabi
+cargo build --release --lib --target aarch64-linux-android
 cp target/armv7-linux-androideabi/release/libgaia.so app/src/main/jniLibs/armeabi-v7a/
+cp target/aarch64-linux-android/release/libgaia.so app/src/main/jniLibs/arm64-v8a/
+# (ou build_and_deploy.ps1 qui fait les deux ABI)
 
 # 3. APK (Gradle 8.7 local)
 gradle.bat assembleDebug --no-daemon
