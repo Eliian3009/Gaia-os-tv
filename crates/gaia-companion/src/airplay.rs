@@ -46,9 +46,96 @@ impl Default for AirPlayState {
 
 static STATE: OnceLock<Mutex<AirPlayState>> = OnceLock::new();
 static CAST_HISTORY: OnceLock<Mutex<std::collections::VecDeque<(&'static str, String)>>> = OnceLock::new();
+static CAST_QUEUE: OnceLock<Mutex<std::collections::VecDeque<QueueItem>>> = OnceLock::new();
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static ACTUAL_PORT: AtomicU16 = AtomicU16::new(AIRPLAY_PORT);
 static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueItem {
+    pub source: String,
+    pub url: String,
+}
+
+const MAX_QUEUE_LEN: usize = 16;
+
+fn queue_lock() -> &'static Mutex<std::collections::VecDeque<QueueItem>> {
+    CAST_QUEUE.get_or_init(|| Mutex::new(std::collections::VecDeque::with_capacity(MAX_QUEUE_LEN)))
+}
+
+fn escape_json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+pub fn enqueue_media(source: &str, url: &str) -> usize {
+    let src_clean = source.trim();
+    let src: String = if src_clean.is_empty() {
+        "cast".to_string()
+    } else {
+        src_clean.chars().take(32).collect()
+    };
+    let url_clean: String = url.trim().chars().take(512).collect();
+    if url_clean.is_empty() {
+        return queue_lock().lock().map(|q| q.len()).unwrap_or(0);
+    }
+    let Ok(mut q) = queue_lock().lock() else {
+        return 0;
+    };
+    while q.len() >= MAX_QUEUE_LEN {
+        q.pop_front();
+    }
+    q.push_back(QueueItem {
+        source: src,
+        url: url_clean,
+    });
+    q.len()
+}
+
+pub fn pop_next_media() -> Option<QueueItem> {
+    queue_lock().lock().ok().and_then(|mut q| q.pop_front())
+}
+
+pub fn remove_queue_item(idx: usize) -> bool {
+    let Ok(mut q) = queue_lock().lock() else {
+        return false;
+    };
+    q.remove(idx).is_some()
+}
+
+pub fn clear_queue() {
+    if let Ok(mut q) = queue_lock().lock() {
+        q.clear();
+    }
+}
+
+pub fn queue_json() -> String {
+    let Ok(q) = queue_lock().lock() else {
+        return "[]".to_string();
+    };
+    let mut out = String::from("[");
+    for (i, item) in q.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!(
+            "{{\"idx\":{},\"source\":\"{}\",\"url\":\"{}\"}}",
+            i,
+            escape_json_str(&item.source),
+            escape_json_str(&item.url)
+        ));
+    }
+    out.push(']');
+    out
+}
 
 pub fn bound_port() -> u16 {
     ACTUAL_PORT.load(Ordering::Relaxed)
@@ -403,5 +490,35 @@ mod tests {
             rate: 1.0,
         });
         assert!(pb.contains("<key>readyToPlay</key><true/>"));
+    }
+
+    #[test]
+    fn queue_enqueue_pop_remove_and_clear() {
+        clear_queue();
+        assert_eq!(queue_json(), "[]");
+
+        assert_eq!(enqueue_media("airplay", "https://example.com/a.mp4"), 1);
+        assert_eq!(enqueue_media("dlna", "http://192.168.2.5:8200/b.mkv"), 2);
+        assert_eq!(enqueue_media("", "https://example.com/c\"test.mp4"), 3);
+
+        let j = queue_json();
+        assert!(j.contains("\"idx\":0,\"source\":\"airplay\""));
+        assert!(j.contains("\"source\":\"cast\""));
+        assert!(j.contains("\\\"test.mp4"));
+
+        assert!(remove_queue_item(1));
+        assert!(!remove_queue_item(99));
+
+        let first = pop_next_media().expect("first item");
+        assert_eq!(first.source, "airplay");
+        assert_eq!(first.url, "https://example.com/a.mp4");
+
+        let second = pop_next_media().expect("second item");
+        assert_eq!(second.source, "cast");
+        assert!(pop_next_media().is_none());
+
+        enqueue_media("test", "https://example.com/d.mp4");
+        clear_queue();
+        assert_eq!(queue_json(), "[]");
     }
 }

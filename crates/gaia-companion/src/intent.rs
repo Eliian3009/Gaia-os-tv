@@ -10,13 +10,35 @@ pub enum LocalIntent {
     StopAirPlay,
     Kiosk(bool),
     VolumePct(u8),
+    SetTheme(u8),
+    SwitchHdmi(u8),
+    ResumeLast,
     Unknown,
 }
 
 pub fn parse_local_intent(raw: &str) -> LocalIntent {
-    let q = raw.trim().to_ascii_lowercase();
+    let q = raw.trim().to_ascii_lowercase().replace('+', " ");
     if q.is_empty() {
         return LocalIntent::Unknown;
+    }
+    if (q.contains("dandadan") || q.contains("dan da dan")) && (q.contains("v2") || q.contains('2')) {
+        return LocalIntent::SetTheme(2);
+    }
+    if q.contains("dandadan") || q.contains("dan da dan") {
+        return LocalIntent::SetTheme(1);
+    }
+    if q.contains("fuji") {
+        return LocalIntent::SetTheme(0);
+    }
+    if q.contains("hdmi") {
+        if let Some(n) = extract_first_u16(&q) {
+            if (1..=3).contains(&n) {
+                return LocalIntent::SwitchHdmi(n as u8);
+            }
+        }
+    }
+    if q.contains("continuer") || q.contains("reprendre") || q.contains("resume") {
+        return LocalIntent::ResumeLast;
     }
     if q.contains("cinema") || q.contains("cinéma") || q.contains("film") {
         return LocalIntent::Ritual("cinema");
@@ -80,5 +102,16 @@ mod tests {
         assert_eq!(parse_local_intent("kiosque on"), LocalIntent::Kiosk(true));
         assert_eq!(parse_local_intent("volume 35"), LocalIntent::VolumePct(35));
         assert_eq!(parse_local_intent("bonjour"), LocalIntent::Unknown);
+    }
+
+    #[test]
+    fn parses_theme_hdmi_and_resume_intents() {
+        assert_eq!(parse_local_intent("thème Mont Fuji"), LocalIntent::SetTheme(0));
+        assert_eq!(parse_local_intent("dan da dan"), LocalIntent::SetTheme(1));
+        assert_eq!(parse_local_intent("active Dan Da Dan V2"), LocalIntent::SetTheme(2));
+        assert_eq!(parse_local_intent("theme+dan+da+dan+v2"), LocalIntent::SetTheme(2));
+        assert_eq!(parse_local_intent("passe sur HDMI 2"), LocalIntent::SwitchHdmi(2));
+        assert_eq!(parse_local_intent("continuer"), LocalIntent::ResumeLast);
+        assert_eq!(parse_local_intent("resume"), LocalIntent::ResumeLast);
     }
 }

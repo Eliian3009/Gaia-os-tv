@@ -26,6 +26,153 @@ pub fn extract_ha_entities_json(raw: &str) -> Vec<String> {
     out
 }
 
+fn is_mutating_request(first_line: &str) -> bool {
+    first_line.starts_with("POST ")
+        || first_line.contains("/convar?")
+        || first_line.contains("/api/pin?")
+        || first_line.contains("/api/kiosk?")
+        || first_line.contains("/launch/")
+        || first_line.contains("/ws")
+        || first_line.contains("/api/queue/add")
+        || first_line.contains("/api/queue/next")
+        || first_line.contains("/api/queue/remove")
+        || first_line.contains("/api/queue/clear")
+        || first_line.contains("/api/backup/import")
+}
+
+pub fn is_allowed_lan_origin(req_str: &str) -> bool {
+    let first_line = req_str.lines().next().unwrap_or("");
+    if !is_mutating_request(first_line) {
+        return true;
+    }
+    let mut origin_val: Option<&str> = None;
+    for line in req_str.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("origin") {
+                origin_val = Some(v.trim());
+                break;
+            }
+        }
+    }
+    let Some(raw) = origin_val else {
+        return true;
+    };
+    let orig = raw.to_ascii_lowercase();
+    let Some(after_scheme) = orig.strip_prefix("http://") else {
+        return false;
+    };
+    let hostport = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    let host = if hostport.starts_with('[') {
+        hostport.split(']').next().unwrap_or("").trim_start_matches('[')
+    } else {
+        hostport.split(':').next().unwrap_or("")
+    };
+    if host == "localhost"
+        || host == "127.0.0.1"
+        || host.starts_with("192.168.")
+        || host.starts_with("10.")
+        || host.ends_with(".local")
+    {
+        return true;
+    }
+    if let Some(rest) = host.strip_prefix("172.") {
+        if let Some(oct) = rest.split('.').next().and_then(|s| s.parse::<u8>().ok()) {
+            return (16..=31).contains(&oct);
+        }
+    }
+    false
+}
+
+pub fn is_safe_cast_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return false;
+    }
+    let low = trimmed.to_ascii_lowercase();
+    if !low.starts_with("http://") && !low.starts_with("https://") {
+        return false;
+    }
+    let after_scheme = &low[low.find("://").unwrap() + 3..];
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    let (host, port) = if hostport.starts_with('[') {
+        match hostport.split_once(']') {
+            Some((h, rest)) => {
+                let p = rest.strip_prefix(':').and_then(|s| s.parse::<u16>().ok());
+                (format!("{}]", h), p)
+            }
+            None => (hostport.to_string(), None),
+        }
+    } else {
+        match hostport.rsplit_once(':') {
+            Some((h, p)) => (h.to_string(), p.parse::<u16>().ok()),
+            None => (hostport.to_string(), None),
+        }
+    };
+    let bad_host = host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "::1"
+        || host == "[::1]"
+        || host == "0.0.0.0"
+        || host.starts_with("127.")
+        || host.starts_with("169.254.")
+        || host.starts_with("fe80:")
+        || host.starts_with("[fe80:");
+    !bad_host && !matches!(port, Some(0))
+}
+
+#[derive(Default, Debug, PartialEq)]
+pub struct BackupImportPatch {
+    pub theme: Option<u8>,
+    pub kiosk: Option<bool>,
+    pub overscan_pct: Option<f32>,
+    pub font_scale: Option<f32>,
+}
+
+fn find_json_scalar<'a>(body: &'a str, key: &str) -> Option<&'a str> {
+    let pattern = format!("\"{}\"", key);
+    let mut search_from = 0usize;
+    while let Some(rel) = body[search_from..].find(&pattern) {
+        let after_key = &body[search_from + rel + pattern.len()..];
+        let trimmed = after_key.trim_start();
+        if let Some(after_colon) = trimmed.strip_prefix(':') {
+            let val_start = after_colon.trim_start();
+            let end = val_start
+                .find(|c: char| c == ',' || c == '}' || c == ']' || c.is_whitespace())
+                .unwrap_or(val_start.len());
+            if end > 0 {
+                return Some(&val_start[..end]);
+            }
+        }
+        search_from += rel + pattern.len();
+    }
+    None
+}
+
+pub fn parse_backup_import_json(body: &str) -> BackupImportPatch {
+    let theme = find_json_scalar(body, "theme")
+        .and_then(|v| v.parse::<u8>().ok())
+        .filter(|&t| t <= 2);
+    let kiosk = find_json_scalar(body, "kiosk").and_then(|v| match v {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    });
+    let overscan_pct = find_json_scalar(body, "overscan_pct")
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| v.is_finite() && (0.0..=15.0).contains(v));
+    let font_scale = find_json_scalar(body, "font_scale")
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| v.is_finite() && (0.70..=2.0).contains(v));
+    BackupImportPatch {
+        theme,
+        kiosk,
+        overscan_pct,
+        font_scale,
+    }
+}
+
 pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
     let exp = expected.trim();
     if exp.is_empty() {
@@ -33,13 +180,7 @@ pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
     }
     // Routes lecture seule (page d'accueil, health, SSE) restent accessibles pour afficher l'invite
     let first_line = req_str.lines().next().unwrap_or("");
-    let is_mutating = first_line.starts_with("POST ")
-        || first_line.contains("/convar?")
-        || first_line.contains("/api/pin?")
-        || first_line.contains("/api/kiosk?")
-        || first_line.contains("/launch/")
-        || first_line.contains("/ws");
-    if !is_mutating {
+    if !is_mutating_request(first_line) {
         return true;
     }
     if first_line.contains(&format!("pin={}", exp)) {
@@ -151,8 +292,19 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     let _guard = WorkerGuard(&ACTIVE_HTTP_WORKERS);
                     let mut s = stream;
             let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
-            let mut req = [0u8; 1024];
-            let n = s.read(&mut req).unwrap_or(0);
+            let mut req = [0u8; 4096];
+            let mut n = s.read(&mut req).unwrap_or(0);
+            if n > 0 && n < req.len() {
+                if let Ok(hdr) = std::str::from_utf8(&req[..n]) {
+                    if let Some(h_end) = hdr.find("\r\n\r\n") {
+                        if hdr.starts_with("POST ") && hdr[h_end + 4..].trim().is_empty() {
+                            if let Ok(extra) = s.read(&mut req[n..]) {
+                                n += extra;
+                            }
+                        }
+                    }
+                }
+            }
             let req_str = std::str::from_utf8(&req[..n]).unwrap_or("");
             LAN_CLIENT_HITS.fetch_add(1, Ordering::Relaxed);
             REAL_AUDIO_RMS_MILLI.store(650, Ordering::Relaxed);
@@ -161,6 +313,15 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let json = "{\"ok\":false,\"error\":\"PIN requis (header X-Gaia-Pin ou ?pin=XXXX)\"}";
                 let resp = format!(
                     "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            if !is_allowed_lan_origin(req_str) {
+                let json = "{\"ok\":false,\"error\":\"Origine cross-site refusée\"}";
+                let resp = format!(
+                    "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
@@ -504,22 +665,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     .find_map(|p| p.strip_prefix("url="))
                     .unwrap_or("");
                 let dec = crate::city_config::url_decode(raw_u);
-                let low = dec.to_ascii_lowercase();
-                let mut ok = low.starts_with("http://") || low.starts_with("https://");
-                if ok {
-                    let rest = &dec[dec.find("://").unwrap() + 3..];
-                    let hostport = rest.split('/').next().unwrap_or("");
-                    let hostport = hostport.rsplit('@').next().unwrap_or(hostport);
-                    let (host, port) = match hostport.rsplit_once(':') {
-                        Some((h, p)) => (h, p.parse::<u16>().ok()),
-                        None => (hostport, None),
-                    };
-                    let bad_host = host.is_empty() || host == "::1" || host == "[::1]"
-                        || host.starts_with("127.") || host.starts_with("169.254.")
-                        || dec.contains("127.") || dec.contains("169.254.") || dec.contains("0.0.0.0");
-                    let bad_port = port.map(|p| p == 0).unwrap_or(false);
-                    ok = !bad_host && !bad_port;
-                }
+                let ok = is_safe_cast_url(&dec);
                 if ok {
                     gaia_companion::airplay::record_cast_history("cast_url", &dec);
                     if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
@@ -533,6 +679,31 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/saves/thumb?") {
+                let line = req_str[pos + 21..].lines().next().unwrap_or("");
+                let raw_name = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("name="))
+                    .unwrap_or("");
+                let dec_name = crate::city_config::url_decode(raw_name);
+                if let Some(bytes) = gaia_retro::save_states::resolve_default_save_thumbnail(&dec_name)
+                    .and_then(|p| std::fs::read(p).ok())
+                {
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        bytes.len()
+                    );
+                    let _ = s.write_all(hdr.as_bytes());
+                    let _ = s.write_all(&bytes);
+                } else {
+                    let json = "{\"ok\":false,\"error\":\"thumbnail not found\"}";
+                    let resp = format!(
+                        "HTTP/1.1 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        json.len(), json
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                }
                 return;
             }
             else if req_str.contains("GET /api/saves") {
@@ -901,6 +1072,84 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if let Some(pos) = req_str.find("GET /api/queue/add?") {
+                let line = req_str[pos + 19..].lines().next().unwrap_or("");
+                let raw_u = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("url="))
+                    .unwrap_or("");
+                let raw_src = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("source="))
+                    .unwrap_or("cast");
+                let dec_u = crate::city_config::url_decode(raw_u);
+                let dec_src = crate::city_config::url_decode(raw_src);
+                let json = if is_safe_cast_url(&dec_u) {
+                    let len = gaia_companion::airplay::enqueue_media(&dec_src, &dec_u);
+                    format!("{{\"ok\":true,\"len\":{}}}", len)
+                } else {
+                    "{\"ok\":false,\"error\":\"invalid_url\"}".to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/queue/next") {
+                let json = if let Some(item) = gaia_companion::airplay::pop_next_media() {
+                    gaia_companion::airplay::record_cast_history("queue", &item.url);
+                    if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                        q.push_back(format!("AIRPLAY_VIDEO:{}", item.url));
+                    }
+                    crate::notif_toast::push("⏭ File : lecture suivante", crate::notif_toast::NotifKind::Info);
+                    format!(
+                        "{{\"ok\":true,\"source\":\"{}\",\"url\":\"{}\"}}",
+                        item.source.replace('"', "'"),
+                        item.url.replace('"', "'")
+                    )
+                } else {
+                    "{\"ok\":false,\"empty\":true}".to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/queue/remove?") {
+                let line = req_str[pos + 22..].lines().next().unwrap_or("");
+                let idx = line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n')
+                    .find_map(|p| p.strip_prefix("idx="))
+                    .and_then(|v| v.parse::<usize>().ok());
+                let removed = idx.map(gaia_companion::airplay::remove_queue_item).unwrap_or(false);
+                let json = format!("{{\"ok\":{}}}", removed);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/queue/clear") {
+                gaia_companion::airplay::clear_queue();
+                let json = "{\"ok\":true}";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/queue") {
+                let json = gaia_companion::airplay::queue_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/airplay/status") {
                 let json = gaia_companion::airplay::status_json();
                 let resp = format!(
@@ -972,9 +1221,77 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                         }
                         (true, format!("volume:{}", pct))
                     }
+                    gaia_companion::intent::LocalIntent::SetTheme(t) => {
+                        let theme = match t {
+                            1 => crate::bento_renderer::DiurnalTheme::DanDaDan,
+                            2 => crate::bento_renderer::DiurnalTheme::DanDaDanV2,
+                            _ => crate::bento_renderer::DiurnalTheme::MontFuji,
+                        };
+                        crate::bento_renderer::set_diurnal_theme(theme);
+                        let _ = crate::gaia_persist::save_live_to_disk();
+                        (true, format!("theme:{}", t))
+                    }
+                    gaia_companion::intent::LocalIntent::SwitchHdmi(n) => {
+                        crate::ipc_ram::send_abstract_ipc(&format!("HDMI:HDMI{}", n));
+                        (true, format!("hdmi:{}", n))
+                    }
+                    gaia_companion::intent::LocalIntent::ResumeLast => {
+                        let recents = crate::gaia_persist::load_recent_targets();
+                        if let Some((label, target)) = recents.first() {
+                            if target.starts_with("HDMI:") || target.starts_with("APP:") || target.starts_with("WAD:") {
+                                crate::ipc_ram::send_abstract_ipc(target);
+                            } else {
+                                crate::ipc_ram::send_abstract_ipc(&format!("APP:{}", target));
+                            }
+                            (true, format!("resume:{}", label.replace('"', "'")))
+                        } else {
+                            (false, "resume:empty".to_string())
+                        }
+                    }
                     gaia_companion::intent::LocalIntent::Unknown => (false, "unknown".to_string()),
                 };
                 let json = format!("{{\"ok\":{},\"action\":\"{}\"}}", ok, action);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("POST /api/backup/import") {
+                let body = req_str.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+                let patch = parse_backup_import_json(body);
+                let has_any = patch.theme.is_some()
+                    || patch.kiosk.is_some()
+                    || patch.overscan_pct.is_some()
+                    || patch.font_scale.is_some();
+                if has_any {
+                    if let Some(t) = patch.theme {
+                        let dt = match t {
+                            1 => crate::bento_renderer::DiurnalTheme::DanDaDan,
+                            2 => crate::bento_renderer::DiurnalTheme::DanDaDanV2,
+                            _ => crate::bento_renderer::DiurnalTheme::MontFuji,
+                        };
+                        crate::bento_renderer::set_diurnal_theme(dt);
+                    }
+                    if patch.overscan_pct.is_some() || patch.font_scale.is_some() {
+                        crate::convars::set_display_calibration_internal(
+                            patch.overscan_pct,
+                            patch.font_scale,
+                            false,
+                        );
+                    }
+                    if let Some(k) = patch.kiosk {
+                        crate::convars::set_kiosk_mode_internal(k, false);
+                    }
+                    let _ = crate::gaia_persist::save_live_to_disk();
+                    crate::notif_toast::push("💾 Configuration importée", crate::notif_toast::NotifKind::Success);
+                }
+                let json = if has_any {
+                    "{\"ok\":true,\"applied\":true}"
+                } else {
+                    "{\"ok\":false,\"error\":\"aucun champ valide\"}"
+                };
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
@@ -2508,5 +2825,34 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert!(out[0].contains("light.salon"));
         assert!(out[1].contains("switch.tv"));
+    }
+
+    #[test]
+    fn test_lan_origin_and_ssrf_guard() {
+        assert!(is_allowed_lan_origin("POST /api/backup/import HTTP/1.1\r\nHost: 192.168.2.16:8080\r\n\r\n"));
+        assert!(is_allowed_lan_origin("POST /api/backup/import HTTP/1.1\r\nOrigin: http://192.168.2.5:8080\r\n\r\n"));
+        assert!(is_allowed_lan_origin("POST /api/backup/import HTTP/1.1\r\nOrigin: http://gaia-tv.local:8080\r\n\r\n"));
+        assert!(is_allowed_lan_origin("GET /api/telemetry HTTP/1.1\r\nOrigin: https://evil.com\r\n\r\n"));
+        assert!(!is_allowed_lan_origin("POST /api/backup/import HTTP/1.1\r\nOrigin: https://evil.com\r\n\r\n"));
+        assert!(!is_allowed_lan_origin("POST /api/backup/import HTTP/1.1\r\nOrigin: null\r\n\r\n"));
+
+        assert!(is_safe_cast_url("https://example.com/demo.mp4"));
+        assert!(is_safe_cast_url("http://192.168.2.10:8000/v.mp4"));
+        assert!(!is_safe_cast_url("http://127.0.0.1/evil.mp4"));
+        assert!(!is_safe_cast_url("http://[::1]/evil.mp4"));
+        assert!(!is_safe_cast_url("http://169.254.169.254/latest/meta-data"));
+        assert!(!is_safe_cast_url("http://0.0.0.0/x"));
+        assert!(!is_safe_cast_url("file:///etc/passwd"));
+        assert!(!is_safe_cast_url("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn test_parse_backup_import_json() {
+        let sample = r#"{"ok":true,"version":"2.2.0-dev","theme":2,"kiosk":false,"calibration":{"overscan_pct":1.50,"font_scale":1.18,"safe_inset":0.0402}}"#;
+        let patch = parse_backup_import_json(sample);
+        assert_eq!(patch.theme, Some(2));
+        assert_eq!(patch.kiosk, Some(false));
+        assert!((patch.overscan_pct.unwrap() - 1.50).abs() < 1e-4);
+        assert!((patch.font_scale.unwrap() - 1.18).abs() < 1e-4);
     }
 }

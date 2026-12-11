@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, `v2.2.0-dev` Lot 1, SHA-256 `033d327063bd95a6e829c67cff34349a327958360095efc6c89bbb9ee9d4c6b2`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, `v2.2.0-dev` Lot 2, SHA-256 `17b2bf1fb2ef4746d08d19c6a701b96324a4ec844b99e6d5dcc39a8c3da8f98d`).
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning**.
-- `cargo test --workspace -- --test-threads=1` : **113/113 tests passés** (`48` + `18` + `12` + `31` + `4`).
+- `cargo test --workspace -- --test-threads=1` : **118/118 tests passés** (`50` + `18` + `14` + `31` + `5`).
 - `cargo check --target armv7-linux-androideabi --lib` : **0 erreur**.
 - APK release signé multi-ABI (`armeabi-v7a` + `arm64-v8a`) vérifié sur TCL TV (`versionCode 20100`, **0 crash/ANR**).
 
@@ -31,6 +31,13 @@
 - **Marge dynamique du bandeau supérieur** (`renderer.rs`) : adaptation proportionnelle jusqu'à `font_scale=1.35` sans chevauchement sur `> app: SmartTube`, badges ou `CA | FR`.
 - **Contrôle D-Pad AirPlay** (`MainActivity.java`) : Play/Pause (`DPAD_CENTER`/`MEDIA_PLAY_PAUSE`), avance/recul ±10s (`DPAD_RIGHT`/`DPAD_LEFT`/`FAST_FORWARD`/`REWIND`) et fermeture (`BACK`) dans l'overlay `VideoView`.
 - **Heure locale & calendrier multi-villes** (`renderer.rs`, `hud_data.rs`, `day_cycle.rs`, `city_config.rs`) : utilisation dynamique du fuseau et des coordonnées de `city_config`.
+
+### ✨ Ajouts `v2.2.0-dev` — Lot 2 (sécurité LAN, file média, miniatures & intentions étendues)
+- **Durcissement LAN & garde SSRF unifiée** (`http_server.rs`) : validation d'origine `Origin:` LAN (`is_allowed_lan_origin`, rejet `403` sur requêtes mutantes cross-site) et filtre `is_safe_cast_url` unifié (`/api/cast?` et `/api/queue/add?`).
+- **Import Backup** (`http_server.rs`) : route `POST /api/backup/import` appliquant `theme`, `kiosk`, `overscan_pct` et `font_scale` avec persistance disque.
+- **File de lecture unifiée** (`airplay.rs`, `http_server.rs`) : buffer FIFO `CAST_QUEUE` (max 16) + routes `/api/queue`, `/api/queue/add?`, `/api/queue/next`, `/api/queue/remove?`, `/api/queue/clear`.
+- **Miniatures Save States** (`save_states.rs`, `http_server.rs`) : résolveur anti-traversal `resolve_default_save_thumbnail` + route `GET /api/saves/thumb?name=...` (`image/png` ou `404`).
+- **Assistant local étendu** (`intent.rs`, `http_server.rs`) : intents `SetTheme(0..2)`, `SwitchHdmi(1..3)` et `ResumeLast` (+ décodage `+` en query string).
 
 ---
 
