@@ -796,6 +796,29 @@ public class MainActivity extends NativeActivity {
         return getWindowManager().getDefaultDisplay();
     }
 
+    private String lastControllerProfile = "";
+
+    private static String detectControllerProfile(InputDevice dev) {
+        if (dev == null) {
+            return "Gamepad";
+        }
+        int vid = dev.getVendorId();
+        String name = dev.getName() != null ? dev.getName().toLowerCase() : "";
+        if (vid == 0x054C || name.contains("dualsense") || name.contains("wireless controller")) {
+            return "DualSense";
+        }
+        if (vid == 0x045E || name.contains("xbox")) {
+            return "Xbox";
+        }
+        if (vid == 0x2DC8 || name.contains("8bitdo")) {
+            return "8BitDo";
+        }
+        if (vid == 0x057E || name.contains("pro controller")) {
+            return "Switch Pro";
+        }
+        return "Gamepad";
+    }
+
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
@@ -806,9 +829,18 @@ public class MainActivity extends NativeActivity {
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event != null) {
             int code = event.getKeyCode();
+            boolean isDown = (event.getAction() == KeyEvent.ACTION_DOWN);
+            int src = event.getSource();
+            if (isDown && (((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD)
+                    || ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK))) {
+                String prof = detectControllerProfile(event.getDevice());
+                if (!prof.equals(lastControllerProfile)) {
+                    lastControllerProfile = prof;
+                    Log.i(TAG, "GAIA-PAD -> profil=" + prof);
+                }
+            }
 
             // 18. Combinaison matérielle de secours (BACK + VOL_DOWN pendant 5s sans ADB) - Rust fail_safe.rs
-            boolean isDown = (event.getAction() == KeyEvent.ACTION_DOWN);
             if (NativeBridge.nativeOnKeyEvent(code, isDown)) {
                 Log.w(TAG, "GAIA-EMERGENCY-RESET : Combinaison BACK + VOL_DOWN detectee (5s) via Rust -> Repli Stock Launcher");
                 launchStockTvLauncher();
@@ -819,6 +851,18 @@ public class MainActivity extends NativeActivity {
                     triggerControllerHaptic(event.getDevice(), 25, 120);
                     NativeBridge.nativeOnKeyDown(code);
                 }
+                return true;
+            }
+            if (isDown && (code == KeyEvent.KEYCODE_BUTTON_X || code == KeyEvent.KEYCODE_BUTTON_Y)) {
+                if (event.getRepeatCount() == 0) {
+                    triggerControllerHaptic(event.getDevice(), 18, 80);
+                    NativeBridge.nativeOnKeyDown(code);
+                }
+                return true;
+            }
+            if (isDown && code == KeyEvent.KEYCODE_BUTTON_START && event.getRepeatCount() == 0) {
+                triggerControllerHaptic(event.getDevice(), 18, 80);
+                NativeBridge.nativeOnKeyDown(KeyEvent.KEYCODE_MENU);
                 return true;
             }
             if (event.getAction() == KeyEvent.ACTION_DOWN) {

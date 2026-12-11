@@ -60,6 +60,38 @@ impl SolarCycleMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ScreensaverMode {
+    Slate = 0,
+    OledClock = 1,
+    PhotoSlideshow = 2,
+}
+
+impl ScreensaverMode {
+    pub const ALL: [Self; 3] = [Self::Slate, Self::OledClock, Self::PhotoSlideshow];
+
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::OledClock,
+            2 => Self::PhotoSlideshow,
+            _ => Self::Slate,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Slate => "Ardoise Washi",
+            Self::OledClock => "Horloge OLED",
+            Self::PhotoSlideshow => "Diaporama Photos",
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        Self::ALL[((self as usize) + 1) % Self::ALL.len()]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModulePrefs {
     pub week_starts_monday: bool,
     pub calendar_private_mode: bool,
@@ -69,6 +101,7 @@ pub struct ModulePrefs {
     pub solar_mode: SolarCycleMode,
     /// `127` = Auto selon ville, sinon `-12..=14`
     pub utc_offset_override: i8,
+    pub screensaver_mode: ScreensaverMode,
 }
 
 impl Default for ModulePrefs {
@@ -81,6 +114,7 @@ impl Default for ModulePrefs {
             clock_24h: true,
             solar_mode: SolarCycleMode::AutoRealtime,
             utc_offset_override: 127,
+            screensaver_mode: ScreensaverMode::Slate,
         }
     }
 }
@@ -97,14 +131,15 @@ impl ModulePrefs {
 
     pub fn to_persist_line(&self) -> String {
         format!(
-            "mon={}|priv={}|fahr={}|wfx={}|c24={}|solar={}|tz={}",
+            "mon={}|priv={}|fahr={}|wfx={}|c24={}|solar={}|tz={}|ss={}",
             self.week_starts_monday as u8,
             self.calendar_private_mode as u8,
             self.temp_fahrenheit as u8,
             self.weather_fx_enabled as u8,
             self.clock_24h as u8,
             self.solar_mode as u8,
-            self.utc_offset_override
+            self.utc_offset_override,
+            self.screensaver_mode as u8
         )
     }
 
@@ -130,6 +165,10 @@ impl ModulePrefs {
                     if n == 127 || (-12..=14).contains(&n) {
                         p.utc_offset_override = n;
                     }
+                }
+            } else if let Some(v) = tok.strip_prefix("ss=") {
+                if let Ok(n) = v.parse::<u8>() {
+                    p.screensaver_mode = ScreensaverMode::from_u8(n);
                 }
             }
         }
@@ -177,7 +216,7 @@ pub fn update<F: FnOnce(&mut ModulePrefs)>(f: F) -> ModulePrefs {
 pub fn to_json() -> String {
     let p = get();
     format!(
-        "{{\"week_starts_monday\":{},\"calendar_private_mode\":{},\"temp_fahrenheit\":{},\"weather_fx_enabled\":{},\"clock_24h\":{},\"solar_mode\":{},\"solar_label\":\"{}\",\"utc_offset_override\":{}}}",
+        "{{\"week_starts_monday\":{},\"calendar_private_mode\":{},\"temp_fahrenheit\":{},\"weather_fx_enabled\":{},\"clock_24h\":{},\"solar_mode\":{},\"solar_label\":\"{}\",\"utc_offset_override\":{},\"screensaver_mode\":{},\"screensaver_label\":\"{}\"}}",
         p.week_starts_monday,
         p.calendar_private_mode,
         p.temp_fahrenheit,
@@ -185,7 +224,9 @@ pub fn to_json() -> String {
         p.clock_24h,
         p.solar_mode as u8,
         p.solar_mode.label(),
-        p.utc_offset_override
+        p.utc_offset_override,
+        p.screensaver_mode as u8,
+        p.screensaver_mode.label()
     )
 }
 
@@ -203,10 +244,14 @@ mod tests {
             clock_24h: false,
             solar_mode: SolarCycleMode::FixedDusk,
             utc_offset_override: 1,
+            screensaver_mode: ScreensaverMode::OledClock,
         };
         let line = p.to_persist_line();
         let parsed = ModulePrefs::from_persist_line(&line);
         assert_eq!(p, parsed);
         assert_eq!(parsed.convert_temp(20.0), (68, "°F"));
+        assert_eq!(ScreensaverMode::from_u8(1), ScreensaverMode::OledClock);
+        assert_eq!(ScreensaverMode::Slate.next(), ScreensaverMode::OledClock);
+        assert_eq!(ScreensaverMode::PhotoSlideshow.next(), ScreensaverMode::Slate);
     }
 }

@@ -38,6 +38,8 @@ fn is_mutating_request(first_line: &str) -> bool {
         || first_line.contains("/api/queue/remove")
         || first_line.contains("/api/queue/clear")
         || first_line.contains("/api/backup/import")
+        || first_line.contains("/api/rules/add")
+        || first_line.contains("/api/rules/clear")
 }
 
 pub fn is_allowed_lan_origin(req_str: &str) -> bool {
@@ -621,10 +623,40 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                             else if let Ok(n) = v.parse::<i8>() {
                                 if (-12..=14).contains(&n) { p.utc_offset_override = n; }
                             }
+                        } else if let Some(v) = part.strip_prefix("ss=").or_else(|| part.strip_prefix("screensaver=")) {
+                            if let Ok(n) = v.parse::<u8>() {
+                                p.screensaver_mode = gaia_core::module_prefs::ScreensaverMode::from_u8(n);
+                            }
                         }
                     }
                 });
                 let json = gaia_core::module_prefs::to_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/screensaver/photos") {
+                let mut photos: Vec<String> = Vec::new();
+                for dir in ["/sdcard/Pictures/GAIA", "/data/data/org.gaiatv.gaia/files/photos"] {
+                    if let Ok(rd) = std::fs::read_dir(dir) {
+                        for ent in rd.flatten() {
+                            if photos.len() >= 32 {
+                                break;
+                            }
+                            let name = ent.file_name().to_string_lossy().to_string();
+                            let low = name.to_ascii_lowercase();
+                            if (low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".png"))
+                                && ent.path().is_file()
+                            {
+                                photos.push(format!("\"{}\"", name.replace('"', "'")));
+                            }
+                        }
+                    }
+                }
+                let json = format!("[{}]", photos.join(","));
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
@@ -1010,7 +1042,8 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             }
             else if req_str.contains("GET /api/rules/eval") {
                 let q = req_str.find("GET /api/rules/eval?").map(|p| req_str[p + 20..].lines().next().unwrap_or("")).unwrap_or("");
-                let atmo = crate::day_cycle::compute_real_day_atmosphere(-5, 0.0);
+                let off = crate::city_config::get().utc_offset_hours();
+                let atmo = crate::day_cycle::compute_real_day_atmosphere(off, 0.0);
                 let mut hour = (atmo.hour_f.floor() as u8).min(23);
                 let mut temp_c = crate::hardware::read_soc_temp_celsius();
                 let mut playing = crate::renderer::has_now_playing();
@@ -1020,7 +1053,8 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     if let Some(v) = kv.strip_prefix("temp=").and_then(|s| s.parse::<f32>().ok()) { temp_c = v; }
                     if let Some(v) = kv.strip_prefix("playing=") { playing = v == "1" || v == "true"; }
                 }
-                let actions = gaia_core::rituals::eval_rules(&gaia_core::rituals::DEFAULT_LOCAL_RULES, hour, temp_c, playing);
+                let rules = gaia_core::rituals::all_local_rules();
+                let actions = gaia_core::rituals::eval_rules(&rules, hour, temp_c, playing);
                 let mut names = Vec::new();
                 for act in &actions {
                     match act {
@@ -1042,6 +1076,48 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     "{{\"hour\":{},\"temp_c\":{:.1},\"playing\":{},\"applied\":{},\"triggered\":[{}]}}",
                     hour, temp_c, playing, apply, names.join(",")
                 );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if let Some(pos) = req_str.find("GET /api/rules/add?") {
+                let line = req_str[pos + 19..].lines().next().unwrap_or("");
+                let mut cond = "";
+                let mut val = "";
+                let mut action = "";
+                for part in line.split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n') {
+                    if let Some(v) = part.strip_prefix("cond=") { cond = v; }
+                    else if let Some(v) = part.strip_prefix("val=") { val = v; }
+                    else if let Some(v) = part.strip_prefix("action=") { action = v; }
+                }
+                let json = if let Some(rule) = gaia_core::rituals::parse_rule_spec(cond, val, action) {
+                    let count = gaia_core::rituals::add_custom_rule(rule);
+                    format!("{{\"ok\":true,\"custom_count\":{}}}", count)
+                } else {
+                    "{\"ok\":false,\"error\":\"invalid_rule\"}".to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/rules/clear") {
+                gaia_core::rituals::clear_custom_rules();
+                let json = "{\"ok\":true,\"custom_count\":0}";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/rules") {
+                let json = gaia_core::rituals::rules_json();
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
@@ -1101,7 +1177,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
                         q.push_back(format!("AIRPLAY_VIDEO:{}", item.url));
                     }
-                    crate::notif_toast::push("⏭ File : lecture suivante", crate::notif_toast::NotifKind::Info);
+                    crate::notif_toast::push(">> File : lecture suivante", crate::notif_toast::NotifKind::Info);
                     format!(
                         "{{\"ok\":true,\"source\":\"{}\",\"url\":\"{}\"}}",
                         item.source.replace('"', "'"),
@@ -1285,7 +1361,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                         crate::convars::set_kiosk_mode_internal(k, false);
                     }
                     let _ = crate::gaia_persist::save_live_to_disk();
-                    crate::notif_toast::push("💾 Configuration importée", crate::notif_toast::NotifKind::Success);
+                    crate::notif_toast::push("[OK] Configuration importée", crate::notif_toast::NotifKind::Success);
                 }
                 let json = if has_any {
                     "{\"ok\":true,\"applied\":true}"
@@ -1377,24 +1453,6 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     false
                 };
                 let json = format!("{{\"ok\":{},\"time\":\"{}\"}}", ok, dec.replace('"', ""));
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    json.len(), json
-                );
-                let _ = s.write_all(resp.as_bytes());
-                return;
-            }
-            else if req_str.contains("GET /api/rules/eval") {
-                let off = crate::city_config::get().utc_offset_hours();
-                let hf = crate::day_cycle::compute_real_day_atmosphere(off, 0.0).hour_f;
-                let temp_c = crate::hardware::read_soc_temp_celsius();
-                let acts = gaia_core::rituals::eval_rules(
-                    &gaia_core::rituals::DEFAULT_LOCAL_RULES,
-                    (hf.clamp(0.0, 23.0)) as u8,
-                    temp_c,
-                    false,
-                );
-                let json = format!("{{\"hour\":{},\"temp_c\":{:.1},\"triggered\":{}}}", hf as u8, temp_c, acts.len());
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json

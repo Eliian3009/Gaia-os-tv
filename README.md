@@ -281,7 +281,7 @@ curl http://<TV_IP>:8080/api/health
 - ~125 Mo de PSS disponibles (gate mémoire).
 
 ### Téléchargement
-- **Directement dans le dépôt** : `dist/app-release.apk` (commité, multi-ABI, signé) + `dist/SHA256SUMS` — SHA-256 `17b2bf1fb2ef4746d08d19c6a701b96324a4ec844b99e6d5dcc39a8c3da8f98d` (`v2.2.0-dev` Lot 2, base `2.1.0 / 20100`). **Aucune GitHub Release v2.1.0 n'est publiée à ce jour** : utiliser `dist/` ou faire publier la Release.
+- **Directement dans le dépôt** : `dist/app-release.apk` (commité, multi-ABI, signé) + `dist/SHA256SUMS` — SHA-256 `c0a3488039997b8d3b71539b511f0c6b9f1a69345bf61e571021a22105baf3c7` (`v2.2.0-dev` Lot 3, base `2.1.0 / 20100`). **Aucune GitHub Release v2.1.0 n'est publiée à ce jour** : utiliser `dist/` ou faire publier la Release.
 - **Release GitHub v2.1.0** (à publier) : https://github.com/Eliian3009/Gaia-os-tv/releases/tag/v2.1.0 — asset `app-release.apk`.
 - Ou artifact CI `gaia-tv-universal-apk` (Actions).
 - Empreinte de **certificat** (release) : SHA-256 `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0`.

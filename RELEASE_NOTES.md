@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, `v2.2.0-dev` Lot 2, SHA-256 `17b2bf1fb2ef4746d08d19c6a701b96324a4ec844b99e6d5dcc39a8c3da8f98d`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, `v2.2.0-dev` Lot 3, SHA-256 `c0a3488039997b8d3b71539b511f0c6b9f1a69345bf61e571021a22105baf3c7`).
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning**.
-- `cargo test --workspace -- --test-threads=1` : **118/118 tests passés** (`50` + `18` + `14` + `31` + `5`).
+- `cargo test --workspace -- --test-threads=1` : **119/119 tests passés** (`50` + `18` + `14` + `32` + `5`).
 - `cargo check --target armv7-linux-androideabi --lib` : **0 erreur**.
 - APK release signé multi-ABI (`armeabi-v7a` + `arm64-v8a`) vérifié sur TCL TV (`versionCode 20100`, **0 crash/ANR**).
 
@@ -38,6 +38,12 @@
 - **File de lecture unifiée** (`airplay.rs`, `http_server.rs`) : buffer FIFO `CAST_QUEUE` (max 16) + routes `/api/queue`, `/api/queue/add?`, `/api/queue/next`, `/api/queue/remove?`, `/api/queue/clear`.
 - **Miniatures Save States** (`save_states.rs`, `http_server.rs`) : résolveur anti-traversal `resolve_default_save_thumbnail` + route `GET /api/saves/thumb?name=...` (`image/png` ou `404`).
 - **Assistant local étendu** (`intent.rs`, `http_server.rs`) : intents `SetTheme(0..2)`, `SwitchHdmi(1..3)` et `ResumeLast` (+ décodage `+` en query string).
+
+### ✨ Ajouts `v2.2.0-dev` — Lot 3 (modes veille OLED/Diaporama, règles éditables & profils manettes)
+- **Sélecteur de mode veille** (`module_prefs.rs`, `renderer.rs`, `http_server.rs`) : modes `Slate` (`0`), `OledClock` (`1`, pixel-shift anti-marquage sur noir pur) et `PhotoSlideshow` (`2`, rotation sur photos locales + route `/api/screensaver/photos`), pilotables via `/api/module_prefs/set?ss=0|1|2`.
+- **Règles locales éditables** (`rituals.rs`, `http_server.rs`) : magasin `CUSTOM_LOCAL_RULES`, validation `parse_rule_spec` et routes `/api/rules`, `/api/rules/add?`, `/api/rules/clear`, `/api/rules/eval`.
+- **Profils manettes auto-détectés** (`MainActivity.java`) : classification `DualSense` / `Xbox` / `8BitDo` / `Switch Pro` + retour haptique et mapping `BUTTON_X`/`Y`/`START`.
+- **Atlas toast propre** (`http_server.rs`) : remplacement des emojis 4 octets (`💾`, `⏭`) par `[OK]` et `>>` sans glyphe `?`.
 
 ---
 

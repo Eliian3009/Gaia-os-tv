@@ -1390,8 +1390,6 @@ pub unsafe fn render_chalkboard_left_column<FText>(
 
     header.sync_datetime_if_changed();
 
-
-
     let box_x = vp_w * 0.08;
 
     let box_y = vp_h * 0.18;
@@ -5749,13 +5747,113 @@ unsafe fn draw_washi_weather_icon(
     batcher.flush_with_current_program(gl);
 }
 
+/// Rendu des modes veille alternatifs (`Horloge OLED` anti-marquage & `Diaporama Photos`).
+/// Retourne `true` si la frame est entièrement rendue, sinon `false` pour repli Ardoise Washi.
+unsafe fn render_alt_screensaver_mode<FText>(
+    gl: &glow::Context,
+    batcher: &mut ZeroAllocUiBatcher,
+    header: &ChalkLeftHeaderBuf,
+    time_sec: f32,
+    vp_w: f32,
+    vp_h: f32,
+    draw_text_fn: &mut FText,
+) -> bool
+where
+    FText: FnMut(&str, f32, f32, f32, [f32; 4]),
+{
+    let mprefs_ss = gaia_core::module_prefs::get();
+    if mprefs_ss.screensaver_mode == gaia_core::module_prefs::ScreensaverMode::OledClock {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+        batcher.begin();
+        batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.0, 0.0, 0.0, 1.0]);
+        batcher.flush(gl);
+
+        let ox = vp_w * 0.5 - 240.0 + (time_sec * 0.045).sin() * 140.0;
+        let oy = vp_h * 0.5 - 110.0 + (time_sec * 0.031).cos() * 75.0;
+        draw_text_fn(header.clock.as_str(), ox, oy, 3.5, [0.86, 0.90, 0.96, 0.92]);
+        draw_text_fn(header.date.as_str(), ox, oy + 108.0, 1.20, [0.72, 0.78, 0.88, 0.85]);
+
+        let city_cfg = crate::city_config::get();
+        let live_wx = crate::live_weather::read_live_weather_snapshot();
+        if live_wx.ready {
+            let (temp_val, unit_lbl) = mprefs_ss.convert_temp(live_wx.current_temp_c);
+            let wx_line = format!(
+                "{} · {}{} · {}",
+                city_cfg.name().to_uppercase(),
+                temp_val,
+                unit_lbl,
+                live_wx.current_condition
+            );
+            draw_text_fn(&wx_line, ox, oy + 158.0, 0.95, [0.55, 0.78, 0.94, 0.86]);
+        } else {
+            draw_text_fn(&city_cfg.name().to_uppercase(), ox, oy + 158.0, 0.95, [0.55, 0.78, 0.94, 0.86]);
+        }
+        if let Some(np) = read_now_playing_cached(time_sec) {
+            let np_short: String = np.chars().take(42).collect();
+            let np_line = format!("♪ {}", np_short);
+            draw_text_fn(&np_line, ox, oy + 206.0, 0.82, [0.40, 0.92, 0.72, 0.90]);
+        }
+        return true;
+    }
+
+    if mprefs_ss.screensaver_mode == gaia_core::module_prefs::ScreensaverMode::PhotoSlideshow {
+        static PHOTO_CACHE: std::sync::OnceLock<std::sync::Mutex<(f32, Vec<String>)>> = std::sync::OnceLock::new();
+        let cache = PHOTO_CACHE.get_or_init(|| std::sync::Mutex::new((-20.0, Vec::new())));
+        let current_photo = cache.try_lock().ok().and_then(|mut guard| {
+            if (time_sec - guard.0).abs() >= 10.0 {
+                guard.0 = time_sec;
+                guard.1.clear();
+                for dir in ["/sdcard/Pictures/GAIA", "/data/data/org.gaiatv.gaia/files/photos"] {
+                    if let Ok(rd) = std::fs::read_dir(dir) {
+                        for ent in rd.flatten() {
+                            if guard.1.len() >= 32 {
+                                break;
+                            }
+                            let name = ent.file_name().to_string_lossy().to_string();
+                            let low = name.to_ascii_lowercase();
+                            if (low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".png"))
+                                && ent.path().is_file()
+                            {
+                                guard.1.push(name);
+                            }
+                        }
+                    }
+                }
+            }
+            if guard.1.is_empty() {
+                None
+            } else {
+                let idx = ((time_sec.max(0.0) / 12.0) as usize) % guard.1.len();
+                Some((guard.1[idx].clone(), idx + 1, guard.1.len()))
+            }
+        });
+        if let Some((photo_name, idx_1, total)) = current_photo {
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            batcher.begin();
+            batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.02, 0.025, 0.035, 1.0]);
+            batcher.push_px_quad(120.0, 120.0, vp_w - 240.0, vp_h - 240.0, vp_w, vp_h, [0.05, 0.065, 0.088, 0.95]);
+            batcher.push_px_quad(120.0, 120.0, vp_w - 240.0, 3.0, vp_w, vp_h, [0.35, 0.78, 0.95, 0.70]);
+            batcher.flush(gl);
+
+            draw_text_fn(header.clock.as_str(), 150.0, 150.0, 2.2, [0.95, 0.96, 0.98, 0.96]);
+            draw_text_fn(header.date.as_str(), 150.0, 224.0, 1.0, [0.80, 0.84, 0.92, 0.88]);
+            let label = format!("DIAPORAMA ({}/{}) · {}", idx_1, total, photo_name);
+            draw_text_fn(&label, 150.0, vp_h - 190.0, 0.95, [0.55, 0.85, 0.98, 0.90]);
+            return true;
+        }
+    }
+    false
+}
+
 /// Écran de veille alternatif « Washi & Sumi-e Editorial » (Papier japonais sombre, encre, horloge éditoriale & cartouches or).
 /// 0 allocation dynamique par frame, 0 discard.
 pub unsafe fn render_washi_sumie_screensaver<FText>(
     gl: &glow::Context,
     batcher: &mut ZeroAllocUiBatcher,
     header: &mut ChalkLeftHeaderBuf,
-    _time_sec: f32,
+    time_sec: f32,
     vp_w: f32,
     vp_h: f32,
     mut draw_text_fn: FText,
@@ -5763,6 +5861,9 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
     FText: FnMut(&str, f32, f32, f32, [f32; 4]),
 {
     header.sync_datetime_if_changed();
+    if render_alt_screensaver_mode(gl, batcher, header, time_sec, vp_w, vp_h, &mut draw_text_fn) {
+        return;
+    }
 
     // 1. Fond papier Washi sombre + Montagnes & Bambous Sumi-e (texture 960x540)
     draw_washi_sumie_bg_tex(gl);
@@ -5864,7 +5965,7 @@ pub unsafe fn render_washi_sumie_screensaver<FText>(
     let (news_list, is_live) = crate::chalkboard_news::load_daily_news_entries();
     let n_len = news_list.len();
     if n_len > 0 {
-        let base_idx = ((_time_sec / 12.0).max(0.0) as usize) % n_len;
+        let base_idx = ((time_sec / 12.0).max(0.0) as usize) % n_len;
         let cur = &news_list[base_idx];
         let src_tag = if is_live { "MONDE & QUÉBEC · LIVE" } else { "ÉDITION HORS-LIGNE" };
         let mut hdr_buf = StackBuf::<96>::new();
@@ -5927,8 +6028,9 @@ pub unsafe fn render_interactive_screensaver<FText>(
 {
 
     header.sync_datetime_if_changed();
-
-
+    if render_alt_screensaver_mode(gl, batcher, header, time_sec, vp_w, vp_h, &mut draw_text_fn) {
+        return;
+    }
 
     let city_idx = active_city_idx % WORLD_TELEMETRY_ITEMS.len();
 

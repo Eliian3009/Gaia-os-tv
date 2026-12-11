@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+use std::sync::{Mutex, OnceLock};
+
 const N_STATES: usize = 16;
 
 #[derive(Clone, Copy, Debug)]
@@ -86,6 +88,120 @@ pub const DEFAULT_LOCAL_RULES: [LocalRule; 2] = [
     LocalRule { cond: RuleCondition::TempAbove(75.0), action: RuleAction::SetTargetFps30 },
 ];
 
+const MAX_CUSTOM_RULES: usize = 16;
+static CUSTOM_LOCAL_RULES: OnceLock<Mutex<Vec<LocalRule>>> = OnceLock::new();
+
+fn custom_rules_lock() -> &'static Mutex<Vec<LocalRule>> {
+    CUSTOM_LOCAL_RULES.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+pub fn all_local_rules() -> Vec<LocalRule> {
+    let mut all = DEFAULT_LOCAL_RULES.to_vec();
+    if let Ok(guard) = custom_rules_lock().lock() {
+        all.extend(guard.iter().copied());
+    }
+    all
+}
+
+pub fn add_custom_rule(rule: LocalRule) -> usize {
+    let Ok(mut guard) = custom_rules_lock().lock() else {
+        return 0;
+    };
+    if guard.len() < MAX_CUSTOM_RULES {
+        guard.push(rule);
+    }
+    guard.len()
+}
+
+pub fn clear_custom_rules() {
+    if let Ok(mut guard) = custom_rules_lock().lock() {
+        guard.clear();
+    }
+}
+
+pub fn parse_rule_spec(cond_kind: &str, cond_val: &str, action_name: &str) -> Option<LocalRule> {
+    let cond = match cond_kind.trim().to_ascii_lowercase().as_str() {
+        "after_hour" => {
+            let h = cond_val.trim().parse::<u8>().ok()?;
+            if h > 23 {
+                return None;
+            }
+            RuleCondition::AfterHour(h)
+        }
+        "temp_above" => {
+            let t = cond_val.trim().parse::<f32>().ok()?;
+            if !t.is_finite() || !(-20.0..=110.0).contains(&t) {
+                return None;
+            }
+            RuleCondition::TempAbove(t)
+        }
+        "media_playing" => {
+            let v = cond_val.trim().to_ascii_lowercase();
+            let b = match v.as_str() {
+                "1" | "true" => true,
+                "0" | "false" => false,
+                _ => return None,
+            };
+            RuleCondition::MediaPlaying(b)
+        }
+        _ => return None,
+    };
+    let action = match action_name.trim().to_ascii_lowercase().as_str() {
+        "night_drc" => RuleAction::EnableNightDrc,
+        "fps30" => RuleAction::SetTargetFps30,
+        "theme_fuji" | "theme0" => RuleAction::SetTheme("0"),
+        "theme_ddd" | "theme1" => RuleAction::SetTheme("1"),
+        "theme_ddd2" | "theme2" => RuleAction::SetTheme("2"),
+        _ => return None,
+    };
+    Some(LocalRule { cond, action })
+}
+
+fn format_cond(c: RuleCondition) -> String {
+    match c {
+        RuleCondition::AfterHour(h) => format!("after_hour:{}", h),
+        RuleCondition::TempAbove(t) => format!("temp_above:{:.1}", t),
+        RuleCondition::MediaPlaying(b) => format!("media_playing:{}", b),
+    }
+}
+
+fn format_action(a: RuleAction) -> &'static str {
+    match a {
+        RuleAction::EnableNightDrc => "EnableNightDrc",
+        RuleAction::SetTargetFps30 => "SetTargetFps30",
+        RuleAction::SetTheme("0") => "SetTheme(0)",
+        RuleAction::SetTheme("1") => "SetTheme(1)",
+        RuleAction::SetTheme("2") => "SetTheme(2)",
+        RuleAction::SetTheme(_) => "SetTheme",
+    }
+}
+
+pub fn rules_json() -> String {
+    let mut out = String::from("[");
+    for (i, r) in DEFAULT_LOCAL_RULES.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!(
+            "{{\"default\":true,\"cond\":\"{}\",\"action\":\"{}\"}}",
+            format_cond(r.cond),
+            format_action(r.action)
+        ));
+    }
+    if let Ok(guard) = custom_rules_lock().lock() {
+        for r in guard.iter() {
+            out.push(',');
+            out.push_str(&format!(
+                "{{\"default\":false,\"cond\":\"{}\",\"action\":\"{}\"}}",
+                format_cond(r.cond),
+                format_action(r.action)
+            ));
+        }
+    }
+    out.push(']');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +222,27 @@ mod tests {
     fn local_rules_trigger_on_hour_and_temp() {
         let actions = eval_rules(&DEFAULT_LOCAL_RULES, 23, 78.0, true);
         assert_eq!(actions, vec![RuleAction::EnableNightDrc, RuleAction::SetTargetFps30]);
+    }
+
+    #[test]
+    fn custom_rules_parse_eval_and_clear() {
+        clear_custom_rules();
+        assert_eq!(all_local_rules().len(), 2);
+
+        let r1 = parse_rule_spec("after_hour", "20", "theme_ddd2").expect("valid rule");
+        assert_eq!(add_custom_rule(r1), 1);
+        assert!(parse_rule_spec("after_hour", "25", "fps30").is_none());
+        assert!(parse_rule_spec("unknown", "1", "fps30").is_none());
+
+        let actions = eval_rules(&all_local_rules(), 21, 50.0, false);
+        assert_eq!(actions, vec![RuleAction::SetTheme("2")]);
+
+        let json = rules_json();
+        assert!(json.contains("\"default\":true"));
+        assert!(json.contains("\"default\":false"));
+        assert!(json.contains("after_hour:20"));
+
+        clear_custom_rules();
+        assert_eq!(all_local_rules().len(), 2);
     }
 }
