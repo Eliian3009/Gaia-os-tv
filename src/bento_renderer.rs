@@ -954,6 +954,8 @@ pub struct BentoRenderer {
     base_dir: String,
     bg_tex: [glow::Texture; 2],
     loaded_idx: [usize; 2],
+    failed_idx: [usize; 2],
+    failed_at: [Option<std::time::Instant>; 2],
     loaded_theme: DiurnalTheme,
     pub has_textures: bool,
     blur_fbo: [glow::Framebuffer; 2],
@@ -1195,6 +1197,8 @@ impl BentoRenderer {
             base_dir: base_dir.to_owned(),
             bg_tex,
             loaded_idx: [usize::MAX, usize::MAX],
+            failed_idx: [usize::MAX, usize::MAX],
+            failed_at: [None, None],
             loaded_theme: DiurnalTheme::MontFuji,
             has_textures: false,
             blur_fbo,
@@ -1301,13 +1305,24 @@ impl BentoRenderer {
         if cur_theme != self.loaded_theme {
             self.loaded_theme = cur_theme;
             self.loaded_idx = [usize::MAX, usize::MAX];
+            self.failed_idx = [usize::MAX, usize::MAX];
+            self.failed_at = [None, None];
             self.last_blur_weight = -999.0;
         }
 
         let mut tex_changed = false;
-        if idx_a != self.loaded_idx[0] && self.upload_ktx(gl, self.bg_tex[0], DIURNAL_PHASES[idx_a].file).is_ok() {
-            self.loaded_idx[0] = idx_a;
-            tex_changed = true;
+        let skip_a = self.failed_idx[0] == idx_a
+            && self.failed_at[0].map(|t0| t0.elapsed().as_secs() < 10).unwrap_or(false);
+        if idx_a != self.loaded_idx[0] && !skip_a {
+            if self.upload_ktx(gl, self.bg_tex[0], DIURNAL_PHASES[idx_a].file).is_ok() {
+                self.loaded_idx[0] = idx_a;
+                self.failed_idx[0] = usize::MAX;
+                self.failed_at[0] = None;
+                tex_changed = true;
+            } else {
+                self.failed_idx[0] = idx_a;
+                self.failed_at[0] = Some(std::time::Instant::now());
+            }
         }
         if weight < 0.02 && cfg!(target_os = "android") {
             if self.loaded_idx[1] != usize::MAX {
@@ -1322,9 +1337,20 @@ impl BentoRenderer {
                 );
                 self.loaded_idx[1] = usize::MAX;
             }
-        } else if idx_b != self.loaded_idx[1] && self.upload_ktx(gl, self.bg_tex[1], DIURNAL_PHASES[idx_b].file).is_ok() {
-            self.loaded_idx[1] = idx_b;
-            tex_changed = true;
+        } else {
+            let skip_b = self.failed_idx[1] == idx_b
+                && self.failed_at[1].map(|t1| t1.elapsed().as_secs() < 10).unwrap_or(false);
+            if idx_b != self.loaded_idx[1] && !skip_b {
+                if self.upload_ktx(gl, self.bg_tex[1], DIURNAL_PHASES[idx_b].file).is_ok() {
+                    self.loaded_idx[1] = idx_b;
+                    self.failed_idx[1] = usize::MAX;
+                    self.failed_at[1] = None;
+                    tex_changed = true;
+                } else {
+                    self.failed_idx[1] = idx_b;
+                    self.failed_at[1] = Some(std::time::Instant::now());
+                }
+            }
         }
         if !cfg!(target_os = "android") {
             let next_idx = (idx_b + 1) % DIURNAL_PHASES.len();
@@ -1470,8 +1496,9 @@ impl BentoRenderer {
 
         if !crate::tile_config::is_hidden(5) {
             let mod_r = crate::tile_config::effective_rect(5);
-            let sub0 = BentoCardSpec { center: [mod_r.x + 76.0, mod_r.y + 57.0], half: [66.0, 25.0], radius: 9.0, is_subtile: true };
-            let sub1 = BentoCardSpec { center: [mod_r.x + 76.0, mod_r.y + 115.0], half: [66.0, 25.0], radius: 9.0, is_subtile: true };
+            let sub_hw = mod_r.w * 0.5 - 12.0;
+            let sub0 = BentoCardSpec { center: [mod_r.x + mod_r.w * 0.5, mod_r.y + 76.0], half: [sub_hw, 34.0], radius: 12.0, is_subtile: true };
+            let sub1 = BentoCardSpec { center: [mod_r.x + mod_r.w * 0.5, mod_r.y + 154.0], half: [sub_hw, 34.0], radius: 12.0, is_subtile: true };
             self.draw_card(gl, &sub0, 0.0, [0.0, 0.0], (alpha + 0.07).min(0.32));
             self.draw_card(gl, &sub1, 0.0, [0.0, 0.0], (alpha + 0.07).min(0.32));
         }

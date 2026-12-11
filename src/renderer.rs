@@ -3032,7 +3032,7 @@ pub unsafe fn render_live_home_ui(
         for (i, opt) in opts.iter().enumerate() {
             let oy = my + (68.0 + i as f32 * 46.0) * sy;
             let col = if shell.context_menu_idx == i { [0.35, 0.92, 1.0, 1.0] } else { [0.85, 0.90, 0.96, 0.82] };
-            let prefix = if shell.context_menu_idx == i { "▶ " } else { "   " };
+            let prefix = if shell.context_menu_idx == i { "> " } else { "   " };
             fonts.queue_text(&format!("{}{}", prefix, opt), mx + 26.0 * sx, oy, 19.0 * sy, vp_w, vp_h, col);
         }
         fonts.flush(gl);
@@ -3589,7 +3589,7 @@ pub unsafe fn render_live_home_ui(
             let mut rbuf = StackBuf::<32>::new();
             {
                 use core::fmt::Write;
-                let _ = write!(rbuf, "▶ {}: {:.14}", kind, nice);
+                let _ = write!(rbuf, "> {}: {:.14}", kind, nice);
             }
             fonts.queue_text(rbuf.as_str(), 1300.0 * sx, 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.96, 0.72, 0.36, 0.92]);
         }
@@ -4638,7 +4638,7 @@ pub unsafe fn render_live_home_ui(
         for (i, opt) in opts.iter().enumerate() {
             let oy = my + (68.0 + i as f32 * 46.0) * sy;
             let col = if shell.context_menu_idx == i { [0.35, 0.92, 1.0, 1.0] } else { [0.85, 0.90, 0.96, 0.82] };
-            let prefix = if shell.context_menu_idx == i { "▶ " } else { "   " };
+            let prefix = if shell.context_menu_idx == i { "> " } else { "   " };
             fonts.queue_text(&format!("{}{}", prefix, opt), mx + 26.0 * sx, oy, 19.0 * sy, vp_w, vp_h, col);
         }
         fonts.flush(gl);
@@ -6219,7 +6219,7 @@ pub unsafe fn render_interactive_screensaver<FText>(
         let np_short: String = np.chars().take(36).collect();
         let np_line = format!("♪ EN COURS : {}", np_short);
         draw_text_fn(&np_line, lx, ly + 762.0, 0.84, [0.40, 0.95, 0.72, 0.96]);
-        draw_text_fn("[◀] Préc.   [OK] Play/Pause   [▶] Suiv.", lx, ly + 796.0, 0.68, [0.68, 0.86, 0.96, 0.85]);
+        draw_text_fn("[<] Préc.   [OK] Play/Pause   [>] Suiv.", lx, ly + 796.0, 0.68, [0.68, 0.86, 0.96, 0.85]);
     }
 
     let live_wx = crate::live_weather::read_live_weather_snapshot();
