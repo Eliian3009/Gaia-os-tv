@@ -290,7 +290,18 @@ impl FontRenderer {
         self.count += 6;
     }
 
+    #[inline]
+    fn scaled_font_px(size_px: f32) -> f32 {
+        let fs = crate::convars::get_font_scale_factor();
+        if size_px > 44.0 {
+            size_px * (1.0 + (fs - 1.0) * 0.35)
+        } else {
+            size_px * fs
+        }
+    }
+
     pub fn measure_text(&self, text: &str, size_px: f32) -> f32 {
+        let size_px = Self::scaled_font_px(size_px);
         let mut cur_x = 0.0f32;
         let char_h = size_px;
         let space_w = size_px * 0.35;
@@ -326,6 +337,7 @@ impl FontRenderer {
         sh: f32,
         color: [f32; 4],
     ) -> f32 {
+        let size_px = Self::scaled_font_px(size_px);
         let mut cur_x = x;
         let char_h = size_px;
         let space_w = size_px * 0.35;

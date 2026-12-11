@@ -463,7 +463,7 @@ static TILE_PATINA: std::sync::OnceLock<std::sync::Mutex<gaia_core::patina_overs
 static DISPLAY_CAL: std::sync::OnceLock<std::sync::Mutex<gaia_core::patina_overscan::DisplayCalibration>> =
     std::sync::OnceLock::new();
 static DISPLAY_OVERSCAN_X100: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static DISPLAY_FONT_SCALE_X100: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+static DISPLAY_FONT_SCALE_X100: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(118);
 pub static KIOSK_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn patina_store() -> &'static std::sync::Mutex<gaia_core::patina_overscan::TilePatina> {
@@ -471,7 +471,12 @@ fn patina_store() -> &'static std::sync::Mutex<gaia_core::patina_overscan::TileP
 }
 
 fn cal_store() -> &'static std::sync::Mutex<gaia_core::patina_overscan::DisplayCalibration> {
-    DISPLAY_CAL.get_or_init(|| std::sync::Mutex::new(gaia_core::patina_overscan::DisplayCalibration::default()))
+    DISPLAY_CAL.get_or_init(|| {
+        std::sync::Mutex::new(gaia_core::patina_overscan::DisplayCalibration {
+            overscan_pct: 0.0,
+            font_scale: 1.18,
+        })
+    })
 }
 
 pub fn record_patina_open(tile_idx: usize) {
@@ -583,5 +588,7 @@ mod tests {
         assert!(is_kiosk_mode());
         set_kiosk_mode(false);
         assert!(!is_kiosk_mode());
+
+        set_display_calibration(Some(0.0), Some(1.18));
     }
 }

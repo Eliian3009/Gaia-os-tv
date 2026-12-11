@@ -2919,7 +2919,8 @@ pub unsafe fn render_live_home_ui(
             ^ ((crate::convars::is_crt_enabled() as u64) << 58)
             ^ ((crate::convars::is_mire_enabled() as u64) << 59)
             ^ ((crate::convars::is_ambilight_enabled() as u64) << 60)
-            ^ (((crate::convars::get_weather_fx_override() as u64) & 0x7) << 61),
+            ^ (((crate::convars::get_weather_fx_override() as u64) & 0x7) << 61)
+            ^ (((crate::convars::get_font_scale_factor() * 100.0).round() as u64) << 20),
     );
 
     if crate::convars::is_audio_blackout() {
