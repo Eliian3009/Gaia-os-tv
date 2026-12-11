@@ -48,7 +48,7 @@ pub fn is_gaia_mdns_query(pkt: &[u8]) -> bool {
 
 /// Démarre le répondeur mDNS en tâche de fond (Android / PC) sans bloquer le thread principal.
 pub fn spawn_mdns_responder(tv_ip_str: &str) {
-    let ip: Ipv4Addr = tv_ip_str.parse().unwrap_or(Ipv4Addr::new(192, 168, 2, 16));
+    let Ok(ip) = tv_ip_str.parse::<Ipv4Addr>() else { return; };
     std::thread::spawn(move || {
         let Ok(sock) = UdpSocket::bind("0.0.0.0:5353") else {
             return;

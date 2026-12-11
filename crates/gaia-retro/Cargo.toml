@@ -3,5 +3,5 @@ name = "gaia-retro"
 version = "0.1.0"
 edition = "2021"
 
-[dependencies]
+[target.'cfg(target_os = "android")'.dependencies]
 libc = "0.2"

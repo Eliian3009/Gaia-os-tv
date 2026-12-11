@@ -566,7 +566,7 @@ impl Modules90State {
                         let (tc, ram) = crate::powervr_cache::read_tv_vitals();
                         crate::notif_toast::push(&format!("SoC {:.0}°C · {} Mo libres · Test Ping...", tc, ram), crate::notif_toast::NotifKind::Info);
                         std::thread::spawn(|| {
-                            let targets = ["10.0.0.1:47999", "192.168.2.1:80", "1.1.1.1:53"];
+                            let targets = ["1.1.1.1:53", "8.8.8.8:53"];
                             for addr in targets {
                                 if let Ok(sa) = addr.parse() {
                                     let t0 = std::time::Instant::now();

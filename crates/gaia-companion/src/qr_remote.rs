@@ -16,7 +16,7 @@ pub fn detect_lan_ip() -> String {
             }
         }
     }
-    "192.168.1.100".to_string()
+    "gaia-tv.local".to_string()
 }
 
 /// Multiplication dans GF(256) avec polynôme primitif 0x11D.
