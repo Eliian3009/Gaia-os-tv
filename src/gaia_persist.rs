@@ -50,10 +50,21 @@ impl GaiaBinaryPersist {
         let cb = crate::color_grading::COLOR_BLIND_MODE.load(Relaxed) as u64;
         flags_lo |= (cb & 0x3) << 8;
 
+        let cal = crate::convars::get_display_calibration();
+        let font_x100 = (cal.font_scale * 100.0).round().clamp(0.0, 511.0) as u32;
+        let over_x100 = (cal.overscan_pct * 100.0).round().clamp(0.0, 2047.0) as u32;
+        let kiosk_bit = if crate::convars::is_kiosk_mode() { 1u32 << 22 } else { 0u32 };
+        let hi_bits = 0x8000_0000
+            | ((theme_bit & 0x7F) << 24)
+            | (1u32 << 23)
+            | kiosk_bit
+            | ((over_x100 & 0x7FF) << 9)
+            | (font_x100 & 0x1FF);
+
         let mut s = Self {
             active_modules_lo: flags_lo,
             magic: *b"GAIA",
-            active_modules_hi: 0x8000_0000 | ((theme_bit & 0xFF) << 24),
+            active_modules_hi: hi_bits,
             version: 1,
             exposure_milli: crate::convars::CVAR_EXPOSURE_MILLI.load(Relaxed) as u16,
             halflambert_milli: crate::convars::CVAR_HALFLAMBERT_MILLI.load(Relaxed) as u16,
@@ -112,6 +123,14 @@ impl GaiaBinaryPersist {
                 _ => crate::bento_renderer::DiurnalTheme::MontFuji,
             };
             crate::bento_renderer::set_diurnal_theme(t);
+        }
+        if (self.active_modules_hi & (1 << 23)) != 0 {
+            let font_x100 = self.active_modules_hi & 0x1FF;
+            let over_x100 = (self.active_modules_hi >> 9) & 0x7FF;
+            let fs = if font_x100 >= 50 { Some(font_x100 as f32 / 100.0) } else { None };
+            let ov = Some(over_x100 as f32 / 100.0);
+            crate::convars::set_display_calibration_internal(ov, fs, false);
+            crate::convars::set_kiosk_mode_internal((self.active_modules_hi & (1 << 22)) != 0, false);
         }
     }
 }
@@ -262,6 +281,30 @@ mod tests {
         assert!(restore_from_usb_path(dir_str));
 
         let _ = std::fs::remove_dir_all(&usb_dir);
+    }
+
+    #[test]
+    fn test_persist_calibration_and_kiosk_roundtrip() {
+        crate::convars::set_display_calibration_internal(Some(3.5), Some(1.30), false);
+        crate::convars::set_kiosk_mode_internal(true, false);
+
+        let snap = GaiaBinaryPersist::from_live();
+        assert_eq!(core::mem::size_of::<GaiaBinaryPersist>(), 32);
+        let bytes = bytemuck::bytes_of(&snap);
+        let decoded = GaiaBinaryPersist::decode_checked(bytes).expect("valid snapshot");
+
+        crate::convars::set_display_calibration_internal(Some(0.0), Some(1.00), false);
+        crate::convars::set_kiosk_mode_internal(false, false);
+
+        decoded.apply_to_live();
+        let cal = crate::convars::get_display_calibration();
+        assert!((cal.overscan_pct - 3.5).abs() < 0.02);
+        assert!((cal.font_scale - 1.30).abs() < 0.02);
+        assert!(crate::convars::is_kiosk_mode());
+
+        // Restore defaults cleanly for sibling tests
+        crate::convars::set_display_calibration_internal(Some(0.0), Some(1.18), false);
+        crate::convars::set_kiosk_mode_internal(false, false);
     }
 }
 

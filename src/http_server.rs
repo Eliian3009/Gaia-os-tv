@@ -982,6 +982,25 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
+            else if req_str.contains("GET /api/backup/export") {
+                let cal = crate::convars::get_display_calibration();
+                let kiosk = crate::convars::is_kiosk_mode();
+                let theme = crate::bento_renderer::get_diurnal_theme() as u32;
+                let city = crate::city_config::city_json();
+                let prefs = crate::prefs::prefs_json();
+                let tiles = crate::tile_config::to_json();
+                let convars = crate::convars::convars_json();
+                let json = format!(
+                    "{{\"ok\":true,\"version\":\"2.2.0-dev\",\"theme\":{},\"kiosk\":{},\"calibration\":{{\"overscan_pct\":{:.2},\"font_scale\":{:.2},\"safe_inset\":{:.4}}},\"city\":{},\"prefs\":{},\"tiles\":{},\"convars\":{}}}",
+                    theme, kiosk, cal.overscan_pct, cal.font_scale, crate::convars::get_overscan_inset(), city, prefs, tiles, convars
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Disposition: attachment; filename=\"gaia_backup.json\"\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
             else if req_str.contains("GET /api/kiosk/status") {
                 let k = crate::convars::is_kiosk_mode();
                 let json = format!("{{\"kiosk\":{}}}", k);

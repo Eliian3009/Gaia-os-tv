@@ -452,7 +452,7 @@ vec3 eval_procedural_landscape(vec2 uv) {
     } else {
         float depth = clamp((horizon_y - uv.y) / horizon_y, 0.0, 1.0);
         float z_persp = 1.0 / (depth + 0.08);
-        vec2 wave_uv = vec2(uv.x * 48.0, z_persp * 5.5 - u_time * 0.65);
+        vec2 wave_uv = vec2(uv.x * 48.0, z_persp * 5.5 - mod(u_time, 628.3185) * 0.65);
         float w_x = (vnoise(wave_uv) - 0.5) * 0.008 * smoothstep(0.0, 0.35, depth);
 
         vec3 refl_sky = mix(u_sky_horizon, u_sky_top, clamp((horizon_y - uv.y) * 1.5, 0.0, 1.0));
@@ -465,9 +465,9 @@ vec3 eval_procedural_landscape(vec2 uv) {
             refl_sky = mix(refl_sky, refl_fuji_col, refl_mask * 0.85);
         }
 
-        vec3 deep_water = mix(u_sky_top * 0.20, u_sky_horizon * 0.16, 0.4);
-        float fresnel = mix(0.55, 0.22, pow(max(depth, 0.0001), 0.65));
-        col = mix(deep_water, refl_sky * 0.70, fresnel);
+        vec3 deep_water = mix(u_sky_top * 0.34, u_sky_horizon * 0.28, 0.50) + vec3(0.018, 0.028, 0.052);
+        float fresnel = mix(0.66, 0.34, pow(max(depth, 0.001), 0.65));
+        col = mix(deep_water, refl_sky * 0.80, fresnel);
 
         float glint = exp(-abs(uv.x - u_sun_pos.x + w_x * 4.0) * 12.0) * (0.6 + 0.4 * sin(wave_uv.y * 3.0));
         col += u_sun_color * glint * 0.25 * (1.0 - depth * 0.4);

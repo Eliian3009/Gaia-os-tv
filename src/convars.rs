@@ -499,7 +499,15 @@ pub fn set_display_calibration(
     overscan_pct: Option<f32>,
     font_scale: Option<f32>,
 ) -> gaia_core::patina_overscan::DisplayCalibration {
-    if let Ok(mut g) = cal_store().lock() {
+    set_display_calibration_internal(overscan_pct, font_scale, true)
+}
+
+pub fn set_display_calibration_internal(
+    overscan_pct: Option<f32>,
+    font_scale: Option<f32>,
+    persist: bool,
+) -> gaia_core::patina_overscan::DisplayCalibration {
+    let out = if let Ok(mut g) = cal_store().lock() {
         if let Some(o) = overscan_pct {
             g.set_overscan(o);
             DISPLAY_OVERSCAN_X100.store((g.overscan_pct * 100.0).round() as u32, Ordering::Relaxed);
@@ -511,7 +519,14 @@ pub fn set_display_calibration(
         *g
     } else {
         gaia_core::patina_overscan::DisplayCalibration::default()
+    };
+    if persist {
+        #[cfg(not(test))]
+        {
+            let _ = crate::gaia_persist::save_live_to_disk();
+        }
     }
+    out
 }
 
 pub fn get_display_calibration() -> gaia_core::patina_overscan::DisplayCalibration {
@@ -531,7 +546,17 @@ pub fn is_kiosk_mode() -> bool {
 }
 
 pub fn set_kiosk_mode(on: bool) {
+    set_kiosk_mode_internal(on, true);
+}
+
+pub fn set_kiosk_mode_internal(on: bool, persist: bool) {
     KIOSK_MODE.store(on, Ordering::Relaxed);
+    if persist {
+        #[cfg(not(test))]
+        {
+            let _ = crate::gaia_persist::save_live_to_disk();
+        }
+    }
 }
 
 #[cfg(test)]

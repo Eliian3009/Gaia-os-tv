@@ -182,7 +182,8 @@ pub fn read_local_time() -> (u8, u8, f32) {
     {
         use std::time::{SystemTime, UNIX_EPOCH};
         let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        let local_secs = (secs as i64 - 5 * 3600).rem_euclid(86_400);
+        let offset_secs = crate::city_config::get().utc_offset_hours() * 3600;
+        let local_secs = (secs as i64 + offset_secs).rem_euclid(86_400);
         let h = ((local_secs / 3600) % 24) as u8;
         let m = ((local_secs % 3600) / 60) as u8;
         let s = (local_secs % 60) as u8;

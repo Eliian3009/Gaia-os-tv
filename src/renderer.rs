@@ -3093,7 +3093,7 @@ pub unsafe fn render_live_home_ui(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0)
-            - 5 * 3600; // UTC-5 Québec
+            + crate::city_config::get().utc_offset_hours() * 3600;
         let z = secs.div_euclid(86400) + 719_468;
         let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
         let doe = (z - era * 146_097) as u32;
@@ -3503,14 +3503,62 @@ pub unsafe fn render_live_home_ui(
         }
     };
     let date_str = shell.left_header.date.as_str();
+    // Calcul dynamique des largeurs de la zone droite (cible récente + badges) pour garantir
+    // une marge propre sans chevauchement jusqu'à font_scale=1.35 et devant le switch CA|FR.
+    let mut mbuf = StackBuf::<48>::new();
+    {
+        use core::fmt::Write;
+        if crate::convars::is_hdr10_enabled() { let _ = write!(mbuf, "HDR10 "); }
+        if crate::convars::is_ambilight_enabled() { let _ = write!(mbuf, "WLED "); }
+        if crate::convars::is_crt_enabled() { let _ = write!(mbuf, "CRT "); }
+        if crate::automation_links::is_auto_rules_enabled() { let _ = write!(mbuf, "AUTO"); }
+    }
+    let mtxt = mbuf.as_str().trim_end();
+    let mw = if mtxt.is_empty() { 0.0 } else { fonts.measure_text(mtxt, 12.5 * sy) };
+    let badges_x = (1464.0 * sx - mw).max(1320.0 * sx);
+    let badges_left = if mtxt.is_empty() { 1464.0 * sx } else { badges_x - 14.0 * sx };
+
+    let mut rbuf = StackBuf::<32>::new();
+    if let Some((kind, target)) = crate::gaia_persist::load_last_target() {
+        let first_part = target.split(',').next().unwrap_or(&target);
+        let raw_lbl = first_part.rsplit(['/', ':']).next().unwrap_or(first_part);
+        let nice = if raw_lbl.contains("smarttube") {
+            "SmartTube"
+        } else if raw_lbl.contains("netflix") {
+            "Netflix"
+        } else if raw_lbl.contains("youtube") {
+            "YouTube"
+        } else if raw_lbl.contains("vlc") {
+            "VLC"
+        } else {
+            raw_lbl.split('.').nth(1).unwrap_or(raw_lbl)
+        };
+        use core::fmt::Write;
+        let _ = write!(rbuf, "> {}: {:.14}", kind, nice);
+    }
+    let rtxt = rbuf.as_str();
+    let rw = if rtxt.is_empty() { 0.0 } else { fonts.measure_text(rtxt, 12.5 * sy) };
+    let recent_x = if rtxt.is_empty() { badges_left } else { (badges_left - rw).max(1140.0 * sx) };
+    let hdr_limit_x = (recent_x - 22.0 * sx).min(1450.0 * sx);
+    let hdr_min_x = 460.0 * sx;
+    let max_hdr_w = (hdr_limit_x - hdr_min_x).max(320.0 * sx);
+
     let clk_w = fonts.measure_text(clock_str, 70.0 * sy);
     let dot_w = fonts.measure_text(" · ", 48.0 * sy);
-    let date_w = fonts.measure_text(date_str, 38.0 * sy);
-    let total_hdr_w = clk_w + dot_w + date_w + 8.0 * sx;
-    let start_x = ((vp_w - total_hdr_w) * 0.5).min(1760.0 * sx - total_hdr_w).max(490.0 * sx);
+    let mut date_sz = 38.0 * sy;
+    let mut date_w = fonts.measure_text(date_str, date_sz);
+    let fixed_w = clk_w + dot_w + 8.0 * sx;
+    if fixed_w + date_w > max_hdr_w && date_w > 1.0 {
+        let ratio = ((max_hdr_w - fixed_w) / date_w).clamp(0.66, 1.0);
+        date_sz *= ratio;
+        date_w = fonts.measure_text(date_str, date_sz);
+    }
+    let total_hdr_w = fixed_w + date_w;
+    let start_x = ((vp_w - total_hdr_w) * 0.5).min(hdr_limit_x - total_hdr_w).max(hdr_min_x);
     let clk_end = fonts.queue_text(clock_str, start_x, 8.0 * sy, 70.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
     let dot_end = fonts.queue_text(" · ", clk_end + 4.0 * sx, 16.0 * sy, 48.0 * sy, vp_w, vp_h, [0.70, 0.78, 0.92, 0.78]);
-    fonts.queue_text(date_str, dot_end + 4.0 * sx, 22.0 * sy, 38.0 * sy, vp_w, vp_h, [0.92, 0.96, 1.0, 0.98]);
+    let date_y = 22.0 * sy + (38.0 * sy - date_sz) * 0.45;
+    fonts.queue_text(date_str, dot_end + 4.0 * sx, date_y, date_sz, vp_w, vp_h, [0.92, 0.96, 1.0, 0.98]);
 
     // S2.5 : Télémétrie discrète SoC / RAM dans le bandeau supérieur droit (rafraîchie toutes les 5s, 0 alloc/frame)
     {
@@ -3559,40 +3607,11 @@ pub unsafe fn render_live_home_ui(
         let vw = fonts.measure_text(vbuf.as_str(), 13.5 * sy);
         fonts.queue_text(vbuf.as_str(), (1828.0 * sx - vw).max(1610.0 * sx), 46.0 * sy, 13.5 * sy, vp_w, vp_h, v_col);
 
-        // Badges discrets d'état (WLED, CRT, HDR10, AUTO) à gauche de la télémétrie
-        let mut mbuf = StackBuf::<48>::new();
-        {
-            use core::fmt::Write;
-            if crate::convars::is_hdr10_enabled() { let _ = write!(mbuf, "HDR10 "); }
-            if crate::convars::is_ambilight_enabled() { let _ = write!(mbuf, "WLED "); }
-            if crate::convars::is_crt_enabled() { let _ = write!(mbuf, "CRT "); }
-            if crate::automation_links::is_auto_rules_enabled() { let _ = write!(mbuf, "AUTO"); }
-        }
-        let mtxt = mbuf.as_str().trim_end();
         if !mtxt.is_empty() {
-            let mw = fonts.measure_text(mtxt, 12.5 * sy);
-            fonts.queue_text(mtxt, (1464.0 * sx - mw).max(1310.0 * sx), 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 0.88]);
+            fonts.queue_text(mtxt, badges_x, 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.92, 1.0, 0.88]);
         }
-        if let Some((kind, target)) = crate::gaia_persist::load_last_target() {
-            let first_part = target.split(',').next().unwrap_or(&target);
-            let raw_lbl = first_part.rsplit(['/', ':']).next().unwrap_or(first_part);
-            let nice = if raw_lbl.contains("smarttube") {
-                "SmartTube"
-            } else if raw_lbl.contains("netflix") {
-                "Netflix"
-            } else if raw_lbl.contains("youtube") {
-                "YouTube"
-            } else if raw_lbl.contains("vlc") {
-                "VLC"
-            } else {
-                raw_lbl.split('.').nth(1).unwrap_or(raw_lbl)
-            };
-            let mut rbuf = StackBuf::<32>::new();
-            {
-                use core::fmt::Write;
-                let _ = write!(rbuf, "> {}: {:.14}", kind, nice);
-            }
-            fonts.queue_text(rbuf.as_str(), 1300.0 * sx, 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.96, 0.72, 0.36, 0.92]);
+        if !rtxt.is_empty() {
+            fonts.queue_text(rtxt, recent_x, 33.0 * sy, 12.5 * sy, vp_w, vp_h, [0.96, 0.72, 0.36, 0.92]);
         }
     }
 
@@ -6214,7 +6233,20 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
     draw_text_fn(header.date.as_str(), lx, ly + 115.0, 1.05, [0.92, 0.84, 0.65, 0.95]);
 
-    draw_text_fn("QUEBEC (UTC-5) * 46.8 N 71.2 W", lx, ly + 160.0, 0.85, [0.35, 0.80, 0.95, 0.92]);
+    let city_cfg = crate::city_config::get();
+    let off_h = city_cfg.utc_offset_hours();
+    let lat_hem = if city_cfg.lat >= 0.0 { 'N' } else { 'S' };
+    let lon_hem = if city_cfg.lon >= 0.0 { 'E' } else { 'W' };
+    let city_meta = format!(
+        "{} (UTC{:+}) * {:.1} {} {:.1} {}",
+        city_cfg.name().to_uppercase(),
+        off_h,
+        city_cfg.lat.abs(),
+        lat_hem,
+        city_cfg.lon.abs(),
+        lon_hem
+    );
+    draw_text_fn(&city_meta, lx, ly + 160.0, 0.85, [0.35, 0.80, 0.95, 0.92]);
 
     if let Some(np) = read_now_playing_cached(time_sec) {
         let np_short: String = np.chars().take(36).collect();
@@ -6225,7 +6257,7 @@ pub unsafe fn render_interactive_screensaver<FText>(
 
     let live_wx = crate::live_weather::read_live_weather_snapshot();
     if live_wx.ready {
-        let wx_line = format!("QUEBEC · {:.0}°C · {}", live_wx.current_temp_c, live_wx.current_condition.to_uppercase());
+        let wx_line = format!("{} · {:.0}°C · {}", city_cfg.name().to_uppercase(), live_wx.current_temp_c, live_wx.current_condition.to_uppercase());
         let cond_line = format!("CONDITION : {} ({:.0}°C)", live_wx.current_condition, live_wx.current_temp_c);
         draw_text_fn(&wx_line, col_left_x + 28.0, col_left_y + 205.0, 0.92, [0.82, 0.88, 0.94, 0.95]);
         draw_text_fn(&cond_line, col_left_x + 28.0, col_left_y + 245.0, 0.78, [0.75, 0.80, 0.85, 0.85]);

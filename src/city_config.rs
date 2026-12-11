@@ -75,6 +75,16 @@ impl CityConfig {
     fn set_name(&mut self, s: &str) { self.name.fill(0); let b = s.as_bytes(); let n = b.len().min(NAME_MAX); self.name[..n].copy_from_slice(&b[..n]); self.name_len = n; }
     fn set_tz(&mut self, s: &str) { self.tz.fill(0); let b = s.as_bytes(); let n = b.len().min(TZ_MAX); self.tz[..n].copy_from_slice(&b[..n]); self.tz_len = n; }
     fn set_email(&mut self, s: &str) { self.email.fill(0); let b = s.as_bytes(); let n = b.len().min(EMAIL_MAX); self.email[..n].copy_from_slice(&b[..n]); self.email_len = n; }
+
+    /// Constructeur pur en mémoire (sans écriture disque, utile pour tests et simulation).
+    pub fn with_city(name: &str, lat: f32, lon: f32, tz: &str) -> Self {
+        let mut c = Self::default_config();
+        c.set_name(name);
+        c.lat = lat;
+        c.lon = lon;
+        c.set_tz(tz);
+        c
+    }
 }
 
 impl Default for CityConfig { fn default() -> Self { Self::default_config() } }

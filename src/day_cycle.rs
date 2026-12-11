@@ -332,3 +332,33 @@ pub fn compute_day_atmosphere_at(secs: i64, _utc_offset_hours: i64, cloud_cover_
         sunset_local_h,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_city_timezone_offset_and_local_hours() {
+        let qc = crate::city_config::CityConfig::default_config();
+        assert_eq!(qc.utc_offset_hours(), -5);
+
+        let paris = crate::city_config::CityConfig::with_city("Paris", 48.8566, 2.3522, "Europe/Paris");
+        assert_eq!(paris.utc_offset_hours(), 1);
+
+        let tokyo = crate::city_config::CityConfig::with_city("Tokyo", 35.6762, 139.6503, "Asia/Tokyo");
+        assert_eq!(tokyo.utc_offset_hours(), 9);
+
+        let london = crate::city_config::CityConfig::with_city("London", 51.5072, -0.1276, "Europe/London");
+        assert_eq!(london.utc_offset_hours(), 0);
+
+        // 2026-06-21 17:00:00 UTC -> 12:00 Québec, 18:00 Paris, 02:00 (+1j) Tokyo
+        let utc_secs = 1_782_061_200i64;
+        assert_eq!((utc_secs + qc.utc_offset_hours() * 3600).rem_euclid(86_400) / 3600, 12);
+        assert_eq!((utc_secs + paris.utc_offset_hours() * 3600).rem_euclid(86_400) / 3600, 18);
+        assert_eq!((utc_secs + tokyo.utc_offset_hours() * 3600).rem_euclid(86_400) / 3600, 2);
+
+        // La courbe diurne varie selon l'heure solaire locale
+        let atm = compute_day_atmosphere_at(utc_secs, qc.utc_offset_hours(), 0.0);
+        assert!((atm.hour_f - 12.0).abs() < 0.05);
+    }
+}

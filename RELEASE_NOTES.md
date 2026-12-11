@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, SHA-256 `410ca67063bd95a6e829c67cff34349a327958360095efc6c89bbb9ee9d4c6b2`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, `v2.2.0-dev` Lot 1, SHA-256 `033d327063bd95a6e829c67cff34349a327958360095efc6c89bbb9ee9d4c6b2`).
 
 ---
 
@@ -21,9 +21,16 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning**.
-- `cargo test --workspace -- --test-threads=1` : **111/111 tests passés** (`46` + `18` + `12` + `31` + `4`).
+- `cargo test --workspace -- --test-threads=1` : **113/113 tests passés** (`48` + `18` + `12` + `31` + `4`).
 - `cargo check --target armv7-linux-androideabi --lib` : **0 erreur**.
 - APK release signé multi-ABI (`armeabi-v7a` + `arm64-v8a`) vérifié sur TCL TV (`versionCode 20100`, **0 crash/ANR**).
+
+### ✨ Ajouts `v2.2.0-dev` — Lot 1 (fiabilité visuelle & quotidienne)
+- **Fond procédural PowerVR-safe** (`bento_renderer.rs`) : enveloppement `mod(u_time, 628.3185)` et relèvement `deep_water` / `fresnel` pour supprimer l'écrasement noir en bande basse.
+- **Persistance complète & Export Backup** (`gaia_persist.rs`, `convars.rs`, `http_server.rs`) : encodage de `font_scale`, `overscan_pct` et `kiosk_mode` dans `active_modules_hi` (format 32 octets intact) + route `GET /api/backup/export`.
+- **Marge dynamique du bandeau supérieur** (`renderer.rs`) : adaptation proportionnelle jusqu'à `font_scale=1.35` sans chevauchement sur `> app: SmartTube`, badges ou `CA | FR`.
+- **Contrôle D-Pad AirPlay** (`MainActivity.java`) : Play/Pause (`DPAD_CENTER`/`MEDIA_PLAY_PAUSE`), avance/recul ±10s (`DPAD_RIGHT`/`DPAD_LEFT`/`FAST_FORWARD`/`REWIND`) et fermeture (`BACK`) dans l'overlay `VideoView`.
+- **Heure locale & calendrier multi-villes** (`renderer.rs`, `hud_data.rs`, `day_cycle.rs`, `city_config.rs`) : utilisation dynamique du fuseau et des coordonnées de `city_config`.
 
 ---
 

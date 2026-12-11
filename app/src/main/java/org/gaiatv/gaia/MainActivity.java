@@ -1532,6 +1532,48 @@ public class MainActivity extends NativeActivity {
                                 try { vv.stopPlayback(); } catch (Throwable ignored) {}
                                 airplayVideoView = null;
                             });
+                            dlg.setOnKeyListener((dialog, keyCode, event) -> {
+                                if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) {
+                                    return false;
+                                }
+                                try {
+                                    if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
+                                            || keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                                            || keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                                            || keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                                            || keyCode == android.view.KeyEvent.KEYCODE_SPACE) {
+                                        if (vv.isPlaying()) vv.pause(); else vv.start();
+                                        mc.show(3000);
+                                        return true;
+                                    } else if (keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY) {
+                                        if (!vv.isPlaying()) vv.start();
+                                        mc.show(3000);
+                                        return true;
+                                    } else if (keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                                        if (vv.isPlaying()) vv.pause();
+                                        mc.show(3000);
+                                        return true;
+                                    } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                                            || keyCode == android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                                        int dur = vv.getDuration();
+                                        int next = vv.getCurrentPosition() + 10000;
+                                        if (dur > 0 && next > dur) next = dur;
+                                        vv.seekTo(next);
+                                        mc.show(3000);
+                                        return true;
+                                    } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                                            || keyCode == android.view.KeyEvent.KEYCODE_MEDIA_REWIND) {
+                                        int prev = Math.max(0, vv.getCurrentPosition() - 10000);
+                                        vv.seekTo(prev);
+                                        mc.show(3000);
+                                        return true;
+                                    } else if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                                        dialog.dismiss();
+                                        return true;
+                                    }
+                                } catch (Throwable ignored) {}
+                                return false;
+                            });
                             vv.setOnPreparedListener(mp -> vv.start());
                             vv.setOnCompletionListener(mp -> dlg.dismiss());
                             vv.setOnErrorListener((mp, what, extra) -> {
