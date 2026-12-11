@@ -62,6 +62,7 @@ fn snapshot() -> &'static Mutex<RecentSnapshot> { RECENT.get_or_init(|| Mutex::n
 
 /// Lecture non bloquante pour le rendu (dernier état mémoire, alimenté par push/init).
 #[inline]
+#[allow(dead_code)]
 pub fn get() -> RecentSnapshot { snapshot().try_lock().map(|g| *g).unwrap_or_else(|_| RecentSnapshot::default()) }
 
 /// Lit le disque, tolérant tout (CRLF, lignes vides, marqueur #END).
@@ -131,6 +132,7 @@ pub fn to_json() -> String {
 }
 
 /// Vue disque en paires (pour les autres consommateurs).
+#[allow(dead_code)]
 pub fn load_recent() -> Vec<(String, String)> {
     let s = parse_disk();
     let mut v = Vec::with_capacity(s.count);

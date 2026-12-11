@@ -505,9 +505,9 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     .unwrap_or("");
                 let dec = crate::city_config::url_decode(raw_u);
                 let low = dec.to_ascii_lowercase();
-                let mut ok = (low.starts_with("http://") || low.starts_with("https://"));
+                let mut ok = low.starts_with("http://") || low.starts_with("https://");
                 if ok {
-                    let rest = &dec[dec.find("://").unwrap() + 4..];
+                    let rest = &dec[dec.find("://").unwrap() + 3..];
                     let hostport = rest.split('/').next().unwrap_or("");
                     let hostport = hostport.rsplit('@').next().unwrap_or(hostport);
                     let (host, port) = match hostport.rsplit_once(':') {
