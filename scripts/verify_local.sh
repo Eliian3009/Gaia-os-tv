@@ -6,11 +6,25 @@
 # Necessite la TV TCL connectee en ADB (192.168.2.16:5555) pour le gate memoire.
 set -euo pipefail
 export TMP="${TMPDIR:-/tmp}" TEMP="${TMPDIR:-/tmp}"
+if [[ -z "${ANDROID_HOME:-}" && -n "${LOCALAPPDATA:-}" && -d "$LOCALAPPDATA/Android/Sdk" ]]; then
+  export ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"
+fi
+if [[ -z "${NDK_HOME:-}" && -n "${ANDROID_HOME:-}" && -d "$ANDROID_HOME/ndk" ]]; then
+  LATEST_NDK="$(ls -1 "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$LATEST_NDK" ]]; then
+    export NDK_HOME="$ANDROID_HOME/ndk/$LATEST_NDK"
+    export ANDROID_NDK_HOME="$NDK_HOME"
+  fi
+fi
 cd "$(dirname "$0")/.."
 STRICT=0
 if [[ "${1:-}" == "--strict" || "${1:-}" == "--release" ]]; then STRICT=1; fi
 echo "=== 1/3 cargo check ARM ==="
-cargo check --target armv7-linux-androideabi --lib
+if command -v cargo-ndk >/dev/null 2>&1 && [[ -n "${NDK_HOME:-}" ]]; then
+  cargo ndk -t armeabi-v7a -- check --lib
+else
+  cargo check --target armv7-linux-androideabi --lib
+fi
 echo "=== 2/3 gate memoire ==="
 bash scripts/check_memory_gate.sh
 echo "=== 3/3 depot propre ==="

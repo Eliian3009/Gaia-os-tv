@@ -175,6 +175,25 @@ pub fn parse_backup_import_json(body: &str) -> BackupImportPatch {
     }
 }
 
+pub fn scan_theme_pack_count(dir: &std::path::Path) -> (usize, u64) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    for ent in rd.flatten() {
+        let p = ent.path();
+        if p.is_file() {
+            let name = ent.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.ends_with(".ktx") {
+                count += 1;
+                bytes += ent.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    (count, bytes)
+}
+
 pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
     let exp = expected.trim();
     if exp.is_empty() {
@@ -557,6 +576,48 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let json = format!(
                     "{{\"os\":\"GAIA-TV\",\"temp_c\":{:.1},\"ram_mb\":{},\"country_idx\":{}}}",
                     temp, free_ram, cid
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/themes/packs") {
+                let active = crate::bento_renderer::get_diurnal_theme() as u32;
+                let slate_ok = [
+                    "/sdcard/Android/data/org.gaiatv.gaia/files/assets/slate_v1_1280x720.raw_rgba",
+                    "/data/data/org.gaiatv.gaia/files/assets/slate_v1_1280x720.raw_rgba",
+                ]
+                .iter()
+                .any(|p| std::path::Path::new(p).is_file());
+                let defs = [
+                    (0u32, "Mont Fuji", "diurnal"),
+                    (1u32, "Dan Da Dan", "diurnal_dandadan"),
+                    (2u32, "Dan Da Dan V2", "diurnal_dandadan_v2"),
+                ];
+                let mut packs = String::from("[");
+                for (i, (id, name, dir_name)) in defs.iter().enumerate() {
+                    if i > 0 {
+                        packs.push(',');
+                    }
+                    let ext_dir = format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}", dir_name);
+                    let int_dir = format!("/data/data/org.gaiatv.gaia/files/{}", dir_name);
+                    let (mut ktx, mut bytes) = scan_theme_pack_count(std::path::Path::new(&ext_dir));
+                    if ktx == 0 {
+                        (ktx, bytes) = scan_theme_pack_count(std::path::Path::new(&int_dir));
+                    }
+                    let mb = (bytes as f64) / (1024.0 * 1024.0);
+                    packs.push_str(&format!(
+                        "{{\"id\":{},\"name\":\"{}\",\"ktx\":{},\"mb\":{:.1}}}",
+                        id, name, ktx, mb
+                    ));
+                }
+                packs.push(']');
+                let json = format!(
+                    "{{\"active\":{},\"slate_ok\":{},\"packs\":{}}}",
+                    active, slate_ok, packs
                 );
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -2912,5 +2973,21 @@ mod tests {
         assert_eq!(patch.kiosk, Some(false));
         assert!((patch.overscan_pct.unwrap() - 1.50).abs() < 1e-4);
         assert!((patch.font_scale.unwrap() - 1.18).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_scan_theme_pack_count() {
+        let dir = std::env::temp_dir().join("gaia_test_theme_pack_scan");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("01_dawn.ktx"), b"KTX1").unwrap();
+        std::fs::write(dir.join("02_noon.KTX"), b"KTX22").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"ignored").unwrap();
+
+        let (count, bytes) = scan_theme_pack_count(&dir);
+        assert_eq!(count, 2);
+        assert_eq!(bytes, 9);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

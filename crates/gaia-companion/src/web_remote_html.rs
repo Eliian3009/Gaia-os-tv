@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Interface Web Compagnon (:8080)
 //! Design matériel épuré (châssis aluminium anodisé, D-Pad circulaire tactile, onglets dédiés).
 
-#[cfg(target_os = "android")]
 #[allow(clippy::too_many_arguments)]
 pub fn render_remote_page(
     h: u32,
@@ -132,10 +131,16 @@ pub fn render_remote_page(
                   <div class='sec'><span>Clavier TV &amp; Cast</span></div>\
                   <div class='card'>\
                     <input id='kbdtxt' class='search' type='text' placeholder='Texte TV, URL YouTube ou flux IPTV...'>\
-                    <div class='grid2'>\
+                    <div class='grid2' style='margin-bottom:7px'>\
                       <button class='pill' onclick='sendKbd()'>📋 Envoyer Texte</button>\
                       <button class='pill' onclick='castUrl()'>🎬 Cast URL</button>\
                     </div>\
+                    <div class='grid3' style='margin-bottom:6px'>\
+                      <button class='pill' onclick='queueAddUrl()'>➕ File</button>\
+                      <button class='pill' onclick='queueNext()'>⏭ Suiv.</button>\
+                      <button class='pill' onclick='queueClear()'>🗑️ Vider</button>\
+                    </div>\
+                    <div id='queuelist' class='tip'>File de lecture vide</div>\
                   </div>\
                   <div class='sec'><span>Raccourcis Vues</span></div>\
                   <div class='grid3'>\
@@ -185,6 +190,7 @@ pub fn render_remote_page(
                       <button class='pill mod' id='thm-1' onclick=\"setTheme(1,'Dan Da Dan')\"><span>DDD</span><span class='st'>OFF</span></button>\
                       <button class='pill mod' id='thm-2' onclick=\"setTheme(2,'DDD V2')\"><span>DDD V2</span><span class='st'>OFF</span></button>\
                     </div>\
+                    <div id='themepacks' class='tip' style='margin-bottom:7px'>Packs 4K : vérification...</div>\
                     <div class='grid2'>\
                       <button class='pill' onclick=\"applyProfile('cinema')\">🎬 Cinéma</button>\
                       <button class='pill' onclick=\"applyProfile('retro')\">🕹️ Rétro</button>\
@@ -266,11 +272,16 @@ pub fn render_remote_page(
                     </div>\
                     <div style='display:flex;gap:6px;align-items:center;margin-bottom:8px'>\
                       <input id='ov_in' class='search' type='number' min='0' max='8' step='0.5' value='0' placeholder='Overscan %' style='margin:0;flex:1'>\
-                      <input id='fs_in' class='search' type='number' min='0.85' max='1.35' step='0.05' value='1.0' placeholder='Police' style='margin:0;flex:1'>\
+                      <input id='fs_in' class='search' type='number' min='0.85' max='1.35' step='0.05' value='1.18' placeholder='Police' style='margin:0;flex:1'>\
                       <button class='pill' style='padding:6px 12px' onclick='applyCal()'>📐 OK</button>\
                     </div>\
+                    <div class='grid2' style='margin-bottom:8px'>\
+                      <button class='pill' onclick=\"location.href='/api/backup/export'\">⬇ Exporter Config</button>\
+                      <button class='pill' onclick=\"document.getElementById('bakfile').click()\">⬆ Importer Config</button>\
+                    </div>\
+                    <input id='bakfile' type='file' accept='.json' style='display:none' onchange='importBackup(this)'>\
                     <div style='display:flex;gap:6px;align-items:center;margin-bottom:8px'>\
-                      <input id='intent_in' class='search' type='text' placeholder='Ex: mode cinéma, veille 30, lance doom...' style='margin:0;flex:1'>\
+                      <input id='intent_in' class='search' type='text' placeholder='Ex: thème dan da dan v2, hdmi 2, veille 30...' style='margin:0;flex:1'>\
                       <button class='pill' style='padding:6px 10px' onclick='runIntent()'>⚡</button>\
                       <button class='pill' style='padding:6px 10px' onclick='voiceIntent()'>🎙️</button>\
                     </div>\
@@ -279,7 +290,7 @@ pub fn render_remote_page(
                       <button class='pill' style='padding:6px 10px' onclick='localDrop()'>📥 Drop</button>\
                       <button class='pill' style='padding:6px 10px' onclick='loadCastHist()'>📜</button>\
                     </div>\
-                    <div id='casthist' class='tip' style='margin-top:6px'></div>\\
+                    <div id='casthist' class='tip' style='margin-top:6px'></div>\
                   </div>\
                   <div class='sec'><span>Home Assistant &amp; Domotique</span></div>\
                   <div class='card'>\
@@ -328,6 +339,35 @@ pub fn render_remote_page(
                       <option value='3'>Cycle Solaire : Crépuscule (18h30)</option>\
                       <option value='4'>Cycle Solaire : Nuit fixe (23h30)</option>\
                     </select>\
+                    <select id='mp-ss' class='search' style='margin-bottom:0' onchange='setSsMode(this.value)'>\
+                      <option value='0'>Veille : Ardoise Washi</option>\
+                      <option value='1'>Veille : Horloge OLED (anti-burn-in)</option>\
+                      <option value='2'>Veille : Diaporama Photos</option>\
+                    </select>\
+                  </div>\
+                  <div class='sec'><span>Règles Locales Automatiques</span></div>\
+                  <div class='card'>\
+                    <div id='ruleslist' class='tip' style='margin-bottom:7px'>Chargement...</div>\
+                    <div style='display:flex;gap:6px;margin-bottom:7px'>\
+                      <select id='rcond' class='search' style='margin:0;flex:1.2'>\
+                        <option value='after_hour'>Après heure</option>\
+                        <option value='temp_above'>SoC ≥ °C</option>\
+                        <option value='media_playing'>Média actif</option>\
+                      </select>\
+                      <input id='rval' class='search' type='text' value='22' style='margin:0;width:62px'>\
+                      <select id='ract' class='search' style='margin:0;flex:1.2'>\
+                        <option value='night_drc'>DRC Nuit</option>\
+                        <option value='fps30'>30 FPS</option>\
+                        <option value='theme_fuji'>Thème Fuji</option>\
+                        <option value='theme_ddd'>Thème DDD</option>\
+                        <option value='theme_ddd2'>Thème DDD V2</option>\
+                      </select>\
+                    </div>\
+                    <div class='grid3'>\
+                      <button class='pill' onclick='addRule()'>➕ Ajouter</button>\
+                      <button class='pill' onclick='evalRules()'>▶ Évaluer</button>\
+                      <button class='pill' onclick='clearRules()'>🗑️ Vider</button>\
+                    </div>\
                   </div>\
                   <div class='sec'><span>Langue, HDMI Multi-Marques &amp; Outils</span></div>\
                   <div class='card'>\
@@ -430,9 +470,10 @@ pub fn render_remote_page(
                 function pickCity(nmEnc,lat,lon,tzEnc){{var e=document.getElementById('cityemail').value;var u='/city/set?name='+nmEnc+'&lat='+lat+'&lon='+lon+'&tz='+tzEnc+(e?'&email='+encodeURIComponent(e):'');fetch(u).then(function(){{toast('Emplacement : '+decodeURIComponent(nmEnc)+' ✓');document.getElementById('cityres').innerHTML='';loadSky();}});}}\
                 function applyCity(){{var p=document.getElementById('citysel').value.split('|'),e=document.getElementById('cityemail').value,u='/city/set?name='+p[0]+'&lat='+p[1]+'&lon='+p[2]+'&tz='+p[3]+(e?'&email='+encodeURIComponent(e):'');fetch(u).then(function(r){{return r.json();}}).then(function(){{toast('Ville : '+decodeURIComponent(p[0])+' ✓');loadSky();}});}}\
                 window._fpsH=[];setInterval(function(){{fetch('/api/telemetry').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('tel_txt');if(el)el.textContent=d.fps.toFixed(0)+' FPS (cible '+d.target_fps+') · P99 '+d.p99_ms.toFixed(1)+'ms · '+d.temp_c.toFixed(1)+'°C · RAM '+(d.vmrss_kb/1024).toFixed(1)+' Mo';window._fpsH.push(d.fps);if(window._fpsH.length>30)window._fpsH.shift();var pts=window._fpsH.map(function(v,i){{return (i*9)+','+(42-Math.min(40,v*0.64)).toFixed(1);}}).join(' ');var sv=document.getElementById('tel_svg');if(sv)sv.innerHTML='<polyline fill=\"none\" stroke=\"#e5a93c\" stroke-width=\"2\" points=\"'+pts+'\"/>';}}).catch(function(){{}});}},2000);\
-                function loadModPrefs(){{fetch('/api/module_prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('mp-unit'),d.temp_fahrenheit);setBtnState(document.getElementById('mp-wfx'),d.weather_fx_enabled);setBtnState(document.getElementById('mp-mon'),d.week_starts_monday);setBtnState(document.getElementById('mp-priv'),d.calendar_private_mode);setBtnState(document.getElementById('mp-c24'),d.clock_24h);var sm=document.getElementById('mp-solar');if(sm)sm.value=String(d.solar_mode||0);}}).catch(function(){{}});}}\
+                function loadModPrefs(){{fetch('/api/module_prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('mp-unit'),d.temp_fahrenheit);setBtnState(document.getElementById('mp-wfx'),d.weather_fx_enabled);setBtnState(document.getElementById('mp-mon'),d.week_starts_monday);setBtnState(document.getElementById('mp-priv'),d.calendar_private_mode);setBtnState(document.getElementById('mp-c24'),d.clock_24h);var sm=document.getElementById('mp-solar');if(sm)sm.value=String(d.solar_mode||0);var ss=document.getElementById('mp-ss');if(ss)ss.value=String(d.screensaver_mode||0);}}).catch(function(){{}});}}\
                 function toggleModPref(k,el){{var next=!el.classList.contains('on');var val=k==='unit'?(next?'f':'c'):(next?'1':'0');fetch('/api/module_prefs/set?'+k+'='+val).then(function(){{toast('Paramètre mis à jour ✓');loadModPrefs();}});}}\
                 function setSolarMode(v){{fetch('/api/module_prefs/set?solar='+v).then(function(){{toast('Cycle solaire mis à jour ✓');loadModPrefs();}});}}\
+                function setSsMode(v){{fetch('/api/module_prefs/set?ss='+v).then(function(){{toast('Mode veille mis à jour ✓');loadModPrefs();}});}}\
                 function loadPrefs(){{fetch('/api/prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('lang-fr'),d.lang==='fr');setBtnState(document.getElementById('lang-en'),d.lang==='en');var hb=document.getElementById('hdmibrand');if(hb&&d.hdmi_brand)hb.value=d.hdmi_brand;}}).catch(function(){{}});}}\
                 function setLang(v){{fetch('/prefs/lang?v='+v).then(function(){{toast('Langue : '+v.toUpperCase()+' ✓');loadPrefs();}});}}\
                 function setHdmiBrand(b){{fetch('/prefs/hdmi?brand='+encodeURIComponent(b)).then(function(){{toast('HDMI : '+b+' ✓');}});}}\
@@ -445,11 +486,40 @@ pub fn render_remote_page(
                 function applyCal(){{var ov=document.getElementById('ov_in').value,fs=document.getElementById('fs_in').value;fetch('/api/display/calibration?overscan='+encodeURIComponent(ov)+'&font_scale='+encodeURIComponent(fs)).then(function(){{toast('Calibration appliquée ✓');}});}}\
                 function runIntent(){{var q=document.getElementById('intent_in').value;if(!q)return;fetch('/api/intent?q='+encodeURIComponent(q)).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?('Action : '+d.action+' ✓'):'Commande non reconnue');}});}}\
                 function voiceIntent(){{var SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){{toast('Micro non supporté sur ce navigateur');return;}}var rec=new SR();rec.lang='fr-FR';rec.onresult=function(e){{var t=e.results[0][0].transcript;document.getElementById('intent_in').value=t;runIntent();}};rec.start();}}\
-                function loadSaves(){{var box=document.getElementById('savesbox'),lst=document.getElementById('saveslist');if(!box||!lst)return;box.style.display='block';fetch('/api/saves').then(function(r){{return r.json();}}).then(function(arr){{lst.innerHTML=arr.length?arr.map(function(s){{return '<div>💾 '+(s.name||s.state_path)+'</div>';}}).join(''):'Aucun save state RetroArch détecté';}}).catch(function(){{lst.textContent='Erreur lecture saves';}});}}\
+                function loadSaves(){{var box=document.getElementById('savesbox'),lst=document.getElementById('saveslist');if(!box||!lst)return;box.style.display='block';fetch('/api/saves').then(function(r){{return r.json();}}).then(function(arr){{lst.innerHTML=arr.length?arr.map(function(s){{var tp=s.thumb_path||'';var fn=tp?tp.split('/').pop():'';var img=fn?('<img src=\"/api/saves/thumb?name='+encodeURIComponent(fn)+'\" style=\"width:56px;height:36px;object-fit:cover;border-radius:6px;margin-right:8px;vertical-align:middle\">'):'💾 ';return '<div style=\"display:flex;align-items:center;padding:4px 0\">'+img+'<span>'+(s.title||s.state_path)+'</span></div>';}}).join(''):'Aucun save state RetroArch détecté';}}).catch(function(){{lst.textContent='Erreur lecture saves';}});}}\
                 function localDrop(){{var f=document.getElementById('dropfile').files[0];if(!f){{toast('Choisis un fichier');return;}}toast('Local Drop...');fetch('/api/drop?name='+encodeURIComponent(f.name),{{method:'POST',body:f}}).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?('Déposé ('+d.kind+(d.exif_scrubbed?' · EXIF purgé':'')+') ✓'):(d.error||'Refusé'));}}).catch(function(){{toast('Erreur Drop');}});}}\
                 function loadCastHist(){{fetch('/api/cast/history').then(function(r){{return r.json();}}).then(function(arr){{var el=document.getElementById('casthist');if(!el)return;el.innerHTML=arr.length?arr.map(function(x){{return '<div>• ['+x.kind+'] '+x.url+'</div>';}}).join(''):'Historique Cast/AirPlay vide';}}).catch(function(){{}});}}\
-                syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAirplayKiosk();loadAccounts();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
+                function loadQueue(){{fetch('/api/queue').then(function(r){{return r.json();}}).then(function(arr){{var el=document.getElementById('queuelist');if(!el)return;el.innerHTML=arr.length?arr.map(function(it){{return '<div style=\"display:flex;justify-content:space-between;align-items:center;padding:2px 0\"><span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:85%\">['+it.source+'] '+it.url+'</span><button class=\"pill\" style=\"padding:2px 7px;min-height:24px\" onclick=\"queueRemove('+it.idx+')\">✕</button></div>';}}).join(''):'File de lecture vide';}}).catch(function(){{}});}}\
+                function queueAddUrl(){{var u=document.getElementById('kbdtxt').value.trim();if(!u){{toast('Saisis une URL http(s)://');return;}}fetch('/api/queue/add?source=web&url='+encodeURIComponent(u)).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?('Ajouté (file: '+d.len+') ✓'):'URL refusée');loadQueue();}});}}\
+                function queueNext(){{fetch('/api/queue/next').then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?'Lecture suivante ✓':'File vide');loadQueue();}});}}\
+                function queueRemove(idx){{fetch('/api/queue/remove?idx='+idx).then(function(){{loadQueue();}});}}\
+                function queueClear(){{fetch('/api/queue/clear').then(function(){{toast('File vidée ✓');loadQueue();}});}}\
+                function loadThemePacks(){{fetch('/api/themes/packs').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('themepacks');if(!el||!d.packs)return;el.innerHTML=d.packs.map(function(p){{return (p.id===d.active?'<b>':'')+p.name+': '+p.ktx+'/52 ('+p.mb+' Mo)'+(p.id===d.active?'</b>':'');}}).join(' · ')+(d.slate_ok?' · Veille ✓':'');}}).catch(function(){{}});}}\
+                function importBackup(inp){{if(!inp.files||!inp.files[0])return;var r=new FileReader();r.onload=function(){{fetch('/api/backup/import',{{method:'POST',body:r.result}}).then(function(res){{return res.json();}}).then(function(d){{toast(d.ok?'Config importée ✓':'JSON invalide');syncState();loadAirplayKiosk();loadModPrefs();loadThemePacks();}});inp.value='';}};r.readAsText(inp.files[0]);}}\
+                function loadRules(){{fetch('/api/rules').then(function(r){{return r.json();}}).then(function(arr){{var el=document.getElementById('ruleslist');if(!el)return;el.innerHTML=arr.map(function(x){{return '<div>• '+(x.default?'[Defaut] ':'[Custom] ')+x.cond+' → <b>'+x.action+'</b></div>';}}).join('');}}).catch(function(){{}});}}\
+                function addRule(){{var c=document.getElementById('rcond').value,v=document.getElementById('rval').value.trim(),a=document.getElementById('ract').value;fetch('/api/rules/add?cond='+encodeURIComponent(c)+'&val='+encodeURIComponent(v)+'&action='+encodeURIComponent(a)).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?'Règle ajoutée ✓':'Règle invalide');loadRules();}});}}\
+                function evalRules(){{fetch('/api/rules/eval').then(function(r){{return r.json();}}).then(function(d){{toast('Évalué : '+(d.triggered&&d.triggered.length?d.triggered.join(','):'aucune'));}});}}\
+                function clearRules(){{fetch('/api/rules/clear').then(function(){{toast('Règles custom vidées ✓');loadRules();}});}}\
+                syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAirplayKiosk();loadAccounts();loadQueue();loadThemePacks();loadRules();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
                 </script></body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_render_remote_page_contains_lot4_controls() {
+        let html = render_remote_page(19, 45, 44.0, 820, 12.5, "Soirée", "Films", "192.168.2.16", "");
+        assert!(!html.contains("</div>\\\\"));
+        assert!(html.contains("/api/queue"));
+        assert!(html.contains("/api/backup/export"));
+        assert!(html.contains("/api/backup/import"));
+        assert!(html.contains("/api/rules"));
+        assert!(html.contains("/api/saves/thumb"));
+        assert!(html.contains("/api/themes/packs"));
+        assert!(html.contains("id='mp-ss'"));
+    }
 }
