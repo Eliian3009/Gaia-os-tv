@@ -710,6 +710,7 @@ version = "0.1.0"
 name = "gaia-retro"
 version = "0.1.0"
 dependencies = [
+ "gaia-core",
  "libc",
 ]
 
