@@ -69,6 +69,16 @@ pub enum TextKey {
     ProfileGuest,
     SettingsLang,
     SettingsHdmiBrand,
+    HomeVideos,
+    HomeGames,
+    HomeModules,
+    HomeSettings,
+    HomeAppointments,
+    HomeWeatherPrefix,
+    HomeIndoor,
+    HomeNetwork,
+    HomeOnline,
+    HomeOffline,
 }
 
 #[inline]
@@ -140,6 +150,26 @@ pub const fn tr(lang: Lang, key: TextKey) -> &'static str {
         (Lang::En, TextKey::SettingsLang) => "Language",
         (Lang::Fr, TextKey::SettingsHdmiBrand) => "Profil HDMI TV",
         (Lang::En, TextKey::SettingsHdmiBrand) => "TV HDMI Profile",
+        (Lang::Fr, TextKey::HomeVideos) => "Vidéos",
+        (Lang::En, TextKey::HomeVideos) => "Videos",
+        (Lang::Fr, TextKey::HomeGames) => "Jeux",
+        (Lang::En, TextKey::HomeGames) => "Games",
+        (Lang::Fr, TextKey::HomeModules) => "Modules",
+        (Lang::En, TextKey::HomeModules) => "Modules",
+        (Lang::Fr, TextKey::HomeSettings) => "Paramètres",
+        (Lang::En, TextKey::HomeSettings) => "Settings",
+        (Lang::Fr, TextKey::HomeAppointments) => "Rendez-vous",
+        (Lang::En, TextKey::HomeAppointments) => "Events",
+        (Lang::Fr, TextKey::HomeWeatherPrefix) => "Météo",
+        (Lang::En, TextKey::HomeWeatherPrefix) => "Weather",
+        (Lang::Fr, TextKey::HomeIndoor) => "Maison",
+        (Lang::En, TextKey::HomeIndoor) => "Home",
+        (Lang::Fr, TextKey::HomeNetwork) => "Réseau",
+        (Lang::En, TextKey::HomeNetwork) => "Network",
+        (Lang::Fr, TextKey::HomeOnline) => "Connecté",
+        (Lang::En, TextKey::HomeOnline) => "Online",
+        (Lang::Fr, TextKey::HomeOffline) => "Hors ligne",
+        (Lang::En, TextKey::HomeOffline) => "Offline",
     }
 }
 
@@ -162,5 +192,13 @@ mod tests {
         assert_eq!(tr(Lang::En, TextKey::TileGames), "GAMES");
         assert_eq!(tr(Lang::Fr, TextKey::TileSettings), "REGLAGES");
         assert_eq!(tr(Lang::En, TextKey::TileSettings), "SETTINGS");
+        assert_eq!(tr(Lang::Fr, TextKey::HomeVideos), "Vidéos");
+        assert_eq!(tr(Lang::En, TextKey::HomeVideos), "Videos");
+        assert_eq!(tr(Lang::Fr, TextKey::HomeSettings), "Paramètres");
+        assert_eq!(tr(Lang::En, TextKey::HomeSettings), "Settings");
+        assert_eq!(tr(Lang::Fr, TextKey::HomeAppointments), "Rendez-vous");
+        assert_eq!(tr(Lang::En, TextKey::HomeAppointments), "Events");
+        assert_eq!(tr(Lang::Fr, TextKey::HomeOnline), "Connecté");
+        assert_eq!(tr(Lang::En, TextKey::HomeOnline), "Online");
     }
 }

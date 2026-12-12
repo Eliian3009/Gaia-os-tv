@@ -2700,6 +2700,10 @@ fn read_postit_cached(t: f32) -> Option<String> {
 }
 
 fn read_now_playing_cached(t: f32) -> Option<String> {
+    if let Some(raop_np) = gaia_companion::raop::now_playing_text() {
+        NOW_PLAYING_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+        return Some(raop_np);
+    }
     static CACHE: std::sync::Mutex<(f32, Option<String>)> = std::sync::Mutex::new((-99.0, None));
     let Ok(mut g) = CACHE.try_lock() else { return None; };
     if (t - g.0).abs() >= 3.0 {
@@ -3618,7 +3622,7 @@ pub unsafe fn render_live_home_ui(
     // 0: Vidéos (carré 204×204)
     if !crate::tile_config::is_hidden(0) {
         let r = crate::tile_config::effective_rect(0);
-        let t0 = crate::tile_config::effective_title(0, "Vidéos");
+        let t0 = crate::tile_config::effective_title(0, gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeVideos));
         fonts.queue_text(&t0, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         fonts.queue_text("6", (r.x + r.w - 28.0) * sx, (r.y + 12.0) * sy, 18.0 * sy, vp_w, vp_h, [0.45, 0.85, 1.0, 0.95]);
     }
@@ -3626,7 +3630,7 @@ pub unsafe fn render_live_home_ui(
     // 1: Jeux (carré 204×204)
     if !crate::tile_config::is_hidden(1) {
         let r = crate::tile_config::effective_rect(1);
-        let t1 = crate::tile_config::effective_title(1, "Jeux");
+        let t1 = crate::tile_config::effective_title(1, gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeGames));
         let cnt = crate::app_grid::detected_compatible_games().len();
         let mut cnt_buf = [0u8; 16];
         let cnt_txt = fmt_stack_str(&mut cnt_buf, format_args!("{}", cnt));
@@ -3714,7 +3718,15 @@ pub unsafe fn render_live_home_ui(
 
         // En-tête bas : Rendez-vous & compte aligné à droite
         let rdv_x0 = x0 + 22.0 * sx;
-        fonts.queue_text("Rendez-vous", rdv_x0, y0 + 318.0 * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+        fonts.queue_text(
+            gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeAppointments),
+            rdv_x0,
+            y0 + 318.0 * sy,
+            23.0 * sy,
+            vp_w,
+            vp_h,
+            [1.0, 1.0, 1.0, 0.99],
+        );
         let email_cfg = crate::accounts::summary_label();
         let email_txt = email_cfg.as_str();
         let email_w = fonts.measure_text(email_txt, 14.0 * sy);
@@ -3751,7 +3763,12 @@ pub unsafe fn render_live_home_ui(
         let mut wx_hdr = StackBuf::<48>::new();
         {
             use core::fmt::Write;
-            let _ = write!(wx_hdr, "Météo {}", crate::city_config::get().name());
+            let _ = write!(
+                wx_hdr,
+                "{} {}",
+                gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeWeatherPrefix),
+                crate::city_config::get().name()
+            );
         }
         fonts.queue_text(wx_hdr.as_str(), x0 + 22.0 * sx, y0 + 18.0 * sy, 26.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
 
@@ -3850,7 +3867,7 @@ pub unsafe fn render_live_home_ui(
     // 5: GAIA Modules (carré 204×204)
     if !crate::tile_config::is_hidden(5) {
         let r = crate::tile_config::effective_rect(5);
-        let t5 = crate::tile_config::effective_title(5, "Modules");
+        let t5 = crate::tile_config::effective_title(5, gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeModules));
         fonts.queue_text(&t5, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
 
         if let Some(ha_t) = read_ha_indoor_temp_cached(t) {
@@ -3859,11 +3876,12 @@ pub unsafe fn render_live_home_ui(
                 use core::fmt::Write;
                 let _ = write!(hbuf, "{:.1}°C", ha_t);
             }
-            fonts.queue_text("Maison", (r.x + 22.0) * sx, (r.y + 50.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+            fonts.queue_text(gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeIndoor), (r.x + 22.0) * sx, (r.y + 50.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
             fonts.queue_text(hbuf.as_str(), (r.x + 22.0) * sx, (r.y + 74.0) * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         } else {
             let ext_str = if weather.ready { weather.current_temp_text.as_str() } else { "--°C" };
-            fonts.queue_text("Québec", (r.x + 22.0) * sx, (r.y + 50.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
+            let city_cfg = crate::city_config::get();
+            fonts.queue_text(city_cfg.name(), (r.x + 22.0) * sx, (r.y + 50.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 0.85, 0.40, 0.98]);
             fonts.queue_text(ext_str, (r.x + 22.0) * sx, (r.y + 74.0) * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         }
 
@@ -3872,18 +3890,18 @@ pub unsafe fn render_live_home_ui(
         let (net_lbl, net_col) = if vst_m.state == crate::vpn_tunnel::VpnConnState::Connected {
             (vst_m.region.badge(), [0.35, 0.94, 0.72, 0.98])
         } else if online {
-            ("Connecté", [0.45, 0.95, 0.65, 0.98])
+            (gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeOnline), [0.45, 0.95, 0.65, 0.98])
         } else {
-            ("Hors ligne", [0.98, 0.52, 0.35, 0.95])
+            (gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeOffline), [0.98, 0.52, 0.35, 0.95])
         };
-        fonts.queue_text("Réseau", (r.x + 22.0) * sx, (r.y + 128.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeNetwork), (r.x + 22.0) * sx, (r.y + 128.0) * sy, 18.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         fonts.queue_text(net_lbl, (r.x + 22.0) * sx, (r.y + 152.0) * sy, 18.5 * sy, vp_w, vp_h, net_col);
     }
 
     // 6: Paramètres (carré 204×204)
     if !crate::tile_config::is_hidden(6) {
         let r = crate::tile_config::effective_rect(6);
-        let t6 = crate::tile_config::effective_title(6, "Paramètres");
+        let t6 = crate::tile_config::effective_title(6, gaia_core::i18n::t(gaia_core::i18n::TextKey::HomeSettings));
         fonts.queue_text(&t6, (r.x + 14.0) * sx, (r.y + 10.0) * sy, 23.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
         let res_tag = if vp_w >= 3800.0 { "4K" } else { "1080p" };
         let fps_live = crate::read_last_measured_fps();

@@ -72,8 +72,13 @@ pub fn fill_all_audio_samples(
     mod_state: &mut crate::mod_tracker::ModTrackerState,
 ) {
     let master_vol = get_master_volume();
+    let raop_active = gaia_audio::raop_pcm::is_raop_audio_active();
     if master_vol <= 0.0001 {
         out.fill(0.0);
+        if raop_active && !is_audio_muted() {
+            gaia_audio::raop_pcm::pop_raop_samples_add(out, 0.85);
+            crate::audio_spectrum::push_audio_spectrum_samples(out);
+        }
         return;
     }
 
@@ -113,6 +118,10 @@ pub fn fill_all_audio_samples(
     let total_gain = master_vol * breath_mod;
     if (total_gain - 1.0).abs() > 0.001 {
         apply_buffer_gain_simd(out, total_gain);
+    }
+
+    if raop_active {
+        gaia_audio::raop_pcm::pop_raop_samples_add(out, master_vol.max(0.25));
     }
 
     crate::room_acoustics::process_audio_dsp_inplace(out, dsp_state);

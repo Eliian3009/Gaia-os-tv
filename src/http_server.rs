@@ -288,6 +288,25 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     q.push_back(format!("AIRPLAY_SEEK:{:.2}", p));
                 }
             }
+            gaia_companion::airplay::AirPlayEvent::RaopPcm(pcm) => {
+                gaia_audio::raop_pcm::push_pcm16_be_stereo_44k1(&pcm);
+            }
+            gaia_companion::airplay::AirPlayEvent::RaopVolume(v) => {
+                gaia_audio::raop_pcm::set_raop_volume_linear(v);
+            }
+            gaia_companion::airplay::AirPlayEvent::RaopMeta { title, artist } => {
+                if !title.trim().is_empty() {
+                    let msg = if artist.trim().is_empty() {
+                        format!("[RAOP] {}", title.trim())
+                    } else {
+                        format!("[RAOP] {} - {}", artist.trim(), title.trim())
+                    };
+                    crate::notif_toast::push(&msg, crate::notif_toast::NotifKind::Info);
+                }
+            }
+            gaia_companion::airplay::AirPlayEvent::RaopFlush => {
+                gaia_audio::raop_pcm::clear_raop_buffer();
+            }
         }
     });
     std::thread::spawn(move || {
@@ -1289,6 +1308,15 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             }
             else if req_str.contains("GET /api/airplay/status") {
                 let json = gaia_companion::airplay::status_json();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/raop/status") {
+                let json = gaia_companion::raop::status_json();
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json

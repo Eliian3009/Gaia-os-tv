@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, `v2.2.0-dev` Lot 4, SHA-256 `d6780bb8cb2a4a3c8796346236fcd1a913a159f8a123a4af2be8477196312230`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, `v2.2.0-dev` Lot 5, SHA-256 `b9eb5b8fc2940041515baedea3b33145105edde03231976acc350b65b352a6e5`).
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning**.
-- `cargo test --workspace -- --test-threads=1` : **121/121 tests passés** (`51` + `18` + `15` + `32` + `5`).
+- `cargo test --workspace -- --test-threads=1` : **126/126 tests passés** (`51` + `20` + `18` + `32` + `5`).
 - `cargo check --target armv7-linux-androideabi --lib` : **0 erreur**.
 - APK release signé multi-ABI (`armeabi-v7a` + `arm64-v8a`) vérifié sur TCL TV (`versionCode 20100`, **0 crash/ANR**).
 
@@ -49,6 +49,11 @@
 - **WebRemote `:8080` complet** (`web_remote_html.rs`) : file de lecture média (`/api/queue*`), miniatures Save States (`/api/saves/thumb`), statut des packs 4K (`/api/themes/packs`), export/import 1-clic (`/api/backup/export` + `/api/backup/import`), sélecteur veille (`mp-ss` : Ardoise Washi / Horloge OLED / Diaporama Photos) et éditeur de règles locales (`/api/rules*`).
 - **Inspecteur Packs Thèmes 4K** (`http_server.rs`) : `scan_theme_pack_count` et route `GET /api/themes/packs` vérifiant les 3 dossiers `.ktx` et `slate_v1_1280x720.raw_rgba`.
 - **Script local multi-plateforme** (`scripts/verify_local.sh`) : résolution automatique `ANDROID_HOME` / `NDK_HOME` sous MSYS/Windows.
+
+### ✨ Ajouts `v2.2.0-dev` — Lot 5 (AirPlay Audio RAOP vers AAudio & i18n FR/EN HUD)
+- **Tampon circulaire RAOP sans verrou** (`crates/gaia-audio/src/raop_pcm.rs`) : décodage PCM 16-bit big-endian stéréo 44.1 kHz, rééchantillonnage 48 kHz et mixage lock-free dans `src/audio.rs` (`fill_all_audio_samples`).
+- **Serveur RTSP/RTP RAOP & DMAP** (`crates/gaia-companion/src/raop.rs`, `airplay.rs`, `http_server.rs`) : prise en charge `OPTIONS`, `ANNOUNCE`, `SETUP` (UDP RTP payload type 96), `RECORD`, `SET_PARAMETER` (DMAP `minm`/`asar`/`asal` + volume dB), `FLUSH`, `TEARDOWN`, affichage *Now Playing* et route `GET /api/raop/status`.
+- **Internationalisation live FR / EN du HUD** (`i18n.rs`, `renderer.rs`) : traduction dynamique des tuiles `Vidéos`/`Videos`, `Jeux`/`Games`, `Modules`, `Paramètres`/`Settings`, `Rendez-vous`/`Events`, `Météo`/`Weather` et réseau/ville dans `Modules`.
 
 ---
 

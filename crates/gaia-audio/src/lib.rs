@@ -9,4 +9,5 @@ pub mod content_dsp;
 pub mod generative_music;
 pub mod karplus;
 pub mod mod_tracker;
+pub mod raop_pcm;
 pub mod room_acoustics;

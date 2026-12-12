@@ -295,6 +295,10 @@ pub enum AirPlayEvent {
     Rate(f32),
     Seek(f32),
     Stop,
+    RaopPcm(Vec<u8>),
+    RaopVolume(f32),
+    RaopMeta { title: String, artist: String },
+    RaopFlush,
 }
 
 /// Démarre le serveur AirPlay (`:7000` ou fallback `:7100`/`:7001`/`:7200`) en arrière-plan.
@@ -329,7 +333,7 @@ where
             let cb_c = cb.clone();
             ACTIVE_WORKERS.fetch_add(1, Ordering::Relaxed);
             std::thread::spawn(move || {
-                handle_airplay_client(stream, &dev_id, cb_c.as_ref());
+                handle_airplay_client(stream, &dev_id, cb_c);
                 ACTIVE_WORKERS.fetch_sub(1, Ordering::Relaxed);
             });
         }
@@ -347,9 +351,9 @@ fn send_http(s: &mut std::net::TcpStream, status: &str, ctype: &str, body: &[u8]
     }
 }
 
-fn handle_airplay_client<F>(mut s: std::net::TcpStream, device_id: &str, on_event: &F)
+fn handle_airplay_client<F>(mut s: std::net::TcpStream, device_id: &str, on_event: std::sync::Arc<F>)
 where
-    F: Fn(AirPlayEvent),
+    F: Fn(AirPlayEvent) + Send + Sync + 'static,
 {
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let mut head = [0u8; 8192];
@@ -361,6 +365,10 @@ where
     }
     let req_str = String::from_utf8_lossy(&head[..n]);
     let first_line = req_str.lines().next().unwrap_or("");
+    if crate::raop::is_rtsp_request(first_line) {
+        crate::raop::handle_rtsp_session(&mut s, &head[..n], on_event);
+        return;
+    }
     let hdr_end = head[..n].windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4).unwrap_or(n);
     let content_len = req_str
         .lines()
