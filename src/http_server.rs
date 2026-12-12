@@ -194,33 +194,69 @@ pub fn scan_theme_pack_count(dir: &std::path::Path) -> (usize, u64) {
     (count, bytes)
 }
 
-pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
+pub fn has_valid_pin_credential(expected: &str, req_str: &str) -> bool {
     let exp = expected.trim();
     if exp.is_empty() {
         return true;
     }
-    // Routes lecture seule (page d'accueil, health, SSE) restent accessibles pour afficher l'invite
     let first_line = req_str.lines().next().unwrap_or("");
-    if !is_mutating_request(first_line) {
-        return true;
-    }
-    if first_line.contains(&format!("pin={}", exp)) {
-        return true;
-    }
-    for line in req_str.lines() {
-        if let Some(rest) = line.strip_prefix("X-Gaia-Pin:").or_else(|| line.strip_prefix("x-gaia-pin:")) {
-            if rest.trim() == exp {
-                return true;
-            }
-        }
-    }
     if let Some(pos) = first_line.find("pin=") {
         let val = first_line[pos + 4..].split(['&', ' ']).next().unwrap_or("");
         if val == exp {
             return true;
         }
     }
+    for line in req_str.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            let kl = k.trim();
+            if kl.eq_ignore_ascii_case("x-gaia-pin") && v.trim() == exp {
+                return true;
+            }
+            if kl.eq_ignore_ascii_case("cookie") {
+                for part in v.split(';') {
+                    if let Some((ck, cv)) = part.trim().split_once('=') {
+                        if ck.trim() == "gaia_pin" && cv.trim() == exp {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
     false
+}
+
+pub fn extract_pin_from_auth_body(body: &str) -> String {
+    let trimmed = body.trim();
+    if let Some(idx) = trimmed.find("\"pin\"") {
+        let after = &trimmed[idx + 5..];
+        if let Some((_, val_part)) = after.split_once(':') {
+            let v = val_part.trim_start().trim_start_matches('"');
+            let token = v.split(['"', ',', '}', '\r', '\n']).next().unwrap_or("");
+            return token.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect();
+        }
+    }
+    if let Some(idx) = trimmed.find("pin=") {
+        let val = trimmed[idx + 4..].split(['&', ' ', '\r', '\n']).next().unwrap_or("");
+        return val.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect();
+    }
+    trimmed.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect()
+}
+
+pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
+    let exp = expected.trim();
+    if exp.is_empty() {
+        return true;
+    }
+    // Routes lecture seule et login/logout restent accessibles
+    let first_line = req_str.lines().next().unwrap_or("");
+    if !is_mutating_request(first_line)
+        || first_line.starts_with("POST /api/auth/login")
+        || first_line.starts_with("POST /api/auth/logout")
+    {
+        return true;
+    }
+    has_valid_pin_credential(exp, req_str)
 }
 
 #[cfg(target_os = "android")]
@@ -335,17 +371,16 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
             let mut req = [0u8; 4096];
             let mut n = s.read(&mut req).unwrap_or(0);
             if n > 0 && n < req.len() {
-                if let Ok(hdr) = std::str::from_utf8(&req[..n]) {
-                    if let Some(h_end) = hdr.find("\r\n\r\n") {
-                        if hdr.starts_with("POST ") && hdr[h_end + 4..].trim().is_empty() {
-                            if let Ok(extra) = s.read(&mut req[n..]) {
-                                n += extra;
-                            }
+                if let Some(h_end) = req[..n].windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4) {
+                    if req[..n].starts_with(b"POST ") && req[h_end..n].iter().all(|b| b.is_ascii_whitespace()) {
+                        if let Ok(extra) = s.read(&mut req[n..]) {
+                            n += extra;
                         }
                     }
                 }
             }
-            let req_str = std::str::from_utf8(&req[..n]).unwrap_or("");
+            let req_cow = String::from_utf8_lossy(&req[..n]);
+            let req_str = req_cow.as_ref();
             LAN_CLIENT_HITS.fetch_add(1, Ordering::Relaxed);
             REAL_AUDIO_RMS_MILLI.store(650, Ordering::Relaxed);
 
@@ -389,6 +424,51 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let json = format!("{{\"ok\":{},\"pin_enabled\":{}}}", ok, !raw_val.is_empty());
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            if req_str.contains("GET /api/auth/status") {
+                let pin = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt").unwrap_or_default();
+                let exp = pin.trim();
+                let pin_enabled = !exp.is_empty();
+                let authenticated = if pin_enabled { has_valid_pin_credential(exp, req_str) } else { true };
+                let json = format!("{{\"pin_enabled\":{},\"authenticated\":{}}}", pin_enabled, authenticated);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            if req_str.contains("POST /api/auth/login") {
+                let body = req_str.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+                let provided = extract_pin_from_auth_body(body);
+                let pin = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt").unwrap_or_default();
+                let exp = pin.trim();
+                let valid = exp.is_empty() || provided == exp;
+                let resp = if valid {
+                    let json = "{\"ok\":true,\"authenticated\":true}";
+                    let cookie_val = if exp.is_empty() { provided.as_str() } else { exp };
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: gaia_pin={}; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        cookie_val, json.len(), json
+                    )
+                } else {
+                    let json = "{\"ok\":false,\"error\":\"PIN invalide\"}";
+                    format!(
+                        "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        json.len(), json
+                    )
+                };
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            if req_str.contains("POST /api/auth/logout") {
+                let json = "{\"ok\":true,\"authenticated\":false}";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: gaia_pin=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
@@ -1101,13 +1181,20 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                         let _ = std::fs::create_dir_all(dir);
                         let dest = format!("{}/{}", dir, clean_name);
                         match std::fs::write(&dest, &final_bytes) {
-                            Ok(()) => (
-                                "200 OK",
-                                format!(
-                                    "{{\"ok\":true,\"kind\":\"{:?}\",\"path\":\"{}\",\"exif_scrubbed\":{},\"bytes\":{}}}",
-                                    kind, dest, exif_scrubbed, final_bytes.len()
-                                ),
-                            ),
+                            Ok(()) => {
+                                if kind == gaia_companion::local_drop::DropKind::Image {
+                                    if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
+                                        q.push_back(format!("PREP_PHOTO:{}", dest));
+                                    }
+                                }
+                                (
+                                    "200 OK",
+                                    format!(
+                                        "{{\"ok\":true,\"kind\":\"{:?}\",\"path\":\"{}\",\"exif_scrubbed\":{},\"bytes\":{}}}",
+                                        kind, dest, exif_scrubbed, final_bytes.len()
+                                    ),
+                                )
+                            }
                             Err(e) => ("500 Internal Server Error", format!("{{\"ok\":false,\"error\":\"{}\"}}", e)),
                         }
                     }
@@ -1322,6 +1409,24 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+            else if req_str.contains("GET /api/raop/artwork") {
+                if let Some((mime, data)) = gaia_companion::raop::get_artwork() {
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        mime, data.len()
+                    );
+                    let _ = s.write_all(hdr.as_bytes());
+                    let _ = s.write_all(&data);
+                } else {
+                    let json = "{\"ok\":false,\"error\":\"no_artwork\"}";
+                    let resp = format!(
+                        "HTTP/1.1 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        json.len(), json
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                }
                 return;
             }
             else if req_str.contains("GET /api/airplay/stop") {
@@ -2965,8 +3070,13 @@ mod tests {
         assert!(verify_pin_match("1234", "GET /api/telemetry HTTP/1.1\r\n\r\n"));
         assert!(!verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\n\r\n"));
         assert!(verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\nX-Gaia-Pin: 1234\r\n\r\n"));
+        assert!(verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\nCookie: foo=bar; gaia_pin=1234\r\n\r\n"));
+        assert!(!verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\nCookie: gaia_pin=9999\r\n\r\n"));
+        assert!(verify_pin_match("1234", "POST /api/auth/login HTTP/1.1\r\n\r\n{\"pin\":\"1234\"}"));
         assert!(verify_pin_match("1234", "GET /convar?set=gaia_blackout&val=1&pin=1234 HTTP/1.1\r\n\r\n"));
         assert!(!verify_pin_match("1234", "GET /convar?set=gaia_blackout&val=1 HTTP/1.1\r\n\r\n"));
+        assert_eq!(extract_pin_from_auth_body(r#"{"pin":"4821"}"#), "4821");
+        assert_eq!(extract_pin_from_auth_body("pin=1234&extra=1"), "1234");
     }
 
     #[test]

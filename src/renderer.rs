@@ -5693,13 +5693,13 @@ void main() {
     })
 }
 
-unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
+unsafe fn draw_fullscreen_rgba_tex(gl: &glow::Context, tex: glow::Texture) {
     let pipe = ensure_washi_pipe(gl);
     gl.disable(glow::BLEND);
     gl.disable(glow::DEPTH_TEST);
     gl.use_program(Some(pipe.prog));
     gl.active_texture(glow::TEXTURE0);
-    gl.bind_texture(glow::TEXTURE_2D, Some(pipe.tex));
+    gl.bind_texture(glow::TEXTURE_2D, Some(tex));
     if let Some(ref loc) = pipe.u_tex {
         gl.uniform_1_i32(Some(loc), 0);
     }
@@ -5708,6 +5708,79 @@ unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
     }
     gl.bind_vertex_array(Some(pipe.vao));
     gl.draw_arrays(glow::TRIANGLES, 0, 6);
+}
+
+unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
+    let pipe = ensure_washi_pipe(gl);
+    draw_fullscreen_rgba_tex(gl, pipe.tex);
+}
+
+struct SlideshowTexCache {
+    tex: glow::Texture,
+    loaded_path: String,
+}
+
+static SLIDESHOW_TEX: std::sync::OnceLock<std::sync::Mutex<Option<SlideshowTexCache>>> = std::sync::OnceLock::new();
+
+unsafe fn draw_slideshow_photo_rgba(gl: &glow::Context, raw_path: &str) -> bool {
+    const EXPECTED_BYTES: usize = 1280 * 720 * 4;
+    let lock = SLIDESHOW_TEX.get_or_init(|| std::sync::Mutex::new(None));
+    let Ok(mut guard) = lock.try_lock() else {
+        return false;
+    };
+    if guard.is_none() {
+        let Ok(tex) = gl.create_texture() else {
+            return false;
+        };
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            1280,
+            720,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            None,
+        );
+        *guard = Some(SlideshowTexCache {
+            tex,
+            loaded_path: String::new(),
+        });
+    }
+    let Some(cache) = guard.as_mut() else {
+        return false;
+    };
+    if cache.loaded_path != raw_path {
+        let Ok(bytes) = std::fs::read(raw_path) else {
+            return false;
+        };
+        if bytes.len() != EXPECTED_BYTES {
+            return false;
+        }
+        gl.bind_texture(glow::TEXTURE_2D, Some(cache.tex));
+        gl.tex_sub_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            0,
+            0,
+            1280,
+            720,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(&bytes),
+        );
+        cache.loaded_path = raw_path.to_string();
+    }
+    let tex = cache.tex;
+    drop(guard);
+    draw_fullscreen_rgba_tex(gl, tex);
+    true
 }
 
 unsafe fn draw_washi_rounded_card(
@@ -5816,12 +5889,32 @@ where
     }
 
     if mprefs_ss.screensaver_mode == gaia_core::module_prefs::ScreensaverMode::PhotoSlideshow {
-        static PHOTO_CACHE: std::sync::OnceLock<std::sync::Mutex<(f32, Vec<String>)>> = std::sync::OnceLock::new();
+        type PhotoCacheList = Vec<(String, Option<String>)>;
+        static PHOTO_CACHE: std::sync::OnceLock<std::sync::Mutex<(f32, PhotoCacheList)>> = std::sync::OnceLock::new();
         let cache = PHOTO_CACHE.get_or_init(|| std::sync::Mutex::new((-20.0, Vec::new())));
         let current_photo = cache.try_lock().ok().and_then(|mut guard| {
             if (time_sec - guard.0).abs() >= 10.0 {
                 guard.0 = time_sec;
                 guard.1.clear();
+                let mut seen_stems = std::collections::HashSet::new();
+                if let Ok(rd) = std::fs::read_dir("/data/data/org.gaiatv.gaia/files/photos") {
+                    for ent in rd.flatten() {
+                        if guard.1.len() >= 32 {
+                            break;
+                        }
+                        let path = ent.path();
+                        if !path.is_file() {
+                            continue;
+                        }
+                        let name = ent.file_name().to_string_lossy().to_string();
+                        if let Some(stem) = name.strip_suffix(".raw_rgba") {
+                            if ent.metadata().map(|m| m.len()).unwrap_or(0) == 1280 * 720 * 4 {
+                                seen_stems.insert(stem.to_ascii_lowercase());
+                                guard.1.push((stem.to_string(), Some(path.to_string_lossy().to_string())));
+                            }
+                        }
+                    }
+                }
                 for dir in ["/sdcard/Pictures/GAIA", "/data/data/org.gaiatv.gaia/files/photos"] {
                     if let Ok(rd) = std::fs::read_dir(dir) {
                         for ent in rd.flatten() {
@@ -5833,32 +5926,52 @@ where
                             if (low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".png"))
                                 && ent.path().is_file()
                             {
-                                guard.1.push(name);
+                                let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name);
+                                if !seen_stems.contains(&stem.to_ascii_lowercase()) {
+                                    guard.1.push((name, None));
+                                }
                             }
                         }
                     }
                 }
+                guard.1.sort_by(|a, b| a.0.cmp(&b.0));
             }
             if guard.1.is_empty() {
                 None
             } else {
                 let idx = ((time_sec.max(0.0) / 12.0) as usize) % guard.1.len();
-                Some((guard.1[idx].clone(), idx + 1, guard.1.len()))
+                Some((guard.1[idx].0.clone(), guard.1[idx].1.clone(), idx + 1, guard.1.len()))
             }
         });
-        if let Some((photo_name, idx_1, total)) = current_photo {
+        if let Some((photo_name, raw_rgba_opt, idx_1, total)) = current_photo {
+            let drew_tex = raw_rgba_opt
+                .as_deref()
+                .map(|p| draw_slideshow_photo_rgba(gl, p))
+                .unwrap_or(false);
             gl.enable(glow::BLEND);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-            batcher.begin();
-            batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.02, 0.025, 0.035, 1.0]);
-            batcher.push_px_quad(120.0, 120.0, vp_w - 240.0, vp_h - 240.0, vp_w, vp_h, [0.05, 0.065, 0.088, 0.95]);
-            batcher.push_px_quad(120.0, 120.0, vp_w - 240.0, 3.0, vp_w, vp_h, [0.35, 0.78, 0.95, 0.70]);
-            batcher.flush(gl);
+            if drew_tex {
+                batcher.begin();
+                batcher.push_px_quad(0.0, vp_h - 148.0, vp_w, 148.0, vp_w, vp_h, [0.02, 0.025, 0.035, 0.64]);
+                batcher.push_px_quad(0.0, vp_h - 148.0, vp_w, 2.0, vp_w, vp_h, [0.35, 0.78, 0.95, 0.70]);
+                batcher.flush(gl);
 
-            draw_text_fn(header.clock.as_str(), 150.0, 150.0, 2.2, [0.95, 0.96, 0.98, 0.96]);
-            draw_text_fn(header.date.as_str(), 150.0, 224.0, 1.0, [0.80, 0.84, 0.92, 0.88]);
-            let label = format!("DIAPORAMA ({}/{}) · {}", idx_1, total, photo_name);
-            draw_text_fn(&label, 150.0, vp_h - 190.0, 0.95, [0.55, 0.85, 0.98, 0.90]);
+                draw_text_fn(header.clock.as_str(), 72.0, vp_h - 122.0, 2.0, [0.96, 0.97, 0.99, 0.96]);
+                draw_text_fn(header.date.as_str(), 330.0, vp_h - 108.0, 0.95, [0.85, 0.89, 0.95, 0.90]);
+                let label = format!("DIAPORAMA ({}/{}) · {}", idx_1, total, photo_name);
+                draw_text_fn(&label, 330.0, vp_h - 62.0, 0.92, [0.55, 0.85, 0.98, 0.92]);
+            } else {
+                batcher.begin();
+                batcher.push_px_quad(0.0, 0.0, vp_w, vp_h, vp_w, vp_h, [0.02, 0.025, 0.035, 1.0]);
+                batcher.push_px_quad(120.0, 120.0, vp_w - 240.0, vp_h - 240.0, vp_w, vp_h, [0.05, 0.065, 0.088, 0.95]);
+                batcher.push_px_quad(120.0, 120.0, vp_w - 240.0, 3.0, vp_w, vp_h, [0.35, 0.78, 0.95, 0.70]);
+                batcher.flush(gl);
+
+                draw_text_fn(header.clock.as_str(), 150.0, 150.0, 2.2, [0.95, 0.96, 0.98, 0.96]);
+                draw_text_fn(header.date.as_str(), 150.0, 224.0, 1.0, [0.80, 0.84, 0.92, 0.88]);
+                let label = format!("DIAPORAMA ({}/{}) · {}", idx_1, total, photo_name);
+                draw_text_fn(&label, 150.0, vp_h - 190.0, 0.95, [0.55, 0.85, 0.98, 0.90]);
+            }
             return true;
         }
     }

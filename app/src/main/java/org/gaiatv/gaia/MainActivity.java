@@ -1639,6 +1639,7 @@ public class MainActivity extends NativeActivity {
                 }
             } else if (rawCmd.startsWith("AIRPLAY_PHOTO:")) {
                 final String path = rawCmd.substring(14).trim();
+                preparePhotoForScreensaver(path);
                 mainHandler.post(() -> {
                     try {
                         if (airplayActiveDialog != null && airplayActiveDialog.isShowing()) {
@@ -1664,6 +1665,9 @@ public class MainActivity extends NativeActivity {
                         Log.w(TAG, "GAIA-AIRPLAY-PHOTO err: " + e.getMessage());
                     }
                 });
+            } else if (rawCmd.startsWith("PREP_PHOTO:")) {
+                final String path = rawCmd.substring(11).trim();
+                preparePhotoForScreensaver(path);
             } else if (rawCmd.startsWith("AIRPLAY_RATE:")) {
                 try {
                     final float r = Float.parseFloat(rawCmd.substring(13).trim());
@@ -2163,6 +2167,69 @@ public class MainActivity extends NativeActivity {
                 android.util.Log.e("GAIA", "GAIA-PLAYSTORE-FALLBACK echec pour " + pkg + " : " + e2.getMessage());
             }
         }
+    }
+
+    private void preparePhotoForScreensaver(final String srcPath) {
+        if (srcPath == null || srcPath.isEmpty()) return;
+        gaiaIoExecutor.execute(() -> {
+            android.graphics.Bitmap bmp = null;
+            android.graphics.Bitmap scaled = null;
+            try {
+                java.io.File src = new java.io.File(srcPath);
+                if (!src.isFile()) return;
+                bmp = android.graphics.BitmapFactory.decodeFile(srcPath);
+                if (bmp == null || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) return;
+
+                final int targetW = 1280;
+                final int targetH = 720;
+                scaled = android.graphics.Bitmap.createBitmap(targetW, targetH, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas canvas = new android.graphics.Canvas(scaled);
+                canvas.drawColor(android.graphics.Color.BLACK);
+
+                float srcW = bmp.getWidth();
+                float srcH = bmp.getHeight();
+                float scale = Math.max(targetW / srcW, targetH / srcH);
+                float cropW = targetW / scale;
+                float cropH = targetH / scale;
+                int left = Math.max(0, Math.round((srcW - cropW) * 0.5f));
+                int top = Math.max(0, Math.round((srcH - cropH) * 0.5f));
+                android.graphics.Rect srcRect = new android.graphics.Rect(
+                        left, top,
+                        Math.min(bmp.getWidth(), left + Math.round(cropW)),
+                        Math.min(bmp.getHeight(), top + Math.round(cropH)));
+                android.graphics.Rect dstRect = new android.graphics.Rect(0, 0, targetW, targetH);
+                android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+                canvas.drawBitmap(bmp, srcRect, dstRect, paint);
+
+                java.nio.ByteBuffer bb = java.nio.ByteBuffer.allocate(targetW * targetH * 4);
+                scaled.copyPixelsToBuffer(bb);
+
+                java.io.File outDir = new java.io.File(getFilesDir(), "photos");
+                if (!outDir.exists()) outDir.mkdirs();
+                java.io.File[] existing = outDir.listFiles((d, nm) -> nm.endsWith(".raw_rgba"));
+                String base = src.getName();
+                int dot = base.lastIndexOf('.');
+                if (dot > 0) base = base.substring(0, dot);
+                base = base.replaceAll("[^a-zA-Z0-9._-]", "_");
+                if (base.isEmpty()) base = "photo";
+                if (existing != null && existing.length >= 32) {
+                    java.io.File target = new java.io.File(outDir, base + ".raw_rgba");
+                    if (!target.exists()) return;
+                }
+                java.io.File tmp = new java.io.File(outDir, base + ".raw_rgba.tmp");
+                java.io.File dst = new java.io.File(outDir, base + ".raw_rgba");
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                    fos.write(bb.array());
+                }
+                tmp.renameTo(dst);
+                Log.i(TAG, "GAIA-PREP-PHOTO -> " + dst.getAbsolutePath());
+            } catch (Throwable e) {
+                Log.w(TAG, "GAIA-PREP-PHOTO err: " + e.getMessage());
+            } finally {
+                if (scaled != null && !scaled.isRecycled()) scaled.recycle();
+                if (bmp != null && !bmp.isRecycled()) bmp.recycle();
+            }
+        });
     }
 
     private void openNetworkSettings() {

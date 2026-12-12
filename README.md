@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **111/111 passés** (`46 + 18 + 12 + 31 + 4`) · PSS mesuré sur TV : **103 269 Ko (~100,8 Mo)**.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **129/129 passés** (`51 + 20 + 20 + 33 + 5`) · Release APK multi-ABI (`2.2.0 / 20200`) : `dist/app-release.apk`.
 
 ---
 
@@ -84,12 +84,12 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 |---|---|
 | Modules Rust actifs | **76 déclarés**, 77 fichiers `.rs`, ~34 000 lignes |
 | `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** |
-| `cargo test --workspace` | **93/93 passés**, 0 échec (`45 + 16 + 3 + 26 + 3`) |
-| Nouveaux modules (`gaia-core` / `companion`) | **`i18n` (FR/EN)**, **`onboarding`**, **`dev_console` (Konami)**, **`stutter_guard`**, **`upnp_dlna`** |
-| Endpoints `:8080` récents | `/api/prefs`, `/api/cast` (+ PWA `share_target`), `/api/dlna`, `/api/diag`, `/diag`, `/gamepad` |
-| Build release / APK | `BUILD SUCCESSFUL` (`build_and_deploy.ps1`) |
-| Stabilité FFI | **20/20 cycles** `am force-stop` + `am start`, 0 `GAIA PANIC FFI` |
-| PSS mesuré sur TV | **103 269 Ko (~100,8 Mo)** (`Native` 9,7 Mo · `Graphics` 60,5 Mo) |
+| `cargo test --workspace -- --test-threads=1` | **129/129 passés**, 0 échec (`51 + 20 + 20 + 33 + 5`) |
+| Nouveaux modules (`gaia-core` / `companion` / `audio`) | **`raop` + `raop_pcm`**, **`i18n` (FR/EN)**, **`onboarding`**, **`dev_console`**, **`stutter_guard`**, **`upnp_dlna`** |
+| Endpoints `:8080` récents | `/api/auth/{status,login,logout}`, `/api/raop/{status,artwork}`, `/api/queue*`, `/api/rules*`, `/api/saves/thumb`, `/api/themes/packs`, `/api/backup/{export,import}` |
+| Build release / APK | `BUILD SUCCESSFUL` (`cargo ndk` multi-ABI + `sign_release.ps1` -> `dist/app-release.apk`) |
+| Stabilité FFI | **20/20 cycles** `am force-stop` + `am start`, 0 `GAIA PANIC FFI` (`docs/PROTOCOLE_TV_2.2.0.md`) |
+| PSS mesuré sur TV | **114 927 / 114 706 Ko** stabilisé en contexte propre (pic initial KTX 137 105 Ko) |
 | Latence D-Pad | **~45 ms** (33–53 ms, `ViewRootImpl` → `GAIA-RUST-KEY`) |
 | Thème & Cycle Solaire | **Dan Da Dan V2** actif, 52/52 KTX chargés et synchronisés sur `hour_f` |
 | VPN WireGuard natif | **`boringtun` + `GaiaVpnService`** (`CA \| FR` switch), changement d'IP réel vérifié |

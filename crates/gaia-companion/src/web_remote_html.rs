@@ -85,10 +85,10 @@ pub fn render_remote_page(
                   <div class='oled-sub'><span><b>{}</b> · {}</span><span>{}</span></div>\
                 </div>\
                 <div class='tabs'>\
-                  <button class='tab active' onclick=\"switchTab('t-remote',this)\">🎛️ Remote</button>\
-                  <button class='tab' onclick=\"switchTab('t-games',this)\">🎮 Jeux</button>\
-                  <button class='tab' onclick=\"switchTab('t-mods',this)\">🧩 Modules</button>\
-                  <button class='tab' onclick=\"switchTab('t-sys',this)\">⚙️ Réglages</button>\
+                  <button id='tab-remote' class='tab active' onclick=\"switchTab('t-remote',this)\">🎛️ Remote</button>\
+                  <button id='tab-games' class='tab' onclick=\"switchTab('t-games',this)\">🎮 Jeux</button>\
+                  <button id='tab-mods' class='tab' onclick=\"switchTab('t-mods',this)\">🧩 Modules</button>\
+                  <button id='tab-sys' class='tab' onclick=\"switchTab('t-sys',this)\">⚙️ Réglages</button>\
                 </div>\
                 <div id='t-remote' class='pane active'>\
                   <div class='wheel-wrap'>\
@@ -265,7 +265,8 @@ pub fn render_remote_page(
                   </div>\
                   <div class='sec'><span>AirPlay, Calibration &amp; Kiosque</span><button class='mini-off' onclick='loadAirplayKiosk()'>Actualiser</button></div>\
                   <div class='card'>\
-                    <div class='tip' id='apstat' style='margin-bottom:8px'>AirPlay : chargement...</div>\
+                    <div class='tip' id='apstat' style='margin-bottom:4px'>AirPlay : chargement...</div>\
+                    <div class='tip' id='raopstat' style='display:flex;align-items:center;gap:8px;margin-bottom:8px'>RAOP Audio : en attente</div>\
                     <div class='grid2' style='margin-bottom:8px'>\
                       <button class='pill' onclick='stopAirplay()'>⏹ Stop AirPlay</button>\
                       <button class='pill' id='kioskbtn' onclick='toggleKiosk()'>🔒 Kiosque : OFF</button>\
@@ -291,6 +292,12 @@ pub fn render_remote_page(
                       <button class='pill' style='padding:6px 10px' onclick='loadCastHist()'>📜</button>\
                     </div>\
                     <div id='casthist' class='tip' style='margin-top:6px'></div>\
+                    <div style='display:flex;gap:6px;align-items:center;margin-top:8px'>\
+                      <input id='pin_in' class='search' type='password' placeholder='PIN session (cookie HttpOnly)' style='margin:0;flex:1'>\
+                      <button class='pill' style='padding:6px 10px' onclick='pinLogin()'>🔓</button>\
+                      <button class='pill' style='padding:6px 10px' onclick='pinLogout()'>🔒</button>\
+                    </div>\
+                    <div id='authstat' class='tip' style='margin-top:4px'></div>\
                   </div>\
                   <div class='sec'><span>Home Assistant &amp; Domotique</span></div>\
                   <div class='card'>\
@@ -474,13 +481,17 @@ pub fn render_remote_page(
                 function toggleModPref(k,el){{var next=!el.classList.contains('on');var val=k==='unit'?(next?'f':'c'):(next?'1':'0');fetch('/api/module_prefs/set?'+k+'='+val).then(function(){{toast('Paramètre mis à jour ✓');loadModPrefs();}});}}\
                 function setSolarMode(v){{fetch('/api/module_prefs/set?solar='+v).then(function(){{toast('Cycle solaire mis à jour ✓');loadModPrefs();}});}}\
                 function setSsMode(v){{fetch('/api/module_prefs/set?ss='+v).then(function(){{toast('Mode veille mis à jour ✓');loadModPrefs();}});}}\
-                function loadPrefs(){{fetch('/api/prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('lang-fr'),d.lang==='fr');setBtnState(document.getElementById('lang-en'),d.lang==='en');var hb=document.getElementById('hdmibrand');if(hb&&d.hdmi_brand)hb.value=d.hdmi_brand;}}).catch(function(){{}});}}\
+                function applyUiLang(l){{var en=(l==='en');var tr=function(id,txt){{var e=document.getElementById(id);if(e)e.textContent=txt;}};tr('tab-remote',en?'🎛️ Remote':'🎛️ Remote');tr('tab-games',en?'🎮 Games':'🎮 Jeux');tr('tab-mods',en?'🧩 Modules':'🧩 Modules');tr('tab-sys',en?'⚙️ Settings':'⚙️ Réglages');}}\
+                function loadPrefs(){{fetch('/api/prefs').then(function(r){{return r.json();}}).then(function(d){{setBtnState(document.getElementById('lang-fr'),d.lang==='fr');setBtnState(document.getElementById('lang-en'),d.lang==='en');applyUiLang(d.lang);var hb=document.getElementById('hdmibrand');if(hb&&d.hdmi_brand)hb.value=d.hdmi_brand;}}).catch(function(){{}});}}\
                 function setLang(v){{fetch('/prefs/lang?v='+v).then(function(){{toast('Langue : '+v.toUpperCase()+' ✓');loadPrefs();}});}}\
                 function setHdmiBrand(b){{fetch('/prefs/hdmi?brand='+encodeURIComponent(b)).then(function(){{toast('HDMI : '+b+' ✓');}});}}\
                 function scanDlnaQuick(){{toast('Scan SSDP LAN...');fetch('/api/dlna').then(function(r){{return r.json();}}).then(function(d){{var arr=d.servers||[];var box=document.getElementById('dlnalist');if(!arr.length){{toast('Aucun serveur DLNA trouvé');if(box)box.innerHTML='';return;}}toast(arr.length+' serveur(s) DLNA ✓');if(box)box.innerHTML=arr.map(function(s){{return '<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"browseDlna(\\''+encodeURIComponent(s.location)+'\\',\\'0\\')\">📂 '+s.server.split(' ')[0]+'</button>';}}).join('');}}).catch(function(){{toast('Erreur scan DLNA');}});}}\
                 function browseDlna(uEnc,id){{fetch('/api/dlna/browse?url='+uEnc+'&id='+encodeURIComponent(id)).then(function(r){{return r.json();}}).then(function(d){{var box=document.getElementById('dlnalist');if(!box)return;var arr=d.items||[];if(!arr.length){{box.innerHTML='<div class=\"tip\">'+(d.error||'Dossier vide')+'</div>';return;}}box.innerHTML=arr.slice(0,20).map(function(it){{return it.is_container?('<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"browseDlna(\\''+uEnc+'\\',\\''+encodeURIComponent(it.url)+'\\')\">📁 '+it.title+'</button>'):('<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"cmd(\\'/api/cast?url='+encodeURIComponent(it.url)+'\\',\\'Cast DLNA\\')\">▶ '+it.title+'</button>');}}).join('');}});}}\
                 var _kioskOn=false;\
-                function loadAirplayKiosk(){{fetch('/api/airplay/status').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('apstat');if(el)el.textContent='AirPlay :'+(d.port||7100)+' · '+(d.playing?(d.kind+' actif'):'En attente');}}).catch(function(){{}});fetch('/api/kiosk/status').then(function(r){{return r.json();}}).then(function(d){{_kioskOn=!!d.kiosk;var b=document.getElementById('kioskbtn');if(b){{b.textContent='🔒 Kiosque : '+(_kioskOn?'ON':'OFF');b.classList.toggle('on',_kioskOn);}}}}).catch(function(){{}});fetch('/api/display/calibration').then(function(r){{return r.json();}}).then(function(d){{var ov=document.getElementById('ov_in'),fs=document.getElementById('fs_in');if(ov)ov.value=d.overscan_pct;if(fs)fs.value=d.font_scale;}}).catch(function(){{}});}}\
+                function loadAirplayKiosk(){{fetch('/api/airplay/status').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('apstat');if(el)el.textContent='AirPlay :'+(d.port||7100)+' · '+(d.playing?(d.kind+' actif'):'En attente');}}).catch(function(){{}});fetch('/api/raop/status').then(function(r){{return r.json();}}).then(function(d){{var rel=document.getElementById('raopstat');if(!rel)return;var txt=d.active?('RAOP '+d.codec+' · '+(d.artist?d.artist+' - ':'')+(d.title||'Actif')):('RAOP Audio : en attente ('+d.codec+')');var img=d.has_artwork?('<img src=\"/api/raop/artwork?t='+Date.now()+'\" style=\"width:36px;height:36px;border-radius:6px;object-fit:cover\">'):'';rel.innerHTML=img+'<span>'+txt+'</span>';}}).catch(function(){{}});fetch('/api/kiosk/status').then(function(r){{return r.json();}}).then(function(d){{_kioskOn=!!d.kiosk;var b=document.getElementById('kioskbtn');if(b){{b.textContent='🔒 Kiosque : '+(_kioskOn?'ON':'OFF');b.classList.toggle('on',_kioskOn);}}}}).catch(function(){{}});fetch('/api/display/calibration').then(function(r){{return r.json();}}).then(function(d){{var ov=document.getElementById('ov_in'),fs=document.getElementById('fs_in');if(ov)ov.value=d.overscan_pct;if(fs)fs.value=d.font_scale;}}).catch(function(){{}});}}\
+                function loadAuthStatus(){{fetch('/api/auth/status').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('authstat');if(!el)return;el.textContent=d.pin_enabled?(d.authenticated?'Session PIN : déverrouillée ✓':'Session PIN : verrouillée (401 si mutation)'):'Session PIN : désactivée (libre LAN)';}}).catch(function(){{}});}}\
+                function pinLogin(){{var p=document.getElementById('pin_in').value.trim();fetch('/api/auth/login',{{method:'POST',body:JSON.stringify({{pin:p}})}}).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?'Session déverrouillée ✓':'PIN invalide');loadAuthStatus();}}).catch(function(){{toast('Erreur PIN');}});}}\
+                function pinLogout(){{fetch('/api/auth/logout',{{method:'POST'}}).then(function(){{toast('Cookie session effacé ✓');loadAuthStatus();}});}}\
                 function stopAirplay(){{fetch('/api/airplay/stop').then(function(){{toast('AirPlay arrêté ✓');loadAirplayKiosk();}});}}\
                 function toggleKiosk(){{fetch('/api/kiosk?on='+(_kioskOn?0:1)).then(function(){{toast('Mode Kiosque : '+(!_kioskOn?'ON':'OFF'));loadAirplayKiosk();}});}}\
                 function applyCal(){{var ov=document.getElementById('ov_in').value,fs=document.getElementById('fs_in').value;fetch('/api/display/calibration?overscan='+encodeURIComponent(ov)+'&font_scale='+encodeURIComponent(fs)).then(function(){{toast('Calibration appliquée ✓');}});}}\
@@ -500,7 +511,7 @@ pub fn render_remote_page(
                 function addRule(){{var c=document.getElementById('rcond').value,v=document.getElementById('rval').value.trim(),a=document.getElementById('ract').value;fetch('/api/rules/add?cond='+encodeURIComponent(c)+'&val='+encodeURIComponent(v)+'&action='+encodeURIComponent(a)).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?'Règle ajoutée ✓':'Règle invalide');loadRules();}});}}\
                 function evalRules(){{fetch('/api/rules/eval').then(function(r){{return r.json();}}).then(function(d){{toast('Évalué : '+(d.triggered&&d.triggered.length?d.triggered.join(','):'aucune'));}});}}\
                 function clearRules(){{fetch('/api/rules/clear').then(function(){{toast('Règles custom vidées ✓');loadRules();}});}}\
-                syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAirplayKiosk();loadAccounts();loadQueue();loadThemePacks();loadRules();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
+                syncState();loadPrefs();loadModPrefs();loadSky();scanRoms();loadMods90();loadStore();loadWolMac();loadBootStatus();loadTiles();loadFamList();loadHa();loadVpn();loadSleep();loadAirplayKiosk();loadAuthStatus();loadAccounts();loadQueue();loadThemePacks();loadRules();setInterval(loadVpn,4000);setInterval(loadSleep,5000);startSse();\
                 </script></body></html>",
                 h, m, temp, free_ram, sun_el, rec_title, rec_sub, tv_ip, game_buttons
     )
@@ -520,6 +531,11 @@ mod tests {
         assert!(html.contains("/api/rules"));
         assert!(html.contains("/api/saves/thumb"));
         assert!(html.contains("/api/themes/packs"));
+        assert!(html.contains("/api/auth/login"));
+        assert!(html.contains("/api/auth/logout"));
+        assert!(html.contains("/api/raop/status"));
+        assert!(html.contains("/api/raop/artwork"));
+        assert!(html.contains("applyUiLang"));
         assert!(html.contains("id='mp-ss'"));
     }
 }

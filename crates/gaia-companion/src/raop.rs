@@ -20,6 +20,7 @@ pub struct RaopState {
     pub volume_db: f32,
     pub server_audio_port: u16,
     pub rtp_packets: u64,
+    pub has_artwork: bool,
 }
 
 impl Default for RaopState {
@@ -33,14 +34,56 @@ impl Default for RaopState {
             volume_db: 0.0,
             server_audio_port: 0,
             rtp_packets: 0,
+            has_artwork: false,
         }
     }
 }
 
+type ArtworkData = (String, Vec<u8>);
 static RAOP_STATE: OnceLock<Mutex<RaopState>> = OnceLock::new();
+static RAOP_ARTWORK: OnceLock<Mutex<Option<ArtworkData>>> = OnceLock::new();
 
 fn state_lock() -> &'static Mutex<RaopState> {
     RAOP_STATE.get_or_init(|| Mutex::new(RaopState::default()))
+}
+
+fn artwork_lock() -> &'static Mutex<Option<ArtworkData>> {
+    RAOP_ARTWORK.get_or_init(|| Mutex::new(None))
+}
+
+pub fn set_artwork(mime: &str, bytes: &[u8]) -> bool {
+    const MAX_ARTWORK_BYTES: usize = 512 * 1024;
+    if bytes.is_empty() || bytes.len() > MAX_ARTWORK_BYTES {
+        return false;
+    }
+    let low = mime.to_ascii_lowercase();
+    let (norm_mime, clean) = if low.contains("image/jpeg") || low.contains("image/jpg") {
+        ("image/jpeg", crate::local_drop::scrub_jpeg_exif(bytes))
+    } else if low.contains("image/png") {
+        ("image/png", bytes.to_vec())
+    } else {
+        return false;
+    };
+    if let Ok(mut g) = artwork_lock().lock() {
+        *g = Some((norm_mime.to_string(), clean));
+    }
+    if let Ok(mut s) = state_lock().lock() {
+        s.has_artwork = true;
+    }
+    true
+}
+
+pub fn clear_artwork() {
+    if let Ok(mut g) = artwork_lock().lock() {
+        *g = None;
+    }
+    if let Ok(mut s) = state_lock().lock() {
+        s.has_artwork = false;
+    }
+}
+
+pub fn get_artwork() -> Option<(String, Vec<u8>)> {
+    artwork_lock().lock().ok().and_then(|g| g.clone())
 }
 
 pub fn get_state() -> RaopState {
@@ -171,7 +214,7 @@ fn esc_json(s: &str) -> String {
 pub fn status_json() -> String {
     let st = get_state();
     format!(
-        "{{\"active\":{},\"codec\":\"{}\",\"audio_port\":{},\"rtp_packets\":{},\"volume_db\":{:.1},\"title\":\"{}\",\"artist\":\"{}\",\"album\":\"{}\"}}",
+        "{{\"active\":{},\"codec\":\"{}\",\"audio_port\":{},\"rtp_packets\":{},\"volume_db\":{:.1},\"title\":\"{}\",\"artist\":\"{}\",\"album\":\"{}\",\"has_artwork\":{}}}",
         st.active,
         esc_json(&st.codec),
         st.server_audio_port,
@@ -179,7 +222,8 @@ pub fn status_json() -> String {
         st.volume_db,
         esc_json(&st.title),
         esc_json(&st.artist),
-        esc_json(&st.album)
+        esc_json(&st.album),
+        st.has_artwork
     )
 }
 
@@ -221,7 +265,7 @@ fn read_rtsp_message(s: &mut TcpStream, carry: &mut Vec<u8>) -> Option<(String, 
             }
         })
         .unwrap_or(0)
-        .min(256 * 1024);
+        .min(512 * 1024);
 
     while carry.len() < hdr_end + content_len {
         match s.read(&mut tmp) {
@@ -304,8 +348,22 @@ where
             let resp = build_rtsp_response(cseq, "Audio-Latency: 2205\r\n");
             let _ = s.write_all(resp.as_bytes());
         } else if first_line.starts_with("SET_PARAMETER ") {
-            let is_dmap = hdrs.to_ascii_lowercase().contains("dmap");
-            if is_dmap {
+            let content_type = hdrs
+                .lines()
+                .find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    if k.trim().eq_ignore_ascii_case("content-type") {
+                        Some(v.trim().to_ascii_lowercase())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default();
+            if content_type.contains("image/jpeg") || content_type.contains("image/jpg") {
+                let _ = set_artwork("image/jpeg", &body);
+            } else if content_type.contains("image/png") {
+                let _ = set_artwork("image/png", &body);
+            } else if content_type.contains("dmap") {
                 let (title, artist, album) = parse_dmap_metadata(&body);
                 if title.is_some() || artist.is_some() || album.is_some() {
                     let mut t_out = String::new();
@@ -345,6 +403,7 @@ where
             let _ = s.write_all(resp.as_bytes());
         } else if first_line.starts_with("TEARDOWN ") {
             udp_alive.store(false, Ordering::SeqCst);
+            clear_artwork();
             if let Ok(mut g) = state_lock().lock() {
                 g.active = false;
             }
@@ -359,6 +418,7 @@ where
     }
 
     udp_alive.store(false, Ordering::SeqCst);
+    clear_artwork();
     if let Ok(mut g) = state_lock().lock() {
         g.active = false;
     }
@@ -411,5 +471,25 @@ mod tests {
         assert!(resp.starts_with("RTSP/1.0 200 OK\r\nCSeq: 3\r\n"));
         assert!(resp.contains("Server: AirTunes/220.68"));
         assert!(resp.ends_with("\r\n\r\n"));
+    }
+
+    #[test]
+    fn stores_and_clears_raop_artwork() {
+        clear_artwork();
+        assert!(!set_artwork("image/webp", b"bad"));
+        assert!(!set_artwork("image/png", b""));
+        let too_big = vec![0u8; 512 * 1024 + 1];
+        assert!(!set_artwork("image/png", &too_big));
+
+        let png = [0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        assert!(set_artwork("image/png; charset=binary", &png));
+        let got = get_artwork().expect("artwork stored");
+        assert_eq!(got.0, "image/png");
+        assert_eq!(got.1, png);
+        assert!(status_json().contains("\"has_artwork\":true"));
+
+        clear_artwork();
+        assert!(get_artwork().is_none());
+        assert!(status_json().contains("\"has_artwork\":false"));
     }
 }

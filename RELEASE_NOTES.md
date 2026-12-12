@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `e3f2bdd01bd14fece78b41b4da3dd638503c90bdd057317bfe10cfd5b3324065`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `09e4c7ef9396abc19a0c2cc54a295753a32a659632421144c4346ce331dcd07a`).
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning**.
-- `cargo test --workspace -- --test-threads=1` : **128/128 tests passés** (`51` + `20` + `19` + `33` + `5`).
+- `cargo test --workspace -- --test-threads=1` : **129/129 tests passés** (`51` + `20` + `20` + `33` + `5`).
 - `cargo ndk -t armeabi-v7a -t arm64-v8a` + `sign_release.ps1` : **0 erreur** (`versionCode 20200`).
 - Qualification TV TCL ([`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md)) : **20/20 cycles** de redémarrage sans crash/ANR, PSS stabilisé à **114,9 / 114,7 Mo** en contexte propre (pic initial KTX 137,1 Mo).
 
@@ -59,6 +59,12 @@
 - **Planétarium J2000 multi-villes** (`solar_globe.rs`) : suppression des coordonnées et libellés Québec en dur (`prev_gps_rad`, `SOLEIL <ville>`, `Ciel <ville> :`, `CIEL <VILLE> · PLANETES`).
 - **Persistance des règles personnalisées & Intents Apps** (`rituals.rs`, `lib.rs`, `intent.rs`, `http_server.rs`) : sauvegarde/chargement `gaia_custom_rules.txt` au démarrage + lancement direct par nom (`smarttube`, `youtube`, `netflix`, `kodi`, `jellyfin`, `vlc`, `plex`, `prime`, `retroarch`).
 - **Submodule `doomgeneric_src` propre & version `2.2.0 / 20200`** (`Cargo.toml`, `app/build.gradle`) : working tree vierge (`native/doom/` et `docs/patches/doomgeneric-src.patch` conservés) + fiche de qualification [`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md).
+
+### ✨ Ajouts `v2.3.0-dev` — Lot 7 (PIN Cookie `HttpOnly`, Pochette RAOP, Diaporama OpenGL & i18n WebRemote)
+- **Authentification PIN par Cookie `HttpOnly`** (`http_server.rs`, `web_remote_html.rs`) : prise en charge `Cookie: gaia_pin=...` dans `has_valid_pin_credential` / `verify_pin_match`, nouvelles routes `GET /api/auth/status`, `POST /api/auth/login` (`Set-Cookie: gaia_pin=...; HttpOnly; SameSite=Strict; Path=/`) et `POST /api/auth/logout` (`Max-Age=0`), plus contrôles session PIN dans la WebRemote.
+- **Pochette d'album RAOP** (`raop.rs`, `http_server.rs`, `web_remote_html.rs`) : réception `SET_PARAMETER` `image/jpeg` (scrub EXIF) / `image/png` (plafond 512 KiB, purge sur `TEARDOWN`), champ `"has_artwork"` dans `/api/raop/status`, route binaire `GET /api/raop/artwork` et miniature live sous `#raopstat`.
+- **Rendu OpenGL plein écran du Diaporama Photos** (`MainActivity.java`, `http_server.rs`, `renderer.rs`) : décodage/crop `1280×720` RGBA via `PREP_PHOTO:` (déclenché depuis `AIRPLAY_PHOTO:` et `POST /api/drop`) vers `files/photos/*.raw_rgba` et affichage via une texture `GL_TEXTURE_2D` unique réutilisée (`tex_sub_image_2d`, zéro fuite VRAM) avec bandeau horloge/légende.
+- **Correctif `POST` binaires `:8080` & i18n onglets** (`http_server.rs`, `web_remote_html.rs`) : correction du décodage d'en-tête (`String::from_utf8_lossy` + recherche d'octets `\r\n\r\n`) évitant la chute des uploads binaires (`/api/drop`, `/api/upload`) vers le fallback HTML, et synchronisation FR/EN des onglets WebRemote (`applyUiLang`).
 
 ---
 
