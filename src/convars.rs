@@ -48,7 +48,7 @@ pub fn set_wled_ip_str(raw: &str) -> bool {
     };
     WLED_IP_U32.store(u32::from(ip), Ordering::Relaxed);
     let path = if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/wled_ip.txt"
+        crate::paths::WLED_IP_PATH
     } else {
         "wled_ip.txt"
     };
@@ -58,7 +58,7 @@ pub fn set_wled_ip_str(raw: &str) -> bool {
 
 pub fn load_wled_ip_from_disk() {
     let path = if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/wled_ip.txt"
+        crate::paths::WLED_IP_PATH
     } else {
         "wled_ip.txt"
     };

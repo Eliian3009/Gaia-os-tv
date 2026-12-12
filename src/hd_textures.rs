@@ -14,7 +14,7 @@ pub fn load_hd_atlas_from_disk() -> Option<Vec<u8>> {
 }
 
 pub unsafe fn build_or_load_hd_texture_array(gl: &glow::Context) -> glow::Texture {
-    let internal_path = "/data/data/org.gaiatv.gaia/files/gaia_real_db_512x8.bin";
+    let internal_path = crate::paths::REAL_DB_BIN_PATH;
     let external_path = "gaia_real_db_512x8.bin";
 
     let (w, h, data) = if let Some(bytes) = load_hd_atlas_from_disk() {

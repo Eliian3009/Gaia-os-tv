@@ -182,10 +182,9 @@ fn store() -> &'static Mutex<ModulePrefs> {
     STORE.get_or_init(|| Mutex::new(ModulePrefs::default()))
 }
 
-#[cfg(target_os = "android")]
-fn prefs_path() -> &'static str { "/data/data/org.gaiatv.gaia/files/gaia_module_prefs.txt" }
-#[cfg(not(target_os = "android"))]
-fn prefs_path() -> &'static str { "gaia_module_prefs.txt" }
+fn prefs_path() -> String {
+    crate::paths::host_or_android_file("gaia_module_prefs.txt")
+}
 
 pub fn load_from_disk() {
     if let Ok(raw) = std::fs::read_to_string(prefs_path()) {

@@ -39,12 +39,12 @@ pub struct GameHubItem {
 
 pub const GAME_HUB_ITEMS: [GameHubItem; 36] = [
     // --- DOOM & WADs (6 titres principaux) ---
-    GameHubItem { id: "doom1",       title: "DOOM (1993)",                    category: "FPS / WAD",    target: "/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD",     is_wad: true,  system: "WAD", core: "prboom", rom_tag: "DOOM.WAD" },
-    GameHubItem { id: "doom2",       title: "DOOM II",                        category: "FPS / WAD",    target: "/data/data/org.gaiatv.gaia/files/wads/DOOM2.WAD",    is_wad: true,  system: "WAD", core: "prboom", rom_tag: "DOOM2.WAD" },
-    GameHubItem { id: "plutonia",    title: "Plutonia",                       category: "FPS / WAD",    target: "/data/data/org.gaiatv.gaia/files/wads/PLUTONIA.WAD", is_wad: true,  system: "WAD", core: "prboom", rom_tag: "PLUTONIA.WAD" },
-    GameHubItem { id: "tnt",         title: "TNT Evilution",                  category: "FPS / WAD",    target: "/data/data/org.gaiatv.gaia/files/wads/TNT.WAD",      is_wad: true,  system: "WAD", core: "prboom", rom_tag: "TNT.WAD" },
-    GameHubItem { id: "heretic",     title: "Heretic (1994)",                 category: "FPS / WAD",    target: "/data/data/org.gaiatv.gaia/files/wads/HERETIC.WAD",  is_wad: true,  system: "WAD", core: "prboom", rom_tag: "HERETIC.WAD" },
-    GameHubItem { id: "hexen",       title: "Hexen (1995)",                   category: "FPS / WAD",    target: "/data/data/org.gaiatv.gaia/files/wads/HEXEN.WAD",    is_wad: true,  system: "WAD", core: "prboom", rom_tag: "HEXEN.WAD" },
+    GameHubItem { id: "doom1",       title: "DOOM (1993)",                    category: "FPS / WAD",    target: gaia_core::paths::WAD_DOOM1,    is_wad: true,  system: "WAD", core: "prboom", rom_tag: "DOOM.WAD" },
+    GameHubItem { id: "doom2",       title: "DOOM II",                        category: "FPS / WAD",    target: gaia_core::paths::WAD_DOOM2,    is_wad: true,  system: "WAD", core: "prboom", rom_tag: "DOOM2.WAD" },
+    GameHubItem { id: "plutonia",    title: "Plutonia",                       category: "FPS / WAD",    target: gaia_core::paths::WAD_PLUTONIA, is_wad: true,  system: "WAD", core: "prboom", rom_tag: "PLUTONIA.WAD" },
+    GameHubItem { id: "tnt",         title: "TNT Evilution",                  category: "FPS / WAD",    target: gaia_core::paths::WAD_TNT,      is_wad: true,  system: "WAD", core: "prboom", rom_tag: "TNT.WAD" },
+    GameHubItem { id: "heretic",     title: "Heretic (1994)",                 category: "FPS / WAD",    target: gaia_core::paths::WAD_HERETIC,  is_wad: true,  system: "WAD", core: "prboom", rom_tag: "HERETIC.WAD" },
+    GameHubItem { id: "hexen",       title: "Hexen (1995)",                   category: "FPS / WAD",    target: gaia_core::paths::WAD_HEXEN,    is_wad: true,  system: "WAD", core: "prboom", rom_tag: "HEXEN.WAD" },
 
     // --- GTA & Action / Run-and-Gun (6 titres) ---
     GameHubItem { id: "gta1",        title: "GTA (1997)",                     category: "ACTION 32B",   target: "com.retroarch,com.retroarch.ra32,org.libretro.retroarch,gta1", is_wad: false, system: "PS1", core: "pcsx_rearmed", rom_tag: "gta" },
@@ -124,7 +124,7 @@ fn is_game_detected_and_compatible(item: &GameHubItem) -> bool {
             .and_then(|f| f.to_str())
             .unwrap_or(item.rom_tag);
         let candidates = [
-            format!("/data/data/org.gaiatv.gaia/files/wads/{}", fname),
+            gaia_core::paths::wad_path(fname),
             format!("/sdcard/Android/data/org.gaiatv.gaia/files/wads/{}", fname),
             format!("/sdcard/ROMs/WAD/{}", fname),
         ];
@@ -171,8 +171,8 @@ pub const APPS: [AppEntry; GRID_COUNT] = [
     AppEntry { title: "Disney+",        category: "STREAMING",    action: GridAction::AndroidApp("com.disney.disneyplus,disney") },
     AppEntry { title: "Plex",           category: "STREAMING",    action: GridAction::AndroidApp("com.plexapp.android,plex") },
 
-    AppEntry { title: "DOOM (1993)",    category: "WAD RETRO",    action: GridAction::InternalWad("/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD", "E1M1") },
-    AppEntry { title: "DOOM II",        category: "WAD RETRO",    action: GridAction::InternalWad("/data/data/org.gaiatv.gaia/files/wads/DOOM2.WAD", "MAP01") },
+    AppEntry { title: "DOOM (1993)",    category: "WAD RETRO",    action: GridAction::InternalWad(gaia_core::paths::WAD_DOOM1, "E1M1") },
+    AppEntry { title: "DOOM II",        category: "WAD RETRO",    action: GridAction::InternalWad(gaia_core::paths::WAD_DOOM2, "MAP01") },
     AppEntry { title: "GTA (1997)",     category: "PS1 RETRO",    action: GridAction::AndroidApp("com.retroarch,com.retroarch.ra32,org.libretro.retroarch,gta1") },
     AppEntry { title: "GTA 2 (1999)",   category: "PS1 RETRO",    action: GridAction::AndroidApp("com.retroarch,com.retroarch.ra32,org.libretro.retroarch,gta2") },
     AppEntry { title: "Jeux (36 Titres)", category: "HUB RETRO",   action: GridAction::GaiaTool("game_hub") },
@@ -510,7 +510,7 @@ pub fn scan_rom_dirs(dirs: &[&str]) -> Vec<DetectedRom> {
 
 pub fn scan_tv_roms() -> Vec<DetectedRom> {
     let mut dirs: Vec<String> = vec![
-        "/data/data/org.gaiatv.gaia/files/wads".to_string(),
+        gaia_core::paths::wad_path(""),
         "/sdcard/Android/data/org.gaiatv.gaia/files/wads".to_string(),
         "/sdcard/ROMs".to_string(),
         "/sdcard/Download".to_string(),
@@ -564,22 +564,14 @@ pub fn roms_json() -> String {
 pub fn is_app_installed(pkg: &str) -> bool {
     let p = pkg.trim();
     if p.is_empty() { return false; }
-    let path = if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/installed_apps.txt"
-    } else {
-        "installed_apps.txt"
-    };
+    let path = gaia_core::paths::host_or_android_file("installed_apps.txt");
     std::fs::read_to_string(path)
         .map(|raw| raw.lines().any(|l| l.split('|').next().map(|k| k.trim() == p).unwrap_or(false)))
         .unwrap_or(false)
 }
 
 pub fn installed_apps_json() -> String {
-    let path = if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/installed_apps.txt"
-    } else {
-        "installed_apps.txt"
-    };
+    let path = gaia_core::paths::host_or_android_file("installed_apps.txt");
     let entries: Vec<String> = std::fs::read_to_string(path)
         .unwrap_or_default()
         .lines()

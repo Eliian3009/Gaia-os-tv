@@ -34,7 +34,7 @@ pub const DEFAULT_LINKS_TEXT: &str = "\
 
 fn links_path() -> &'static str {
     if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/module_links.txt"
+        crate::paths::MODULE_LINKS_PATH
     } else {
         "module_links.txt"
     }

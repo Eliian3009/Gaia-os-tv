@@ -1479,7 +1479,7 @@ impl SolarGlobeRenderer {
                     gl,
                     d,
                     &[
-                        "/data/data/org.gaiatv.gaia/files/earth_day_1024x512.etc2",
+                        crate::paths::EARTH_DAY_ETC2,
                         "/sdcard/Android/data/org.gaiatv.gaia/files/earth_day_1024x512.etc2",
                         "/sdcard/Download/earth_day_1024x512.etc2",
                         "src/earth_day_1024x512.etc2",
@@ -1491,7 +1491,7 @@ impl SolarGlobeRenderer {
                     gl,
                     n,
                     &[
-                        "/data/data/org.gaiatv.gaia/files/earth_night_1024x512.etc2",
+                        crate::paths::EARTH_NIGHT_ETC2,
                         "/sdcard/Android/data/org.gaiatv.gaia/files/earth_night_1024x512.etc2",
                         "/sdcard/Download/earth_night_1024x512.etc2",
                         "src/earth_night_1024x512.etc2",

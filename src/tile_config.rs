@@ -28,7 +28,7 @@ static PREFS_VERSION: AtomicU64 = AtomicU64::new(1);
 
 fn prefs_path() -> &'static str {
     if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/tile_prefs.txt"
+        crate::paths::TILE_PREFS_PATH
     } else {
         "tile_prefs.txt"
     }

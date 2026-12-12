@@ -3,12 +3,14 @@
 //! Regroupe la gouvernance thermique, le profiler de frames, les minuteries,
 //! les profils utilisateurs, les toasts et les logs circulaires.
 
+pub mod auth_pin;
 pub mod dev_console;
 pub mod frame_profiler;
 pub mod i18n;
 pub mod module_prefs;
 pub mod notif_toast;
 pub mod onboarding;
+pub mod paths;
 pub mod patina_overscan;
 pub mod pomodoro_focus;
 pub mod presence_habits;
@@ -17,5 +19,6 @@ pub mod ring_log;
 pub mod rituals;
 pub mod shader_guard;
 pub mod sleep_timer;
+pub mod slideshow_loader;
 pub mod stutter_guard;
 pub mod thermal_governor;

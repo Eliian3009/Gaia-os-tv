@@ -207,7 +207,7 @@ impl Default for SaveStateManager {
         Self {
             last_sync: Instant::now(),
             doom_saves_count: 0,
-            save_path: "/data/data/org.gaiatv.gaia/files/wads",
+            save_path: crate::paths::ANDROID_WADS_DIR,
         }
     }
 }
@@ -383,7 +383,7 @@ pub struct DiagnosticReport {
 
 impl DiagnosticReport {
     pub fn run() -> Self {
-        let wads_dir = Path::new("/data/data/org.gaiatv.gaia/files/wads");
+        let wads_dir = Path::new(crate::paths::ANDROID_WADS_DIR);
         let wads_detected = if let Ok(entries) = fs::read_dir(wads_dir) {
             entries.flatten().filter(|e| {
                 e.path().extension().map(|ext| ext.eq_ignore_ascii_case("wad")).unwrap_or(false)
@@ -392,7 +392,7 @@ impl DiagnosticReport {
             0
         };
 
-        let cfg_path = Path::new("/data/data/org.gaiatv.gaia/files/gaia_phases.cfg");
+        let cfg_path = Path::new(crate::paths::CONFIG_PHASES_PATH);
         let config_healthy = cfg_path.exists();
 
         // Auto-réparation si fichier de config manquant
@@ -401,7 +401,7 @@ impl DiagnosticReport {
             log::warn!("GAIA-DIAG [PHASE 29] -> Fichier gaia_phases.cfg régénéré automatiquement");
         }
 
-        let storage_accessible = Path::new("/data/data/org.gaiatv.gaia/files").exists();
+        let storage_accessible = Path::new(crate::paths::ANDROID_FILES_DIR).exists();
 
         let status = if wads_detected >= 4 && storage_accessible {
             "NOMINAL: Tous les systèmes sont opérationnels"
@@ -428,9 +428,9 @@ impl DiagnosticReport {
 
 pub fn cleanup_stale_ipc() {
     let stale_files = [
-        "/data/data/org.gaiatv.gaia/files/axis_cmd.txt",
-        "/data/data/org.gaiatv.gaia/files/launch_cmd.txt",
-        "/data/data/org.gaiatv.gaia/files/remote_cmd.txt",
+        crate::paths::AXIS_CMD_PATH,
+        crate::paths::LAUNCH_CMD_PATH,
+        crate::paths::REMOTE_CMD_PATH,
     ];
     for f in &stale_files {
         if let Ok(meta) = fs::metadata(f) {
@@ -478,7 +478,7 @@ impl Default for GaiaPhases21to30Controller {
             current_scene: SalonScene::Standard,
             diagnostics: diag,
             last_ring_push: Instant::now(),
-            favorites_file: "/data/data/org.gaiatv.gaia/files/gaia_favorites.txt",
+            favorites_file: crate::paths::FAVORITES_PATH,
         };
         ctrl.load_favorites();
         ctrl

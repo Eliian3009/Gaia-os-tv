@@ -29,7 +29,6 @@ pub fn extract_ha_entities_json(raw: &str) -> Vec<String> {
 fn is_mutating_request(first_line: &str) -> bool {
     first_line.starts_with("POST ")
         || first_line.contains("/convar?")
-        || first_line.contains("/api/pin?")
         || first_line.contains("/api/kiosk?")
         || first_line.contains("/launch/")
         || first_line.contains("/ws")
@@ -194,31 +193,49 @@ pub fn scan_theme_pack_count(dir: &std::path::Path) -> (usize, u64) {
     (count, bytes)
 }
 
-pub fn has_valid_pin_credential(expected: &str, req_str: &str) -> bool {
-    let exp = expected.trim();
+pub fn extract_session_cookie(req_str: &str) -> Option<String> {
+    for line in req_str.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("cookie") {
+                for part in v.split(';') {
+                    if let Some((ck, cv)) = part.trim().split_once('=') {
+                        if ck.trim() == "gaia_session" {
+                            let tok = cv.trim();
+                            if !tok.is_empty() {
+                                return Some(tok.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn has_valid_pin_credential(expected_record: &str, req_str: &str) -> bool {
+    let exp = expected_record.trim();
     if exp.is_empty() {
         return true;
+    }
+    if let Some(tok) = extract_session_cookie(req_str) {
+        if gaia_core::auth_pin::validate_session(&tok) {
+            return true;
+        }
     }
     let first_line = req_str.lines().next().unwrap_or("");
     if let Some(pos) = first_line.find("pin=") {
         let val = first_line[pos + 4..].split(['&', ' ']).next().unwrap_or("");
-        if val == exp {
+        if !val.is_empty() && gaia_core::auth_pin::verify_pin_against_record(exp, val) {
             return true;
         }
     }
     for line in req_str.lines() {
         if let Some((k, v)) = line.split_once(':') {
-            let kl = k.trim();
-            if kl.eq_ignore_ascii_case("x-gaia-pin") && v.trim() == exp {
-                return true;
-            }
-            if kl.eq_ignore_ascii_case("cookie") {
-                for part in v.split(';') {
-                    if let Some((ck, cv)) = part.trim().split_once('=') {
-                        if ck.trim() == "gaia_pin" && cv.trim() == exp {
-                            return true;
-                        }
-                    }
+            if k.trim().eq_ignore_ascii_case("x-gaia-pin") {
+                let val = v.trim();
+                if !val.is_empty() && gaia_core::auth_pin::verify_pin_against_record(exp, val) {
+                    return true;
                 }
             }
         }
@@ -261,6 +278,8 @@ pub fn verify_pin_match(expected: &str, req_str: &str) -> bool {
 
 #[cfg(target_os = "android")]
 fn verify_http_pin_access(req_str: &str) -> bool {
+    let pin_path = std::path::Path::new(crate::paths::PIN_FILE_PATH);
+    let record = gaia_core::auth_pin::load_or_migrate_pin_file(pin_path);
     if crate::convars::is_kiosk_mode() {
         let first_line = req_str.lines().next().unwrap_or("");
         let locked_route = first_line.contains("/convar?")
@@ -270,17 +289,16 @@ fn verify_http_pin_access(req_str: &str) -> bool {
             || first_line.contains("/api/upload")
             || first_line.contains("/api/drop");
         if locked_route {
-            let pin = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt").unwrap_or_default();
-            if pin.trim().is_empty() {
+            let Some(rec) = record.as_deref() else {
                 return false;
-            }
-            return verify_pin_match(&pin, req_str);
+            };
+            return verify_pin_match(rec, req_str);
         }
     }
-    let Ok(pin) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt") else {
+    let Some(rec) = record.as_deref() else {
         return true;
     };
-    verify_pin_match(&pin, req_str)
+    verify_pin_match(rec, req_str)
 }
 
 #[cfg(target_os = "android")]
@@ -288,6 +306,9 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
     use std::sync::atomic::AtomicUsize;
     static ACTIVE_HTTP_WORKERS: AtomicUsize = AtomicUsize::new(0);
     const MAX_HTTP_WORKERS: usize = 6;
+
+    // Migration automatique au démarrage d'un éventuel gaia_pin.txt en clair (Lot 8.2)
+    let _ = gaia_core::auth_pin::load_or_migrate_pin_file(std::path::Path::new(crate::paths::PIN_FILE_PATH));
 
     crate::mdns_responder::spawn_mdns_responder(&tv_ip);
     gaia_companion::airplay::spawn_airplay_server("58:B6:23:00:A1:10".to_string(), |ev| {
@@ -384,10 +405,38 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
             LAN_CLIENT_HITS.fetch_add(1, Ordering::Relaxed);
             REAL_AUDIO_RMS_MILLI.store(650, Ordering::Relaxed);
 
-            if !verify_http_pin_access(req_str) {
-                let json = "{\"ok\":false,\"error\":\"PIN requis (header X-Gaia-Pin ou ?pin=XXXX)\"}";
+            let peer_ip = s
+                .peer_addr()
+                .map(|a| a.ip())
+                .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+            let first_line = req_str.lines().next().unwrap_or("");
+
+            if first_line.starts_with("GET /api/pin") {
+                let json = "{\"ok\":false,\"error\":\"Method Not Allowed: use POST /api/pin\"}";
                 let resp = format!(
-                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 405 Method Not Allowed\r\nAllow: POST\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json.len(), json
+                );
+                let _ = s.write_all(resp.as_bytes());
+                return;
+            }
+
+            if !verify_http_pin_access(req_str) {
+                if gaia_core::auth_pin::is_ip_rate_limited(peer_ip) {
+                    let json = "{\"ok\":false,\"error\":\"Trop de tentatives (max 5/min)\"}";
+                    let resp = format!(
+                        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        json.len(), json
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                    return;
+                }
+                if first_line.contains("pin=") || req_str.to_ascii_lowercase().contains("x-gaia-pin:") {
+                    gaia_core::auth_pin::record_auth_failure(peer_ip);
+                }
+                let json = "{\"ok\":false,\"error\":\"Session ou PIN requis (POST /api/auth/login)\"}";
+                let resp = format!(
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
@@ -412,28 +461,41 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
-            if let Some(pos) = req_str.find("GET /api/pin?set=") {
-                let raw_val = req_str[pos + 17..].split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next().unwrap_or("");
-                let pin_path = "/data/data/org.gaiatv.gaia/files/gaia_pin.txt";
-                let ok = if raw_val.is_empty() {
+            if first_line.starts_with("POST /api/pin") {
+                let body = req_str.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+                let new_pin = extract_pin_from_auth_body(body);
+                let pin_path = crate::paths::PIN_FILE_PATH;
+                let resp = if new_pin.is_empty() {
                     let _ = std::fs::remove_file(pin_path);
-                    true
+                    gaia_core::auth_pin::clear_all_sessions();
+                    let json = "{\"ok\":true,\"pin_enabled\":false}";
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: gaia_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        json.len(), json
+                    )
                 } else {
-                    std::fs::write(pin_path, raw_val.trim()).is_ok()
+                    let hashed = gaia_core::auth_pin::hash_pin_record(&new_pin);
+                    let ok = std::fs::write(pin_path, format!("{}\n", hashed)).is_ok();
+                    let token = gaia_core::auth_pin::create_session();
+                    let json = format!("{{\"ok\":{},\"pin_enabled\":true}}", ok);
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: gaia_session={}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        token,
+                        gaia_core::auth_pin::SESSION_MAX_AGE_SECS,
+                        json.len(),
+                        json
+                    )
                 };
-                let json = format!("{{\"ok\":{},\"pin_enabled\":{}}}", ok, !raw_val.is_empty());
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    json.len(), json
-                );
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
             if req_str.contains("GET /api/auth/status") {
-                let pin = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt").unwrap_or_default();
-                let exp = pin.trim();
-                let pin_enabled = !exp.is_empty();
-                let authenticated = if pin_enabled { has_valid_pin_credential(exp, req_str) } else { true };
+                let record = gaia_core::auth_pin::load_or_migrate_pin_file(std::path::Path::new(crate::paths::PIN_FILE_PATH));
+                let pin_enabled = record.is_some();
+                let authenticated = match record.as_deref() {
+                    Some(rec) => has_valid_pin_credential(rec, req_str),
+                    None => true,
+                };
                 let json = format!("{{\"pin_enabled\":{},\"authenticated\":{}}}", pin_enabled, authenticated);
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -442,21 +504,37 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
-            if req_str.contains("POST /api/auth/login") {
+            if first_line.starts_with("POST /api/auth/login") {
+                if gaia_core::auth_pin::is_ip_rate_limited(peer_ip) {
+                    let json = "{\"ok\":false,\"error\":\"Trop de tentatives (max 5/min)\"}";
+                    let resp = format!(
+                        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        json.len(), json
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                    return;
+                }
                 let body = req_str.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
                 let provided = extract_pin_from_auth_body(body);
-                let pin = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_pin.txt").unwrap_or_default();
-                let exp = pin.trim();
-                let valid = exp.is_empty() || provided == exp;
+                let record = gaia_core::auth_pin::load_or_migrate_pin_file(std::path::Path::new(crate::paths::PIN_FILE_PATH));
+                let valid = match record.as_deref() {
+                    Some(rec) => !provided.is_empty() && gaia_core::auth_pin::verify_pin_against_record(rec, &provided),
+                    None => true,
+                };
                 let resp = if valid {
+                    gaia_core::auth_pin::reset_auth_failures(peer_ip);
+                    let token = gaia_core::auth_pin::create_session();
                     let json = "{\"ok\":true,\"authenticated\":true}";
-                    let cookie_val = if exp.is_empty() { provided.as_str() } else { exp };
                     format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: gaia_pin={}; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        cookie_val, json.len(), json
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: gaia_session={}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        token,
+                        gaia_core::auth_pin::SESSION_MAX_AGE_SECS,
+                        json.len(),
+                        json
                     )
                 } else {
-                    let json = "{\"ok\":false,\"error\":\"PIN invalide\"}";
+                    let attempts = gaia_core::auth_pin::record_auth_failure(peer_ip);
+                    let json = format!("{{\"ok\":false,\"error\":\"PIN invalide\",\"attempts\":{}}}", attempts);
                     format!(
                         "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                         json.len(), json
@@ -465,10 +543,13 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                 let _ = s.write_all(resp.as_bytes());
                 return;
             }
-            if req_str.contains("POST /api/auth/logout") {
+            if first_line.starts_with("POST /api/auth/logout") {
+                if let Some(tok) = extract_session_cookie(req_str) {
+                    gaia_core::auth_pin::revoke_session(&tok);
+                }
                 let json = "{\"ok\":true,\"authenticated\":false}";
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: gaia_pin=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nSet-Cookie: gaia_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\nSet-Cookie: gaia_pin=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     json.len(), json
                 );
                 let _ = s.write_all(resp.as_bytes());
@@ -482,7 +563,7 @@ pub(crate) fn spawn_second_screen_server(tv_ip: String) {
                     for _ in 0..120 {
                         let (temp, ram) = crate::powervr_cache::read_tv_vitals();
                         let (_, _, _, _, sun_el) = get_quebec_hm_and_solar();
-                        let st = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/store_status.json")
+                        let st = std::fs::read_to_string(crate::paths::STORE_STATUS_PATH)
                             .unwrap_or_else(|_| "{\"id\":\"\",\"state\":\"idle\",\"pct\":0}".to_string());
                         let ev = format!(
                             "data: {{\"temp\":{:.1},\"ram\":{},\"sun\":{:.1},\"store\":{}}}\n\n",
@@ -687,7 +768,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let active = crate::bento_renderer::get_diurnal_theme() as u32;
                 let slate_ok = [
                     "/sdcard/Android/data/org.gaiatv.gaia/files/assets/slate_v1_1280x720.raw_rgba",
-                    "/data/data/org.gaiatv.gaia/files/assets/slate_v1_1280x720.raw_rgba",
+                    crate::paths::ASSET_SLATE_RAW,
                 ]
                 .iter()
                 .any(|p| std::path::Path::new(p).is_file());
@@ -702,7 +783,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                         packs.push(',');
                     }
                     let ext_dir = format!("/sdcard/Android/data/org.gaiatv.gaia/files/{}", dir_name);
-                    let int_dir = format!("/data/data/org.gaiatv.gaia/files/{}", dir_name);
+                    let int_dir = format!("{}/{}", crate::paths::files_dir(), dir_name);
                     let (mut ktx, mut bytes) = scan_theme_pack_count(std::path::Path::new(&ext_dir));
                     if ktx == 0 {
                         (ktx, bytes) = scan_theme_pack_count(std::path::Path::new(&int_dir));
@@ -800,7 +881,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             }
             else if req_str.contains("GET /api/screensaver/photos") {
                 let mut photos: Vec<String> = Vec::new();
-                for dir in ["/sdcard/Pictures/GAIA", "/data/data/org.gaiatv.gaia/files/photos"] {
+                for dir in ["/sdcard/Pictures/GAIA", crate::paths::ANDROID_PHOTOS_DIR] {
                     if let Ok(rd) = std::fs::read_dir(dir) {
                         for ent in rd.flatten() {
                             if photos.len() >= 32 {
@@ -932,7 +1013,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/freedoom") {
-                let wad_dir = std::path::Path::new("/data/data/org.gaiatv.gaia/files/wads");
+                let wad_dir = std::path::Path::new(crate::paths::ANDROID_WADS_DIR);
                 let json = gaia_retro::freedoom_pack::manifest_json_with_dir(wad_dir);
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1171,11 +1252,11 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                         };
                         let dir = match kind {
                             gaia_companion::local_drop::DropKind::WadOrRom => {
-                                if lower.ends_with(".wad") { "/data/data/org.gaiatv.gaia/files/wads" } else { "/sdcard/ROMs" }
+                                if lower.ends_with(".wad") { crate::paths::ANDROID_WADS_DIR } else { "/sdcard/ROMs" }
                             }
                             gaia_companion::local_drop::DropKind::Audio => "/sdcard/Music/GAIA",
                             gaia_companion::local_drop::DropKind::Image => "/sdcard/Pictures/GAIA",
-                            gaia_companion::local_drop::DropKind::Apk => "/data/data/org.gaiatv.gaia/files/cache_apks",
+                            gaia_companion::local_drop::DropKind::Apk => crate::paths::ANDROID_CACHE_APKS_DIR,
                             gaia_companion::local_drop::DropKind::Unsupported => "/sdcard/Download",
                         };
                         let _ = std::fs::create_dir_all(dir);
@@ -1933,7 +2014,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/hdmi") {
-                let raw = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/hdmi_inputs.txt").unwrap_or_default();
+                let raw = std::fs::read_to_string(crate::paths::HDMI_INPUTS_PATH).unwrap_or_default();
                 let entries: Vec<String> = raw.lines().filter_map(|l| {
                     let (k, v) = l.split_once('|')?;
                     Some(format!("{{\"port\":\"{}\",\"label\":\"{}\"}}", k.trim(), v.trim().replace('"', "'")))
@@ -1947,7 +2028,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/ha/status") {
-                let cfg = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/ha_config.txt").unwrap_or_default();
+                let cfg = std::fs::read_to_string(crate::paths::HA_CONFIG_PATH).unwrap_or_default();
                 let configured = cfg.trim().contains('|');
                 let json = format!("{{\"ok\":true,\"configured\":{}}}", configured);
                 let resp = format!(
@@ -1959,7 +2040,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             }
             else if req_str.contains("POST /api/ha/config") {
                 let body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim();
-                let ok = body.contains('|') && std::fs::write("/data/data/org.gaiatv.gaia/files/ha_config.txt", body).is_ok();
+                let ok = body.contains('|') && std::fs::write(crate::paths::HA_CONFIG_PATH, body).is_ok();
                 let json = format!("{{\"ok\":{}}}", ok);
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1969,7 +2050,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/ha/entities") {
-                let cfg = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/ha_config.txt").unwrap_or_default();
+                let cfg = std::fs::read_to_string(crate::paths::HA_CONFIG_PATH).unwrap_or_default();
                 let json = if let Some((url, tok)) = cfg.trim().split_once('|') {
                     match ha_http_call(url.trim(), tok.trim(), "GET", "/api/states", "") {
                         Ok(raw) => format!("{{\"ok\":true,\"entities\":[{}]}}", extract_ha_entities_json(&raw).join(",")),
@@ -1985,7 +2066,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             else if let Some(pos) = req_str.find("GET /api/ha/toggle?entity=") {
                 let ent = req_str[pos + 26..].split(|c| c == '&' || c == ' ' || c == '\r' || c == '\n').next().unwrap_or("");
                 let domain = ent.split('.').next().unwrap_or("homeassistant");
-                let cfg = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/ha_config.txt").unwrap_or_default();
+                let cfg = std::fs::read_to_string(crate::paths::HA_CONFIG_PATH).unwrap_or_default();
                 let json = if let Some((url, tok)) = cfg.trim().split_once('|') {
                     let path = format!("/api/services/{}/toggle", domain);
                     let body = format!("{{\"entity_id\":\"{}\"}}", ent);
@@ -2001,7 +2082,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/watch_next") {
-                let raw = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/watch_next.txt").unwrap_or_default();
+                let raw = std::fs::read_to_string(crate::paths::WATCH_NEXT_PATH).unwrap_or_default();
                 let entries: Vec<String> = raw.lines().take(6).filter_map(|l| {
                     let (t, u) = l.split_once('|')?;
                     Some(format!("{{\"title\":\"{}\",\"uri\":\"{}\"}}", t.trim().replace('"', "'"), u.trim().replace('"', "'")))
@@ -2131,7 +2212,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             }
             else if req_str.contains("GET /api/boot_status") {
                 let bt_path = if cfg!(target_os = "android") {
-                    "/data/data/org.gaiatv.gaia/files/boot_target.txt"
+                    crate::paths::BOOT_TARGET_PATH
                 } else {
                     "boot_target.txt"
                 };
@@ -2204,7 +2285,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     .unwrap_or("");
                 let dec = crate::city_config::url_decode(target);
                 let bt_path = if cfg!(target_os = "android") {
-                    "/data/data/org.gaiatv.gaia/files/boot_target.txt"
+                    crate::paths::BOOT_TARGET_PATH
                 } else {
                     "boot_target.txt"
                 };
@@ -2224,7 +2305,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/gemini/status") {
-                let p = if cfg!(target_os = "android") { "/data/data/org.gaiatv.gaia/files/gemini_key.txt" } else { "gemini_key.txt" };
+                let p = if cfg!(target_os = "android") { crate::paths::GEMINI_KEY_PATH } else { "gemini_key.txt" };
                 let has_key = std::fs::read_to_string(p).map_or(false, |s| !s.trim().is_empty());
                 let json = format!("{{\"ok\":true,\"cloud_key_configured\":{}}}", has_key);
                 let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
@@ -2233,7 +2314,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             }
             else if req_str.contains("POST /api/gemini/key") {
                 let body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim();
-                let p = if cfg!(target_os = "android") { "/data/data/org.gaiatv.gaia/files/gemini_key.txt" } else { "gemini_key.txt" };
+                let p = if cfg!(target_os = "android") { crate::paths::GEMINI_KEY_PATH } else { "gemini_key.txt" };
                 let ok = if body.is_empty() { let _ = std::fs::remove_file(p); true } else { std::fs::write(p, body).is_ok() };
                 let json = format!("{{\"ok\":{}}}", ok);
                 let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", json.len(), json);
@@ -2366,7 +2447,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             }
             else if req_str.contains("POST /api/iptv/set") {
                 let body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim();
-                let p_path = if cfg!(target_os = "android") { "/data/data/org.gaiatv.gaia/files/iptv_custom.m3u" } else { "iptv_custom.m3u" };
+                let p_path = if cfg!(target_os = "android") { crate::paths::IPTV_CUSTOM_PATH } else { "iptv_custom.m3u" };
                 let ok = !body.is_empty() && std::fs::write(p_path, body).is_ok();
                 let ch_cnt = body.lines().filter(|l| l.trim_start().starts_with("#EXTINF")).count();
                 let json = format!("{{\"ok\":{},\"channels\":{}}}", ok, ch_cnt);
@@ -2378,8 +2459,8 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let first_line = req_str.lines().next().unwrap_or("");
                 let is_chores = first_line.contains("kind=chores");
                 let path = match (cfg!(target_os = "android"), is_chores) {
-                    (true, false) => "/data/data/org.gaiatv.gaia/files/shop_list.txt",
-                    (true, true) => "/data/data/org.gaiatv.gaia/files/chores_list.txt",
+                    (true, false) => crate::paths::SHOP_LIST_PATH,
+                    (true, true) => crate::paths::CHORES_LIST_PATH,
                     (false, false) => "shop_list.txt",
                     (false, true) => "chores_list.txt",
                 };
@@ -2428,7 +2509,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                     .unwrap_or("");
                 let dec = crate::city_config::url_decode(raw_t);
                 let p_path = if cfg!(target_os = "android") {
-                    "/data/data/org.gaiatv.gaia/files/postit.txt"
+                    crate::paths::POSTIT_PATH
                 } else {
                     "postit.txt"
                 };
@@ -2446,7 +2527,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
             }
             else if req_str.contains("GET /api/postit") {
                 let p_path = if cfg!(target_os = "android") {
-                    "/data/data/org.gaiatv.gaia/files/postit.txt"
+                    crate::paths::POSTIT_PATH
                 } else {
                     "postit.txt"
                 };
@@ -2469,7 +2550,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let (temp, free_ram) = crate::powervr_cache::read_tv_vitals();
                 let roms_cnt = crate::app_grid::scan_tv_roms().len();
                 let hits = LAN_CLIENT_HITS.load(Ordering::Relaxed);
-                let wol_mac = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/wol_mac.txt")
+                let wol_mac = std::fs::read_to_string(crate::paths::WOL_MAC_PATH)
                     .unwrap_or_default()
                     .trim()
                     .to_string();
@@ -2551,7 +2632,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/clipboard") {
-                let txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/gaia_clipboard.txt").unwrap_or_default();
+                let txt = std::fs::read_to_string(crate::paths::CLIPBOARD_PATH).unwrap_or_default();
                 let esc = txt.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "");
                 let json = format!("{{\"ok\":true,\"text\":\"{}\"}}", esc);
                 let resp = format!(
@@ -2570,7 +2651,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 }
                 let ok = !body.is_empty();
                 if ok {
-                    let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/gaia_clipboard.txt", &body);
+                    let _ = std::fs::write(crate::paths::CLIPBOARD_PATH, &body);
                     crate::ipc_ram::send_abstract_ipc(&format!("KBD_TEXT:{}", body));
                     crate::notif_toast::push("📋 Presse-papiers TV mis à jour", crate::notif_toast::NotifKind::Info);
                 }
@@ -2704,7 +2785,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/wol") {
-                let mac_path = "/data/data/org.gaiatv.gaia/files/wol_mac.txt";
+                let mac_path = crate::paths::WOL_MAC_PATH;
                 let mut mac_str = std::fs::read_to_string(mac_path).unwrap_or_default();
                 if let Some(pos) = req_str.find("mac=") {
                     let raw = req_str[pos + 4..].split(&['&', ' ', '\r', '\n'][..]).next().unwrap_or("");
@@ -2767,7 +2848,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/store/status") {
-                let json = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/store_status.json")
+                let json = std::fs::read_to_string(crate::paths::STORE_STATUS_PATH)
                     .unwrap_or_else(|_| "{\"id\":\"\",\"state\":\"idle\",\"pct\":0,\"msg\":\"\"}".to_string());
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -2802,8 +2883,8 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 return;
             }
             else if req_str.contains("GET /api/store") {
-                let installed_txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/installed_apps.txt").unwrap_or_default();
-                let freedoom_ok = std::path::Path::new("/data/data/org.gaiatv.gaia/files/wads/FREEDOOM1.WAD").exists();
+                let installed_txt = std::fs::read_to_string(crate::paths::INSTALLED_APPS_PATH).unwrap_or_default();
+                let freedoom_ok = std::path::Path::new(crate::paths::WAD_FREEDOOM1).exists();
                 let apps = [
                     ("smarttube", "SmartTube",        "VIDÉO · OPEN SOURCE", "YouTube sans pub pour Android TV", installed_txt.contains("smarttube")),
                     ("kodi",      "Kodi 21 ARMv7",    "MEDIA · OPEN SOURCE", "Media Center SMB/DLNA/IPTV",       installed_txt.contains("xbmc.kodi")),
@@ -2836,7 +2917,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let safe_prefix = decoded.starts_with("/sdcard/")
                     || decoded.starts_with("/mnt/")
                     || decoded.starts_with("/storage/")
-                    || decoded.starts_with("/data/data/org.gaiatv.gaia/");
+                    || decoded.starts_with(crate::paths::ANDROID_APP_ROOT_SLASH);
                 let exists = safe_prefix && !decoded.contains("..") && !decoded.contains('\0')
                     && std::fs::metadata(&decoded).map(|m| m.is_file()).unwrap_or(false);
                 if !exists {
@@ -2890,7 +2971,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let allowed = is_photo || matches!(ext.as_str(), "wad" | "nes" | "sfc" | "smc" | "gba" | "gb" | "gbc" | "md" | "gen" | "zip" | "7z" | "m3u");
                 let json = if allowed && !safe_name.is_empty() && content_len > 0 {
                     let target_dir = if ext == "wad" {
-                        "/data/data/org.gaiatv.gaia/files/wads"
+                        crate::paths::ANDROID_WADS_DIR
                     } else if is_photo {
                         "/sdcard/Pictures/GAIA"
                     } else {
@@ -3066,15 +3147,31 @@ mod tests {
 
     #[test]
     fn test_verify_pin_match_and_mutating_routes() {
+        let hashed = gaia_core::auth_pin::hash_pin_record("1234");
         assert!(verify_pin_match("", "POST /api/handoff HTTP/1.1\r\n\r\n"));
-        assert!(verify_pin_match("1234", "GET /api/telemetry HTTP/1.1\r\n\r\n"));
-        assert!(!verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\n\r\n"));
-        assert!(verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\nX-Gaia-Pin: 1234\r\n\r\n"));
-        assert!(verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\nCookie: foo=bar; gaia_pin=1234\r\n\r\n"));
-        assert!(!verify_pin_match("1234", "POST /api/handoff HTTP/1.1\r\nCookie: gaia_pin=9999\r\n\r\n"));
-        assert!(verify_pin_match("1234", "POST /api/auth/login HTTP/1.1\r\n\r\n{\"pin\":\"1234\"}"));
-        assert!(verify_pin_match("1234", "GET /convar?set=gaia_blackout&val=1&pin=1234 HTTP/1.1\r\n\r\n"));
-        assert!(!verify_pin_match("1234", "GET /convar?set=gaia_blackout&val=1 HTTP/1.1\r\n\r\n"));
+        assert!(verify_pin_match(&hashed, "GET /api/telemetry HTTP/1.1\r\n\r\n"));
+        assert!(!verify_pin_match(&hashed, "POST /api/handoff HTTP/1.1\r\n\r\n"));
+        assert!(verify_pin_match(&hashed, "POST /api/handoff HTTP/1.1\r\nX-Gaia-Pin: 1234\r\n\r\n"));
+        // Un cookie contenant le PIN en clair est refusé (Lot 8.1)
+        assert!(!verify_pin_match(&hashed, "POST /api/handoff HTTP/1.1\r\nCookie: gaia_pin=1234\r\n\r\n"));
+        assert!(!verify_pin_match(&hashed, "POST /api/handoff HTTP/1.1\r\nCookie: gaia_session=1234\r\n\r\n"));
+        // Un jeton aléatoire 128 bits valide est accepté, puis refusé après révocation
+        let tok = gaia_core::auth_pin::create_session();
+        assert_ne!(tok, "1234");
+        assert!(verify_pin_match(
+            &hashed,
+            &format!("POST /api/handoff HTTP/1.1\r\nCookie: foo=bar; gaia_session={}\r\n\r\n", tok)
+        ));
+        gaia_core::auth_pin::revoke_session(&tok);
+        assert!(!verify_pin_match(
+            &hashed,
+            &format!("POST /api/handoff HTTP/1.1\r\nCookie: gaia_session={}\r\n\r\n", tok)
+        ));
+        // POST /api/pin sans session est refusé (401), POST /api/auth/login passe au handler
+        assert!(!verify_pin_match(&hashed, "POST /api/pin HTTP/1.1\r\n\r\n{\"pin\":\"9999\"}"));
+        assert!(verify_pin_match(&hashed, "POST /api/auth/login HTTP/1.1\r\n\r\n{\"pin\":\"1234\"}"));
+        assert!(verify_pin_match(&hashed, "GET /convar?set=gaia_blackout&val=1&pin=1234 HTTP/1.1\r\n\r\n"));
+        assert!(!verify_pin_match(&hashed, "GET /convar?set=gaia_blackout&val=1 HTTP/1.1\r\n\r\n"));
         assert_eq!(extract_pin_from_auth_body(r#"{"pin":"4821"}"#), "4821");
         assert_eq!(extract_pin_from_auth_body("pin=1234&extra=1"), "1234");
     }

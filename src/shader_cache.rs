@@ -57,7 +57,7 @@ pub unsafe fn load_or_compile_cached_program(
     fs_src: &str,
 ) -> glow::Program {
     let cache_dir = if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/shader_cache"
+        crate::paths::ANDROID_SHADER_CACHE_DIR
     } else {
         "shader_cache"
     };

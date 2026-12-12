@@ -834,7 +834,7 @@ pub fn parse_live_news_text(raw: &str) -> Vec<DailyNewsEntry> {
 
 pub fn load_daily_news_entries() -> (Vec<DailyNewsEntry>, bool) {
     #[cfg(target_os = "android")]
-    if let Ok(raw) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/news_live_v2.txt") {
+    if let Ok(raw) = std::fs::read_to_string(crate::paths::NEWS_LIVE_V2_PATH) {
         let parsed = parse_live_news_text(&raw);
         if !parsed.is_empty() {
             return (parsed, true);

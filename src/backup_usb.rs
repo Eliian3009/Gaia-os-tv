@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const APP_FILES: &str = "/data/data/org.gaiatv.gaia/files";
+const APP_FILES: &str = crate::paths::ANDROID_FILES_DIR;
 const CONFIG_FILES: [&str; 4] = [
     "config.gaia",
     "gaia_phases.cfg",

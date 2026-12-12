@@ -1,6 +1,6 @@
 //! DOOM I Natif Complet dans GAIA-TV OS :
 //! - Lancement authentique sur Écran-Titre & Menus (doomgeneric_Create + doomgeneric_Tick)
-//! - Sauvegardes persistantes dans /data/data/org.gaiatv.gaia/files/doom_saves/
+//! - Sauvegardes persistantes dans paths::ANDROID_DOOM_SAVES_DIR/
 //! - Extraction des vraies musiques .MUS depuis DOOM.WAD vers PureMusicSequencer
 #![allow(dead_code)]
 
@@ -60,12 +60,12 @@ fn resolve_readable_wad(requested: &str) -> Option<String> {
 
     let candidates = [
         format!("/sdcard/Android/data/org.gaiatv.gaia/files/wads/{}", fname),
-        format!("/data/data/org.gaiatv.gaia/files/wads/{}", fname),
+        format!("{}/wads/{}", crate::paths::files_dir(), fname),
         requested.to_string(),
         format!("wads/{}", fname),
         format!("C:\\GAIA-TV\\gaia-native\\wads\\{}", fname),
         "/sdcard/Android/data/org.gaiatv.gaia/files/wads/DOOM.WAD".to_string(),
-        "/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD".to_string(),
+        crate::paths::wad_path("DOOM.WAD"),
         "wads/DOOM.WAD".to_string(),
         "C:\\GAIA-TV\\gaia-native\\wads\\DOOM.WAD".to_string(),
     ];
@@ -103,7 +103,7 @@ pub fn queue_doom_music_track(wad_path: &str, track_idx: usize) {
     let name = DOOM1_MUS_TRACKS[track_idx % DOOM1_MUS_TRACKS.len()];
     let lump = extract_wad_lump(wad_path, name)
         .or_else(|| extract_wad_lump(wad_path, "D_RUNNIN"))
-        .or_else(|| extract_wad_lump("/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD", "D_E1M1"));
+        .or_else(|| extract_wad_lump(crate::paths::WAD_DOOM1, "D_E1M1"));
 
     if let Some(bytes) = lump {
         if let Ok(mut slot) = PENDING_DOOM_MUS.lock() {
@@ -115,7 +115,7 @@ pub fn queue_doom_music_track(wad_path: &str, track_idx: usize) {
 
 pub fn next_music_track() {
     let next = MUS_TRACK_IDX.fetch_add(1, Ordering::Relaxed) + 1;
-    queue_doom_music_track("/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD", next);
+    queue_doom_music_track(crate::paths::WAD_DOOM1, next);
 }
 
 /// Lance DOOM nativement sur l'Écran-Titre avec menus complets et sauvegardes persistantes
@@ -151,14 +151,14 @@ pub fn launch_wad(wad_path: &str) -> bool {
                     current, requested_name
                 );
                 let autorun_path = if cfg!(target_os = "android") {
-                    "/data/data/org.gaiatv.gaia/files/autorun_wad.txt"
+                    crate::paths::AUTORUN_WAD_PATH
                 } else {
                     "autorun_wad.txt"
                 };
                 let _ = std::fs::write(autorun_path, &real_path);
 
                 let ipc_path = if cfg!(target_os = "android") {
-                    "/data/data/org.gaiatv.gaia/files/launch_cmd.txt"
+                    crate::paths::LAUNCH_CMD_PATH
                 } else {
                     "launch_cmd.txt"
                 };
@@ -181,7 +181,7 @@ pub fn launch_wad(wad_path: &str) -> bool {
     DOOM_THREAD_STARTED.store(true, Ordering::SeqCst);
 
     let save_dir = if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/doom_saves"
+        crate::paths::ANDROID_DOOM_SAVES_DIR
     } else {
         "doom_saves"
     };

@@ -15,12 +15,12 @@ fn store() -> &'static Mutex<OnboardingState> {
 }
 
 #[cfg(target_os = "android")]
-fn prefs_path() -> &'static str { "/data/data/org.gaiatv.gaia/files/gaia_prefs.txt" }
+fn prefs_path() -> &'static str { crate::paths::GAIA_PREFS_PATH }
 #[cfg(not(target_os = "android"))]
 fn prefs_path() -> &'static str { "gaia_prefs.txt" }
 
 #[cfg(target_os = "android")]
-fn hdmi_brand_path() -> &'static str { "/data/data/org.gaiatv.gaia/files/hdmi_brand.txt" }
+fn hdmi_brand_path() -> &'static str { crate::paths::HDMI_BRAND_PATH }
 #[cfg(not(target_os = "android"))]
 fn hdmi_brand_path() -> &'static str { "hdmi_brand.txt" }
 

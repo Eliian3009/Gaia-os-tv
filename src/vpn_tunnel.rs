@@ -118,8 +118,8 @@ fn status_lock() -> &'static Mutex<VpnStatus> {
 pub fn conf_path(region: VpnRegion) -> &'static str {
     if cfg!(target_os = "android") {
         match region {
-            VpnRegion::Qc => "/data/data/org.gaiatv.gaia/files/vpn_qc.conf",
-            VpnRegion::Fr => "/data/data/org.gaiatv.gaia/files/vpn_fr.conf",
+            VpnRegion::Qc => crate::paths::VPN_QC_CONF_PATH,
+            VpnRegion::Fr => crate::paths::VPN_FR_CONF_PATH,
             VpnRegion::Off => "",
         }
     } else {

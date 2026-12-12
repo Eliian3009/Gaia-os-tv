@@ -287,7 +287,7 @@ pub fn get_installed_apps_snapshot() -> Vec<(String, String)> {
         }
     }
     if out.is_empty() {
-        if let Ok(raw) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/installed_apps.txt") {
+        if let Ok(raw) = std::fs::read_to_string(crate::paths::INSTALLED_APPS_PATH) {
             for line in raw.lines() {
                 if let Some((pkg, lbl)) = line.split_once('|') {
                     if !pkg.is_empty() && !lbl.is_empty() {

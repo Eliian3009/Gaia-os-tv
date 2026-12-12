@@ -79,7 +79,7 @@ pub fn get_apps_and_store_items() -> Vec<AppOrStoreItem> {
 
     for (act, title, desc, match_key) in store_catalog {
         let already = if match_key == "freedoom" {
-            std::path::Path::new("/data/data/org.gaiatv.gaia/files/wads/FREEDOOM1.WAD").exists()
+            std::path::Path::new(crate::paths::WAD_FREEDOOM1).exists()
         } else {
             installed.iter().any(|(_, p)| p.to_ascii_lowercase().contains(match_key))
         };

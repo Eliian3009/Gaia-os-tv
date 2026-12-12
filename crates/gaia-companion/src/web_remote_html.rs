@@ -293,9 +293,10 @@ pub fn render_remote_page(
                     </div>\
                     <div id='casthist' class='tip' style='margin-top:6px'></div>\
                     <div style='display:flex;gap:6px;align-items:center;margin-top:8px'>\
-                      <input id='pin_in' class='search' type='password' placeholder='PIN session (cookie HttpOnly)' style='margin:0;flex:1'>\
-                      <button class='pill' style='padding:6px 10px' onclick='pinLogin()'>🔓</button>\
-                      <button class='pill' style='padding:6px 10px' onclick='pinLogout()'>🔒</button>\
+                      <input id='pin_in' class='search' type='password' placeholder='PIN session (jeton 128b / définir)' style='margin:0;flex:1'>\
+                      <button class='pill' style='padding:6px 10px' onclick='pinLogin()' title='Ouvrir session'>🔓</button>\
+                      <button class='pill' style='padding:6px 10px' onclick='pinSet()' title='Définir/effacer PIN'>🔑</button>\
+                      <button class='pill' style='padding:6px 10px' onclick='pinLogout()' title='Fermer session'>🔒</button>\
                     </div>\
                     <div id='authstat' class='tip' style='margin-top:4px'></div>\
                   </div>\
@@ -489,9 +490,10 @@ pub fn render_remote_page(
                 function browseDlna(uEnc,id){{fetch('/api/dlna/browse?url='+uEnc+'&id='+encodeURIComponent(id)).then(function(r){{return r.json();}}).then(function(d){{var box=document.getElementById('dlnalist');if(!box)return;var arr=d.items||[];if(!arr.length){{box.innerHTML='<div class=\"tip\">'+(d.error||'Dossier vide')+'</div>';return;}}box.innerHTML=arr.slice(0,20).map(function(it){{return it.is_container?('<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"browseDlna(\\''+uEnc+'\\',\\''+encodeURIComponent(it.url)+'\\')\">📁 '+it.title+'</button>'):('<button class=\"pill\" style=\"width:100%;margin-top:4px\" onclick=\"cmd(\\'/api/cast?url='+encodeURIComponent(it.url)+'\\',\\'Cast DLNA\\')\">▶ '+it.title+'</button>');}}).join('');}});}}\
                 var _kioskOn=false;\
                 function loadAirplayKiosk(){{fetch('/api/airplay/status').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('apstat');if(el)el.textContent='AirPlay :'+(d.port||7100)+' · '+(d.playing?(d.kind+' actif'):'En attente');}}).catch(function(){{}});fetch('/api/raop/status').then(function(r){{return r.json();}}).then(function(d){{var rel=document.getElementById('raopstat');if(!rel)return;var txt=d.active?('RAOP '+d.codec+' · '+(d.artist?d.artist+' - ':'')+(d.title||'Actif')):('RAOP Audio : en attente ('+d.codec+')');var img=d.has_artwork?('<img src=\"/api/raop/artwork?t='+Date.now()+'\" style=\"width:36px;height:36px;border-radius:6px;object-fit:cover\">'):'';rel.innerHTML=img+'<span>'+txt+'</span>';}}).catch(function(){{}});fetch('/api/kiosk/status').then(function(r){{return r.json();}}).then(function(d){{_kioskOn=!!d.kiosk;var b=document.getElementById('kioskbtn');if(b){{b.textContent='🔒 Kiosque : '+(_kioskOn?'ON':'OFF');b.classList.toggle('on',_kioskOn);}}}}).catch(function(){{}});fetch('/api/display/calibration').then(function(r){{return r.json();}}).then(function(d){{var ov=document.getElementById('ov_in'),fs=document.getElementById('fs_in');if(ov)ov.value=d.overscan_pct;if(fs)fs.value=d.font_scale;}}).catch(function(){{}});}}\
-                function loadAuthStatus(){{fetch('/api/auth/status').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('authstat');if(!el)return;el.textContent=d.pin_enabled?(d.authenticated?'Session PIN : déverrouillée ✓':'Session PIN : verrouillée (401 si mutation)'):'Session PIN : désactivée (libre LAN)';}}).catch(function(){{}});}}\
-                function pinLogin(){{var p=document.getElementById('pin_in').value.trim();fetch('/api/auth/login',{{method:'POST',body:JSON.stringify({{pin:p}})}}).then(function(r){{return r.json();}}).then(function(d){{toast(d.ok?'Session déverrouillée ✓':'PIN invalide');loadAuthStatus();}}).catch(function(){{toast('Erreur PIN');}});}}\
-                function pinLogout(){{fetch('/api/auth/logout',{{method:'POST'}}).then(function(){{toast('Cookie session effacé ✓');loadAuthStatus();}});}}\
+                function loadAuthStatus(){{fetch('/api/auth/status').then(function(r){{return r.json();}}).then(function(d){{var el=document.getElementById('authstat');if(!el)return;el.textContent=d.pin_enabled?(d.authenticated?'Session jeton : déverrouillée ✓':'Session PIN : verrouillée (401 si mutation)'):'Session PIN : désactivée (libre LAN)';}}).catch(function(){{}});}}\
+                function pinLogin(){{var p=document.getElementById('pin_in').value.trim();fetch('/api/auth/login',{{method:'POST',body:JSON.stringify({{pin:p}})}}).then(function(r){{if(r.status===429){{toast('Trop d\\'essais (429 — attendre 60s)');return {{ok:false,rl:1}};}}return r.json();}}).then(function(d){{if(!d.rl)toast(d.ok?'Session déverrouillée ✓':'PIN invalide');loadAuthStatus();}}).catch(function(){{toast('Erreur PIN');}});}}\
+                function pinSet(){{var p=document.getElementById('pin_in').value.trim();fetch('/api/pin',{{method:'POST',body:JSON.stringify({{pin:p}})}}).then(function(r){{if(r.status===401){{toast('Session requise (401)');return null;}}return r.json();}}).then(function(d){{if(d)toast(d.pin_enabled?'PIN haché activé ✓':'PIN désactivé ✓');loadAuthStatus();}}).catch(function(){{toast('Erreur /api/pin');}});}}\
+                function pinLogout(){{fetch('/api/auth/logout',{{method:'POST'}}).then(function(){{toast('Session révoquée ✓');loadAuthStatus();}});}}\
                 function stopAirplay(){{fetch('/api/airplay/stop').then(function(){{toast('AirPlay arrêté ✓');loadAirplayKiosk();}});}}\
                 function toggleKiosk(){{fetch('/api/kiosk?on='+(_kioskOn?0:1)).then(function(){{toast('Mode Kiosque : '+(!_kioskOn?'ON':'OFF'));loadAirplayKiosk();}});}}\
                 function applyCal(){{var ov=document.getElementById('ov_in').value,fs=document.getElementById('fs_in').value;fetch('/api/display/calibration?overscan='+encodeURIComponent(ov)+'&font_scale='+encodeURIComponent(fs)).then(function(){{toast('Calibration appliquée ✓');}});}}\
@@ -533,6 +535,7 @@ mod tests {
         assert!(html.contains("/api/themes/packs"));
         assert!(html.contains("/api/auth/login"));
         assert!(html.contains("/api/auth/logout"));
+        assert!(html.contains("fetch('/api/pin'"));
         assert!(html.contains("/api/raop/status"));
         assert!(html.contains("/api/raop/artwork"));
         assert!(html.contains("applyUiLang"));

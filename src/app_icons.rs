@@ -48,7 +48,7 @@ impl AppIconAtlas {
         let u_slot = gl.get_uniform_location(prog, "u_slot_uv");
 
         let path = if cfg!(target_os = "android") {
-            "/data/data/org.gaiatv.gaia/files/app_icons_atlas.rgba"
+            crate::paths::APP_ICONS_ATLAS_PATH
         } else {
             "app_icons_atlas.rgba"
         };

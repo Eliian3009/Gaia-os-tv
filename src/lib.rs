@@ -10,6 +10,7 @@
 pub mod gaia_phases_1_20;
 pub mod gaia_phases_21_30;
 pub mod gaia_future;
+pub mod paths;
 pub mod radial_ui;
 pub mod chalkboard_news;
 mod city_config;
@@ -185,7 +186,7 @@ const EGL_CONTEXT_MINOR_VERSION: i32 = 0x30FB;
 const EGL_OPENGL_ES_API: u32 = 0x30A0;
 
 #[cfg(target_os = "android")]
-const CONFIG_GAIA_PATH: &str = "/data/data/org.gaiatv.gaia/files/config.gaia";
+const CONFIG_GAIA_PATH: &str = crate::paths::CONFIG_GAIA_PATH;
 
 #[cfg(target_os = "android")]
 pub(crate) static REMOTE_PENDING_CMD: AtomicU32 = AtomicU32::new(0);
@@ -607,7 +608,7 @@ fn android_main_impl(app: AndroidApp) {
     let (h, m, (mut init_col, mut init_row), tide_level, sun_el) = get_quebec_hm_and_solar();
 
     let autorun_path = if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/autorun_wad.txt"
+        crate::paths::AUTORUN_WAD_PATH
     } else {
         "autorun_wad.txt"
     };
@@ -634,7 +635,7 @@ fn android_main_impl(app: AndroidApp) {
     }
 
     let boot_target_path = if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/boot_target.txt"
+        crate::paths::BOOT_TARGET_PATH
     } else {
         "boot_target.txt"
     };
@@ -1512,7 +1513,7 @@ impl GaiaApp {
                     self.audio.set_zone(2);
                 }
             } else {
-                let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/launch_cmd.txt", format!("RETRO:{}\n", path));
+                let _ = std::fs::write(crate::paths::LAUNCH_CMD_PATH, format!("RETRO:{}\n", path));
             }
             self.audio.trigger_door_open();
             self.refresh_hud_buffers();
@@ -1554,7 +1555,7 @@ impl GaiaApp {
             crate::spatial_os::LaunchTarget::DoomWad(wad, map) => {
                 let fname = std::path::Path::new(wad).file_name().and_then(|f| f.to_str()).unwrap_or(wad);
                 let p_sdcard = format!("/sdcard/Android/data/org.gaiatv.gaia/files/wads/{}", fname);
-                let p_internal = format!("/data/data/org.gaiatv.gaia/files/wads/{}", fname);
+                let p_internal = format!("{}/wads/{}", crate::paths::files_dir(), fname);
                 let full_wad = if std::path::Path::new(wad).exists() {
                     wad.to_string()
                 } else if std::path::Path::new(&p_sdcard).exists() {
@@ -2049,7 +2050,7 @@ impl GaiaApp {
 
         // Phase 2 : Lecture optionnelle de repli des axes ADB (toutes les 30 frames, 0 stall GPU)
         if self.frame_counter % 30 == 0 {
-            let axis_path = "/data/data/org.gaiatv.gaia/files/axis_cmd.txt";
+            let axis_path = crate::paths::AXIS_CMD_PATH;
             if let Ok(s) = std::fs::read_to_string(axis_path) {
                 let _ = std::fs::remove_file(axis_path);
                 let cmd = s.trim();
@@ -2356,7 +2357,7 @@ impl GaiaApp {
             self.net_seal[0] = clients;
             self.net_seal[1] = alert;
 
-            if let Ok(status) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/tv_status.txt") {
+            if let Ok(status) = std::fs::read_to_string(crate::paths::TV_STATUS_PATH) {
                 let mut parts = status.splitn(2, '|');
                 self.music_active = parts.next().unwrap_or("0").trim() == "1";
                 self.watch_next_title = parts.next().unwrap_or("").trim().to_string();

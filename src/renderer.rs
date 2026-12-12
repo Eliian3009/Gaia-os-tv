@@ -2420,7 +2420,7 @@ impl LiveHomePipeline {
         ).ok();
 
         let base_dir = if cfg!(target_os = "android") {
-            "/data/data/org.gaiatv.gaia/files/diurnal"
+            crate::paths::ANDROID_DIURNAL_DIR
         } else {
             "assets/diurnal_ktx"
         };
@@ -2478,7 +2478,7 @@ impl LiveHomePipeline {
 
         let path = if cfg!(target_os = "android") {
 
-            "/data/data/org.gaiatv.gaia/files/now_playing.txt"
+            crate::paths::NOW_PLAYING_PATH
 
         } else {
 
@@ -2587,7 +2587,7 @@ pub(crate) fn read_hdmi_cec_label(port_id: &str, t: f32) -> Option<String> {
     if (t - g.0).abs() >= 5.0 {
         g.0 = t;
         g.1.clear();
-        if let Ok(raw) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/hdmi_inputs.txt") {
+        if let Ok(raw) = std::fs::read_to_string(crate::paths::HDMI_INPUTS_PATH) {
             for line in raw.lines() {
                 if let Some((k, v)) = line.split_once('|') {
                     let kt = k.trim().to_ascii_uppercase();
@@ -2608,7 +2608,7 @@ fn read_watch_next_cached(t: f32) -> Option<String> {
     let Ok(mut g) = CACHE.try_lock() else { return None; };
     if (t - g.0).abs() >= 4.0 {
         g.0 = t;
-        g.1 = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/watch_next.txt")
+        g.1 = std::fs::read_to_string(crate::paths::WATCH_NEXT_PATH)
             .ok()
             .and_then(|raw| raw.lines().next().and_then(|l| l.split('|').next()).map(|s| s.trim().to_string()))
             .filter(|s| !s.is_empty());
@@ -2639,7 +2639,7 @@ fn read_ha_indoor_temp_cached(t: f32) -> Option<f32> {
         if (t - g.0).abs() < 5.0 && g.0 >= 0.0 {
             return g.1;
         }
-        let val = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/ha_temp.txt")
+        let val = std::fs::read_to_string(crate::paths::HA_TEMP_PATH)
             .ok()
             .and_then(|s| s.trim().parse::<f32>().ok());
         *g = (t, val);
@@ -2670,7 +2670,7 @@ fn read_quebec_rss_headline(t: f32) -> Option<String> {
     if (t - g.0).abs() >= 10.0 {
         g.0 = t;
         g.1.clear();
-        if let Ok(raw) = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/news_live_v2.txt") {
+        if let Ok(raw) = std::fs::read_to_string(crate::paths::NEWS_LIVE_V2_PATH) {
             for line in raw.lines().take(18) {
                 let mut parts = line.split('|');
                 let region = parts.next().unwrap_or("").trim();
@@ -2691,7 +2691,7 @@ fn read_postit_cached(t: f32) -> Option<String> {
     let Ok(mut g) = CACHE.try_lock() else { return None; };
     if (t - g.0).abs() >= 3.0 {
         g.0 = t;
-        g.1 = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/postit.txt")
+        g.1 = std::fs::read_to_string(crate::paths::POSTIT_PATH)
             .ok()
             .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
             .filter(|s| !s.is_empty());
@@ -2708,7 +2708,7 @@ fn read_now_playing_cached(t: f32) -> Option<String> {
     let Ok(mut g) = CACHE.try_lock() else { return None; };
     if (t - g.0).abs() >= 3.0 {
         g.0 = t;
-        g.1 = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/now_playing.txt")
+        g.1 = std::fs::read_to_string(crate::paths::NOW_PLAYING_PATH)
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
@@ -2730,7 +2730,7 @@ pub(crate) fn read_store_status_parsed(t: f32) -> Option<StoreStatusView> {
     let Ok(mut guard) = LAST_POLL_T.try_lock() else { return None; };
     if (t - guard.0).abs() >= 0.45 {
         guard.0 = t;
-        guard.1 = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/store_status.json")
+        guard.1 = std::fs::read_to_string(crate::paths::STORE_STATUS_PATH)
             .ok()
             .and_then(|raw| {
                 let extract = |k: &str| -> Option<String> {
@@ -3988,7 +3988,7 @@ pub unsafe fn render_live_home_ui(
         if let Ok(mut g) = POSTIT_CACHE.lock() {
             if t - g.0 > 2.0 {
                 g.0 = t;
-                let p = if cfg!(target_os = "android") { "/data/data/org.gaiatv.gaia/files/postit.txt" } else { "postit.txt" };
+                let p = if cfg!(target_os = "android") { crate::paths::POSTIT_PATH } else { "postit.txt" };
                 g.1 = std::fs::read_to_string(p).unwrap_or_default().lines().next().unwrap_or("").trim().to_string();
             }
             postit_line = g.1.clone();
@@ -5494,7 +5494,7 @@ fn load_washi_bg_rgba() -> Option<Vec<u8>> {
     const EXPECTED: usize = 1280 * 720 * 4;
     let paths = [
         "/sdcard/Android/data/org.gaiatv.gaia/files/assets/slate_v1_1280x720.raw_rgba",
-        "/data/data/org.gaiatv.gaia/files/assets/slate_v1_1280x720.raw_rgba",
+        crate::paths::ASSET_SLATE_RAW,
         "assets/slate_v1_1280x720.raw_rgba",
         "C:/GAIA-TV/gaia-native/assets/slate_v1_1280x720.raw_rgba",
     ];
@@ -5513,6 +5513,7 @@ struct WashiBgPipeline {
     prog: glow::Program,
     u_tex: Option<glow::UniformLocation>,
     u_colorblind: Option<glow::UniformLocation>,
+    u_alpha: Option<glow::UniformLocation>,
     vao: glow::VertexArray,
     card_prog: glow::Program,
     card_u_px: Option<glow::UniformLocation>,
@@ -5589,6 +5590,7 @@ unsafe fn ensure_washi_pipe(gl: &glow::Context) -> &'static WashiBgPipeline {
 precision mediump float;
 uniform sampler2D u_tex;
 uniform int u_colorblind;
+uniform float u_alpha;
 in vec2 v_uv;
 out vec4 o_col;
 void main() {
@@ -5607,7 +5609,7 @@ void main() {
     } else if (u_colorblind == 3) {
         rgb = mat3(0.950,0.000,0.000, 0.050,0.433,0.475, 0.000,0.567,0.525) * rgb;
     }
-    o_col = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+    o_col = vec4(clamp(rgb, 0.0, 1.0), clamp(u_alpha, 0.0, 1.0));
 }"#;
         let prog = compile_washi_prog(gl, bg_vs, bg_fs);
 
@@ -5681,21 +5683,27 @@ void main() {
         let vao = gl.create_vertex_array().unwrap();
         let u_tex = gl.get_uniform_location(prog, "u_tex");
         let u_colorblind = gl.get_uniform_location(prog, "u_colorblind");
+        let u_alpha = gl.get_uniform_location(prog, "u_alpha");
         let card_u_px = gl.get_uniform_location(card_prog, "u_card_px");
         let card_u_rad = gl.get_uniform_location(card_prog, "u_radius");
         let icon_u_px = gl.get_uniform_location(icon_prog, "u_card_px");
         let icon_u_rad = gl.get_uniform_location(icon_prog, "u_radius");
         WashiBgPipeline {
-            tex, prog, u_tex, u_colorblind, vao,
+            tex, prog, u_tex, u_colorblind, u_alpha, vao,
             card_prog, card_u_px, card_u_rad,
             icon_prog, icon_u_px, icon_u_rad,
         }
     })
 }
 
-unsafe fn draw_fullscreen_rgba_tex(gl: &glow::Context, tex: glow::Texture) {
+unsafe fn draw_fullscreen_rgba_tex_alpha(gl: &glow::Context, tex: glow::Texture, alpha: f32) {
     let pipe = ensure_washi_pipe(gl);
-    gl.disable(glow::BLEND);
+    if alpha >= 0.999 {
+        gl.disable(glow::BLEND);
+    } else {
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+    }
     gl.disable(glow::DEPTH_TEST);
     gl.use_program(Some(pipe.prog));
     gl.active_texture(glow::TEXTURE0);
@@ -5706,8 +5714,15 @@ unsafe fn draw_fullscreen_rgba_tex(gl: &glow::Context, tex: glow::Texture) {
     if let Some(ref loc) = pipe.u_colorblind {
         gl.uniform_1_i32(Some(loc), crate::color_grading::get_color_blind_mode() as i32);
     }
+    if let Some(ref loc) = pipe.u_alpha {
+        gl.uniform_1_f32(Some(loc), alpha);
+    }
     gl.bind_vertex_array(Some(pipe.vao));
     gl.draw_arrays(glow::TRIANGLES, 0, 6);
+}
+
+unsafe fn draw_fullscreen_rgba_tex(gl: &glow::Context, tex: glow::Texture) {
+    draw_fullscreen_rgba_tex_alpha(gl, tex, 1.0);
 }
 
 unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
@@ -5715,55 +5730,76 @@ unsafe fn draw_washi_sumie_bg_tex(gl: &glow::Context) {
     draw_fullscreen_rgba_tex(gl, pipe.tex);
 }
 
-struct SlideshowTexCache {
-    tex: glow::Texture,
-    loaded_path: String,
+struct SlideshowDoubleTex {
+    tex_prev: glow::Texture,
+    tex_curr: glow::Texture,
+    curr_path: String,
+    has_prev: bool,
+    transition_start_sec: f32,
 }
 
-static SLIDESHOW_TEX: std::sync::OnceLock<std::sync::Mutex<Option<SlideshowTexCache>>> = std::sync::OnceLock::new();
+static SLIDESHOW_TEX: std::sync::OnceLock<std::sync::Mutex<Option<SlideshowDoubleTex>>> = std::sync::OnceLock::new();
 
-unsafe fn draw_slideshow_photo_rgba(gl: &glow::Context, raw_path: &str) -> bool {
-    const EXPECTED_BYTES: usize = 1280 * 720 * 4;
+unsafe fn alloc_slideshow_tex_1280x720(gl: &glow::Context) -> Option<glow::Texture> {
+    let tex = gl.create_texture().ok()?;
+    gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+    gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+    gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+    gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+    gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+    gl.tex_image_2d(
+        glow::TEXTURE_2D,
+        0,
+        glow::RGBA8 as i32,
+        1280,
+        720,
+        0,
+        glow::RGBA,
+        glow::UNSIGNED_BYTE,
+        None,
+    );
+    Some(tex)
+}
+
+/// Upload sans I/O disque (reçoit le buffer `Arc<Vec<u8>>` préchargé par `gaia-photo-loader`)
+/// et affiche un fondu enchaîné de 600 ms entre `tex_prev` et `tex_curr` (Lot 8.7).
+unsafe fn draw_preloaded_slideshow_rgba(
+    gl: &glow::Context,
+    raw_path: &str,
+    pixels: &[u8],
+    time_sec: f32,
+) -> bool {
+    if pixels.len() != gaia_core::slideshow_loader::RAW_RGBA_BYTES {
+        return false;
+    }
     let lock = SLIDESHOW_TEX.get_or_init(|| std::sync::Mutex::new(None));
     let Ok(mut guard) = lock.try_lock() else {
         return false;
     };
     if guard.is_none() {
-        let Ok(tex) = gl.create_texture() else {
+        let (Some(tex_prev), Some(tex_curr)) = (
+            alloc_slideshow_tex_1280x720(gl),
+            alloc_slideshow_tex_1280x720(gl),
+        ) else {
             return false;
         };
-        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
-        gl.tex_image_2d(
-            glow::TEXTURE_2D,
-            0,
-            glow::RGBA8 as i32,
-            1280,
-            720,
-            0,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            None,
-        );
-        *guard = Some(SlideshowTexCache {
-            tex,
-            loaded_path: String::new(),
+        *guard = Some(SlideshowDoubleTex {
+            tex_prev,
+            tex_curr,
+            curr_path: String::new(),
+            has_prev: false,
+            transition_start_sec: time_sec,
         });
     }
     let Some(cache) = guard.as_mut() else {
         return false;
     };
-    if cache.loaded_path != raw_path {
-        let Ok(bytes) = std::fs::read(raw_path) else {
-            return false;
-        };
-        if bytes.len() != EXPECTED_BYTES {
-            return false;
+    if cache.curr_path != raw_path {
+        let had_prev = !cache.curr_path.is_empty();
+        if had_prev {
+            std::mem::swap(&mut cache.tex_prev, &mut cache.tex_curr);
         }
-        gl.bind_texture(glow::TEXTURE_2D, Some(cache.tex));
+        gl.bind_texture(glow::TEXTURE_2D, Some(cache.tex_curr));
         gl.tex_sub_image_2d(
             glow::TEXTURE_2D,
             0,
@@ -5773,13 +5809,25 @@ unsafe fn draw_slideshow_photo_rgba(gl: &glow::Context, raw_path: &str) -> bool 
             720,
             glow::RGBA,
             glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(&bytes),
+            glow::PixelUnpackData::Slice(pixels),
         );
-        cache.loaded_path = raw_path.to_string();
+        cache.has_prev = had_prev;
+        cache.curr_path = raw_path.to_string();
+        cache.transition_start_sec = time_sec;
     }
-    let tex = cache.tex;
+    let tex_prev = cache.tex_prev;
+    let tex_curr = cache.tex_curr;
+    let has_prev = cache.has_prev;
+    let elapsed = (time_sec - cache.transition_start_sec).max(0.0);
+    let fade = if has_prev { (elapsed / 0.60).clamp(0.0, 1.0) } else { 1.0 };
     drop(guard);
-    draw_fullscreen_rgba_tex(gl, tex);
+
+    if has_prev && fade < 0.999 {
+        draw_fullscreen_rgba_tex_alpha(gl, tex_prev, 1.0);
+        draw_fullscreen_rgba_tex_alpha(gl, tex_curr, fade);
+    } else {
+        draw_fullscreen_rgba_tex_alpha(gl, tex_curr, 1.0);
+    }
     true
 }
 
@@ -5881,75 +5929,25 @@ where
             draw_text_fn(&city_cfg.name().to_uppercase(), ox, oy + 158.0, 0.95, [0.55, 0.78, 0.94, 0.86]);
         }
         if let Some(np) = read_now_playing_cached(time_sec) {
-            let np_short: String = np.chars().take(42).collect();
-            let np_line = format!("♪ {}", np_short);
+            let np_clean = gaia_core::notif_toast::sanitize_hud_text(&np);
+            let np_short: String = np_clean.chars().take(42).collect();
+            let np_line = format!("[~] {}", np_short);
             draw_text_fn(&np_line, ox, oy + 206.0, 0.82, [0.40, 0.92, 0.72, 0.90]);
         }
         return true;
     }
 
     if mprefs_ss.screensaver_mode == gaia_core::module_prefs::ScreensaverMode::PhotoSlideshow {
-        type PhotoCacheList = Vec<(String, Option<String>)>;
-        static PHOTO_CACHE: std::sync::OnceLock<std::sync::Mutex<(f32, PhotoCacheList)>> = std::sync::OnceLock::new();
-        let cache = PHOTO_CACHE.get_or_init(|| std::sync::Mutex::new((-20.0, Vec::new())));
-        let current_photo = cache.try_lock().ok().and_then(|mut guard| {
-            if (time_sec - guard.0).abs() >= 10.0 {
-                guard.0 = time_sec;
-                guard.1.clear();
-                let mut seen_stems = std::collections::HashSet::new();
-                if let Ok(rd) = std::fs::read_dir("/data/data/org.gaiatv.gaia/files/photos") {
-                    for ent in rd.flatten() {
-                        if guard.1.len() >= 32 {
-                            break;
-                        }
-                        let path = ent.path();
-                        if !path.is_file() {
-                            continue;
-                        }
-                        let name = ent.file_name().to_string_lossy().to_string();
-                        if let Some(stem) = name.strip_suffix(".raw_rgba") {
-                            if ent.metadata().map(|m| m.len()).unwrap_or(0) == 1280 * 720 * 4 {
-                                seen_stems.insert(stem.to_ascii_lowercase());
-                                guard.1.push((stem.to_string(), Some(path.to_string_lossy().to_string())));
-                            }
-                        }
-                    }
-                }
-                for dir in ["/sdcard/Pictures/GAIA", "/data/data/org.gaiatv.gaia/files/photos"] {
-                    if let Ok(rd) = std::fs::read_dir(dir) {
-                        for ent in rd.flatten() {
-                            if guard.1.len() >= 32 {
-                                break;
-                            }
-                            let name = ent.file_name().to_string_lossy().to_string();
-                            let low = name.to_ascii_lowercase();
-                            if (low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".png"))
-                                && ent.path().is_file()
-                            {
-                                let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name);
-                                if !seen_stems.contains(&stem.to_ascii_lowercase()) {
-                                    guard.1.push((name, None));
-                                }
-                            }
-                        }
-                    }
-                }
-                guard.1.sort_by(|a, b| a.0.cmp(&b.0));
-            }
-            if guard.1.is_empty() {
-                None
-            } else {
-                let idx = ((time_sec.max(0.0) / 12.0) as usize) % guard.1.len();
-                Some((guard.1[idx].0.clone(), guard.1[idx].1.clone(), idx + 1, guard.1.len()))
-            }
-        });
-        if let Some((photo_name, raw_rgba_opt, idx_1, total)) = current_photo {
-            let drew_tex = raw_rgba_opt
-                .as_deref()
-                .map(|p| draw_slideshow_photo_rgba(gl, p))
+        let desired_slot = (time_sec.max(0.0) / 12.0) as usize;
+        if let Some(slide) = gaia_core::slideshow_loader::poll_slide_nonblocking(desired_slot) {
+            let drew_tex = slide
+                .rgba
+                .as_ref()
+                .map(|(p, arc)| draw_preloaded_slideshow_rgba(gl, p, arc.as_slice(), time_sec))
                 .unwrap_or(false);
             gl.enable(glow::BLEND);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            let clean_name = gaia_core::notif_toast::sanitize_hud_text(&slide.display_name);
             if drew_tex {
                 batcher.begin();
                 batcher.push_px_quad(0.0, vp_h - 148.0, vp_w, 148.0, vp_w, vp_h, [0.02, 0.025, 0.035, 0.64]);
@@ -5958,7 +5956,7 @@ where
 
                 draw_text_fn(header.clock.as_str(), 72.0, vp_h - 122.0, 2.0, [0.96, 0.97, 0.99, 0.96]);
                 draw_text_fn(header.date.as_str(), 330.0, vp_h - 108.0, 0.95, [0.85, 0.89, 0.95, 0.90]);
-                let label = format!("DIAPORAMA ({}/{}) · {}", idx_1, total, photo_name);
+                let label = format!("DIAPORAMA ({}/{}) · {}", slide.idx_1, slide.total, clean_name);
                 draw_text_fn(&label, 330.0, vp_h - 62.0, 0.92, [0.55, 0.85, 0.98, 0.92]);
             } else {
                 batcher.begin();
@@ -5969,7 +5967,7 @@ where
 
                 draw_text_fn(header.clock.as_str(), 150.0, 150.0, 2.2, [0.95, 0.96, 0.98, 0.96]);
                 draw_text_fn(header.date.as_str(), 150.0, 224.0, 1.0, [0.80, 0.84, 0.92, 0.88]);
-                let label = format!("DIAPORAMA ({}/{}) · {}", idx_1, total, photo_name);
+                let label = format!("DIAPORAMA ({}/{}) · {}", slide.idx_1, slide.total, clean_name);
                 draw_text_fn(&label, 150.0, vp_h - 190.0, 0.95, [0.55, 0.85, 0.98, 0.90]);
             }
             return true;

@@ -42,7 +42,7 @@ static ACCOUNTS: OnceLock<Mutex<Vec<AccountEntry>>> = OnceLock::new();
 
 fn accounts_path() -> &'static str {
     if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/accounts.txt"
+        crate::paths::ACCOUNTS_PATH
     } else {
         "accounts.txt"
     }

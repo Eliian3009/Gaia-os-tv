@@ -53,7 +53,7 @@ static RECENT: OnceLock<Mutex<RecentSnapshot>> = OnceLock::new();
 
 fn path() -> &'static str {
     #[cfg(target_os = "android")]
-    { "/data/data/org.gaiatv.gaia/files/recent_targets.txt" }
+    { crate::paths::RECENT_TARGETS_PATH }
     #[cfg(not(target_os = "android"))]
     { "recent_targets.txt" }
 }

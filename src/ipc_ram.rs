@@ -44,7 +44,7 @@ pub fn send_abstract_ipc(cmd: &str) -> bool {
     #[cfg(not(feature = "ram-only"))]
     {
         // Fallback fichier si socket abstrait non dispo et feature non bloquante
-        let ipc_path = "/data/data/org.gaiatv.gaia/files/launch_cmd.txt";
+        let ipc_path = crate::paths::LAUNCH_CMD_PATH;
         if std::fs::write(ipc_path, format!("{}\n", cmd)).is_ok() {
             log::info!("GAIA-IPC-FILE-FALLBACK : Envoi fichier -> {}", cmd);
             return true;

@@ -97,12 +97,17 @@ fn store() -> &'static Mutex<CityConfig> { CITY.get_or_init(|| Mutex::new(CityCo
 #[inline]
 pub fn get() -> CityConfig { store().try_lock().map(|g| *g).unwrap_or_else(|_| CityConfig::default_config()) }
 
-/// Décodage percent-encoding (%2F -> /, %40 -> @) pour les paramètres HTTP.
+/// Décodage percent-encoding (%2F -> /, %40 -> @, + -> espace) pour les paramètres HTTP.
 pub fn url_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut bytes: Vec<u8> = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
+        if b[i] == b'+' {
+            bytes.push(b' ');
+            i += 1;
+            continue;
+        }
         if b[i] == b'%' && i + 2 < b.len() {
             let h = |c: u8| -> Option<u8> {
                 match c { b'0'..=b'9' => Some(c - b'0'), b'a'..=b'f' => Some(c - b'a' + 10), b'A'..=b'F' => Some(c - b'A' + 10), _ => None }
@@ -125,10 +130,7 @@ fn fnv1a(data: &[u8]) -> u32 {
     h
 }
 
-#[cfg(target_os = "android")]
-pub fn config_path() -> &'static str { "/data/data/org.gaiatv.gaia/files/city_config.txt" }
-#[cfg(not(target_os = "android"))]
-pub fn config_path() -> &'static str { "city_config.txt" }
+pub fn config_path() -> String { crate::paths::host_or_android_file("city_config.txt") }
 
 /// Applique une nouvelle configuration (ville, coordonnées, fuseau, courriel) et la persiste.
 pub fn apply_city(name: &str, lat: f32, lon: f32, tz: &str, email: &str) -> &'static str {
@@ -187,4 +189,16 @@ pub fn url_air_quality() -> String {
 pub fn city_json() -> String {
     let c = get();
     format!("{{\"ok\":true,\"name\":\"{}\",\"lat\":{},\"lon\":{},\"tz\":\"{}\",\"email\":\"{}\"}}", c.name(), c.lat, c.lon, c.tz(), c.email())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_url_decode_handles_plus_and_utf8_percent() {
+        assert_eq!(url_decode("theme+dan+da+dan+v2"), "theme dan da dan v2");
+        assert_eq!(url_decode("Qu%C3%A9bec+Ville"), "Québec Ville");
+        assert_eq!(url_decode("a%2Fb%40c"), "a/b@c");
+    }
 }

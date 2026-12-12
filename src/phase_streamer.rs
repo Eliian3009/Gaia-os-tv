@@ -86,7 +86,7 @@ impl PhaseStreamer {
 
     unsafe fn upload_ktx(&mut self, gl: &glow::Context, tex: glow::Texture, filename: &str) -> bool {
         let paths = [
-            format!("/data/data/org.gaiatv.gaia/files/diurnal/{}", filename),
+            format!("{}/diurnal/{}", crate::paths::files_dir(), filename),
             format!("/sdcard/Download/diurnal/{}", filename),
             format!("assets/diurnal_ktx/{}", filename),
         ];

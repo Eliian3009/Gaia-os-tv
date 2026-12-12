@@ -76,7 +76,7 @@ pub fn scan_media_storage(entries: &mut [UsbCatalogEntry]) -> usize {
     let scan_dirs = [
         "/mnt/media_rw",
         "/sdcard/Android/data/org.gaiatv.gaia/files/wads",
-        "/data/data/org.gaiatv.gaia/files/wads",
+        crate::paths::ANDROID_WADS_DIR,
     ];
 
     for dir in scan_dirs {

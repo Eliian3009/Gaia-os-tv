@@ -183,7 +183,7 @@ pub fn start_live_weather_sync() {
             loop {
                 let url = crate::city_config::url_forecast();
                 let raw_json: Option<String> = if cfg!(target_os = "android") {
-                    std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/weather_live.txt").ok()
+                    std::fs::read_to_string(crate::paths::WEATHER_LIVE_PATH).ok()
                 } else {
                     std::process::Command::new("curl")
                         .args(["-sS", "--max-time", "6", &url])
@@ -194,7 +194,7 @@ pub fn start_live_weather_sync() {
                 };
 
                 let aq_json: Option<String> = if cfg!(target_os = "android") {
-                    std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/air_quality_live.txt").ok()
+                    std::fs::read_to_string(crate::paths::AIR_QUALITY_LIVE_PATH).ok()
                 } else {
                     std::process::Command::new("curl")
                         .args(["-sS", "--max-time", "6", &crate::city_config::url_air_quality()])

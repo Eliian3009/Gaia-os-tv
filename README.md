@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **129/129 passés** (`51 + 20 + 20 + 33 + 5`) · Release APK multi-ABI (`2.2.0 / 20200`) : `dist/app-release.apk`.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **137/137 passés** (`52 + 20 + 20 + 40 + 5`) · Release APK multi-ABI (`2.2.0 / 20200`) : `dist/app-release.apk`.
 
 ---
 
@@ -84,7 +84,7 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 |---|---|
 | Modules Rust actifs | **76 déclarés**, 77 fichiers `.rs`, ~34 000 lignes |
 | `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** |
-| `cargo test --workspace -- --test-threads=1` | **129/129 passés**, 0 échec (`51 + 20 + 20 + 33 + 5`) |
+| `cargo test --workspace -- --test-threads=1` | **137/137 passés**, 0 échec (`52 + 20 + 20 + 40 + 5`) |
 | Nouveaux modules (`gaia-core` / `companion` / `audio`) | **`raop` + `raop_pcm`**, **`i18n` (FR/EN)**, **`onboarding`**, **`dev_console`**, **`stutter_guard`**, **`upnp_dlna`** |
 | Endpoints `:8080` récents | `/api/auth/{status,login,logout}`, `/api/raop/{status,artwork}`, `/api/queue*`, `/api/rules*`, `/api/saves/thumb`, `/api/themes/packs`, `/api/backup/{export,import}` |
 | Build release / APK | `BUILD SUCCESSFUL` (`cargo ndk` multi-ABI + `sign_release.ps1` -> `dist/app-release.apk`) |
@@ -384,7 +384,7 @@ La disposition actuelle des 8 tuiles `HOME_TILES` est **préservée**.
 - Push vendor doomgeneric + gate `--strict` local (outillage NDK).
 - S2.1 « Continuer », appairage réseau, protocole 20 redémarrages sur release.
 
-Détails complets : [docs/ROADMAP_GAIA_2026-12-09.md](docs/ROADMAP_GAIA_2026-12-09.md) · protocole TV : [docs/PROTOCOLE_TV_2.1.0.md](docs/PROTOCOLE_TV_2.1.0.md) · patch doomgeneric : [docs/patches/doomgeneric-src.patch](docs/patches/doomgeneric-src.patch).
+Détails complets : [docs/ROADMAP_GAIA_2026-12-12.md](docs/ROADMAP_GAIA_2026-12-12.md) (Lots 8 à 13, `v2.3.0` → `v3.0`) · historique 2.1.0 : [docs/ROADMAP_GAIA_2026-12-09.md](docs/ROADMAP_GAIA_2026-12-09.md) · protocole TV 2.2.0 : [docs/PROTOCOLE_TV_2.2.0.md](docs/PROTOCOLE_TV_2.2.0.md) · patch doomgeneric : [docs/patches/doomgeneric-src.patch](docs/patches/doomgeneric-src.patch).
 
 ---
 

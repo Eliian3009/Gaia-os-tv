@@ -2173,15 +2173,82 @@ public class MainActivity extends NativeActivity {
         if (srcPath == null || srcPath.isEmpty()) return;
         gaiaIoExecutor.execute(() -> {
             android.graphics.Bitmap bmp = null;
+            android.graphics.Bitmap oriented = null;
             android.graphics.Bitmap scaled = null;
             try {
                 java.io.File src = new java.io.File(srcPath);
                 if (!src.isFile()) return;
-                bmp = android.graphics.BitmapFactory.decodeFile(srcPath);
-                if (bmp == null || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) return;
 
                 final int targetW = 1280;
                 final int targetH = 720;
+
+                // Passe 1 : lecture des dimensions sans allocation pixels (anti-OOM 48 Mpx, Lot 8.5)
+                android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeFile(srcPath, bounds);
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return;
+
+                int sample = 1;
+                int halfW = bounds.outWidth / 2;
+                int halfH = bounds.outHeight / 2;
+                while ((halfW / sample) >= targetW && (halfH / sample) >= targetH) {
+                    sample *= 2;
+                }
+
+                // Passe 2 : décodage sous-échantillonné
+                android.graphics.BitmapFactory.Options decodeOpts = new android.graphics.BitmapFactory.Options();
+                decodeOpts.inSampleSize = sample;
+                decodeOpts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+                bmp = android.graphics.BitmapFactory.decodeFile(srcPath, decodeOpts);
+                if (bmp == null || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) return;
+
+                // Orientation EXIF (rotation 90/180/270 & miroirs, Lot 8.5)
+                try {
+                    android.media.ExifInterface exif = new android.media.ExifInterface(srcPath);
+                    int ori = exif.getAttributeInt(
+                            android.media.ExifInterface.TAG_ORIENTATION,
+                            android.media.ExifInterface.ORIENTATION_NORMAL);
+                    android.graphics.Matrix m = new android.graphics.Matrix();
+                    boolean needsTransform = true;
+                    switch (ori) {
+                        case android.media.ExifInterface.ORIENTATION_ROTATE_90:
+                            m.postRotate(90f);
+                            break;
+                        case android.media.ExifInterface.ORIENTATION_ROTATE_180:
+                            m.postRotate(180f);
+                            break;
+                        case android.media.ExifInterface.ORIENTATION_ROTATE_270:
+                            m.postRotate(270f);
+                            break;
+                        case android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                            m.postScale(-1f, 1f);
+                            break;
+                        case android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                            m.postScale(1f, -1f);
+                            break;
+                        case android.media.ExifInterface.ORIENTATION_TRANSPOSE:
+                            m.postRotate(90f);
+                            m.postScale(-1f, 1f);
+                            break;
+                        case android.media.ExifInterface.ORIENTATION_TRANSVERSE:
+                            m.postRotate(270f);
+                            m.postScale(-1f, 1f);
+                            break;
+                        default:
+                            needsTransform = false;
+                            break;
+                    }
+                    if (needsTransform) {
+                        oriented = android.graphics.Bitmap.createBitmap(
+                                bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+                        if (oriented != null && oriented != bmp) {
+                            bmp.recycle();
+                            bmp = oriented;
+                            oriented = null;
+                        }
+                    }
+                } catch (Throwable ignored) {}
+
                 scaled = android.graphics.Bitmap.createBitmap(targetW, targetH, android.graphics.Bitmap.Config.ARGB_8888);
                 android.graphics.Canvas canvas = new android.graphics.Canvas(scaled);
                 canvas.drawColor(android.graphics.Color.BLACK);
@@ -2206,27 +2273,40 @@ public class MainActivity extends NativeActivity {
 
                 java.io.File outDir = new java.io.File(getFilesDir(), "photos");
                 if (!outDir.exists()) outDir.mkdirs();
-                java.io.File[] existing = outDir.listFiles((d, nm) -> nm.endsWith(".raw_rgba"));
                 String base = src.getName();
                 int dot = base.lastIndexOf('.');
                 if (dot > 0) base = base.substring(0, dot);
                 base = base.replaceAll("[^a-zA-Z0-9._-]", "_");
                 if (base.isEmpty()) base = "photo";
-                if (existing != null && existing.length >= 32) {
-                    java.io.File target = new java.io.File(outDir, base + ".raw_rgba");
-                    if (!target.exists()) return;
+
+                java.io.File dst = new java.io.File(outDir, base + ".raw_rgba");
+                // Éviction LRU si plafond de 32 photos atteint (Lot 8.6)
+                if (!dst.exists()) {
+                    java.io.File[] existing = outDir.listFiles((d, nm) -> nm.endsWith(".raw_rgba"));
+                    if (existing != null && existing.length >= 32) {
+                        java.util.Arrays.sort(existing, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                        int toRemove = (existing.length - 32) + 1;
+                        for (int i = 0; i < toRemove && i < existing.length; i++) {
+                            String evicted = existing[i].getName();
+                            if (existing[i].delete()) {
+                                Log.i(TAG, "GAIA-PREP-PHOTO-LRU evicted " + evicted);
+                            }
+                        }
+                    }
                 }
                 java.io.File tmp = new java.io.File(outDir, base + ".raw_rgba.tmp");
-                java.io.File dst = new java.io.File(outDir, base + ".raw_rgba");
                 try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
                     fos.write(bb.array());
                 }
+                if (dst.exists()) dst.delete();
                 tmp.renameTo(dst);
-                Log.i(TAG, "GAIA-PREP-PHOTO -> " + dst.getAbsolutePath());
+                dst.setLastModified(System.currentTimeMillis());
+                Log.i(TAG, "GAIA-PREP-PHOTO -> " + dst.getAbsolutePath() + " (inSampleSize=" + sample + ")");
             } catch (Throwable e) {
                 Log.w(TAG, "GAIA-PREP-PHOTO err: " + e.getMessage());
             } finally {
                 if (scaled != null && !scaled.isRecycled()) scaled.recycle();
+                if (oriented != null && !oriented.isRecycled()) oriented.recycle();
                 if (bmp != null && !bmp.isRecycled()) bmp.recycle();
             }
         });

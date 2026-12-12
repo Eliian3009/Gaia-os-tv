@@ -358,7 +358,7 @@ impl Modules90State {
                 } else if id == 26 && self.active_flags[idx] {
                     #[cfg(not(test))]
                     {
-                        let headline = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/news_live_v2.txt")
+                        let headline = std::fs::read_to_string(crate::paths::NEWS_LIVE_V2_PATH)
                             .ok()
                             .and_then(|raw| raw.lines().next().and_then(|l| l.split('|').nth(1)).map(|s| s.trim().to_string()))
                             .unwrap_or_else(|| "Flux Radio-Canada Québec prêt".to_string());
@@ -553,7 +553,7 @@ impl Modules90State {
                             }
                         });
                     } else if id == 9 {
-                        let freed_kb = purge_cache_dir("/data/data/org.gaiatv.gaia/cache")
+                        let freed_kb = purge_cache_dir(crate::paths::ANDROID_CACHE_DIR)
                             + purge_cache_dir("/sdcard/Android/data/org.gaiatv.gaia/cache");
                         let (avail_mb, total_mb) = read_meminfo_mb();
                         let (_, ram_fb) = crate::powervr_cache::read_tv_vitals();
@@ -601,7 +601,7 @@ impl Modules90State {
                         let (cnt, kb) = count_files_with_exts(&["/sdcard/Download", "/sdcard/Android/data/org.gaiatv.gaia/files"], &["cbz", "cbr"]);
                         crate::notif_toast::push(&format!("BD / Manga : {} fichiers .CBZ/.CBR ({:.1} Mo)", cnt, kb as f64 / 1024.0), crate::notif_toast::NotifKind::Info);
                     } else if id == 32 {
-                        let (cnt, kb) = count_files_with_exts(&["/data/data/org.gaiatv.gaia/files", "/sdcard/Android/data/org.gaiatv.gaia/files"], &["dsg", "sav", "srm"]);
+                        let (cnt, kb) = count_files_with_exts(&[crate::paths::ANDROID_FILES_DIR, "/sdcard/Android/data/org.gaiatv.gaia/files"], &["dsg", "sav", "srm"]);
                         crate::notif_toast::push(&format!("Sauvegardes : {} fichiers .dsg/.sav ({} Ko)", cnt, kb), crate::notif_toast::NotifKind::Info);
                     } else if id == 54 {
                         let (cnt, kb) = count_files_with_exts(&["/sdcard/Music", "/sdcard/Download"], &["flac", "wav"]);
@@ -636,21 +636,21 @@ impl Modules90State {
                         let ktx_mb = dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal")
                             + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_dandadan")
                             + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/diurnal_dandadan_v2");
-                        let wad_mb = dir_size_mb("/data/data/org.gaiatv.gaia/files/wads")
+                        let wad_mb = dir_size_mb(crate::paths::ANDROID_WADS_DIR)
                             + dir_size_mb("/sdcard/Android/data/org.gaiatv.gaia/files/roms");
                         crate::notif_toast::push(&format!("Libre: {:.1} Go · KTX 4K: {:.0} Mo · Jeux: {:.0} Mo", free_gb, ktx_mb, wad_mb), crate::notif_toast::NotifKind::Info);
                     } else if id == 20 {
                         let ip = detect_lan_ip();
                         crate::notif_toast::push(&format!("Cast URL prêt sur http://{}:8080", ip), crate::notif_toast::NotifKind::Info);
                     } else if id == 57 {
-                        let wn = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/watch_next.txt")
+                        let wn = std::fs::read_to_string(crate::paths::WATCH_NEXT_PATH)
                             .ok()
                             .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
                             .filter(|s| !s.is_empty())
                             .unwrap_or_else(|| "Aucun média WatchNext récent".to_string());
                         crate::notif_toast::push(&format!("À suivre : {}", wn), crate::notif_toast::NotifKind::Info);
                     } else if id == 58 {
-                        let custom = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/iptv_custom.m3u").unwrap_or_default();
+                        let custom = std::fs::read_to_string(crate::paths::IPTV_CUSTOM_PATH).unwrap_or_default();
                         let ch_cnt = custom.lines().filter(|l| l.trim_start().starts_with("#EXTINF")).count();
                         if ch_cnt > 0 {
                             crate::notif_toast::push(&format!("IPTV .M3U : {} chaînes custom prêtes", ch_cnt), crate::notif_toast::NotifKind::Success);
@@ -658,15 +658,15 @@ impl Modules90State {
                             crate::notif_toast::push("IPTV .M3U OES prêt (16 chaînes)", crate::notif_toast::NotifKind::Info);
                         }
                     } else if id == 21 {
-                        let txt = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/postit.txt")
+                        let txt = std::fs::read_to_string(crate::paths::POSTIT_PATH)
                             .unwrap_or_else(|_| "Aucun pense-bête (éditer via :8080)".to_string());
                         let first = txt.lines().next().unwrap_or("Post-It vide").trim();
                         crate::notif_toast::push(&format!("Post-It : {}", first), crate::notif_toast::NotifKind::Info);
                     } else if id == 68 || id == 71 {
                         let (lbl, path) = if id == 68 {
-                            ("Courses", "/data/data/org.gaiatv.gaia/files/shop_list.txt")
+                            ("Courses", crate::paths::SHOP_LIST_PATH)
                         } else {
-                            ("Corvées", "/data/data/org.gaiatv.gaia/files/chores_list.txt")
+                            ("Corvées", crate::paths::CHORES_LIST_PATH)
                         };
                         let raw = std::fs::read_to_string(path).unwrap_or_default();
                         let todo: Vec<&str> = raw.lines().filter_map(|l| l.trim().strip_prefix("[ ] ")).collect();
@@ -689,7 +689,7 @@ impl Modules90State {
                         let ports = read_listening_ports_summary();
                         crate::notif_toast::push(&format!("LAN {} · Écoute : {}", ip, ports), crate::notif_toast::NotifKind::Info);
                     } else if id == 88 {
-                        let (cnt, kb) = inspect_shader_cache("/data/data/org.gaiatv.gaia/files");
+                        let (cnt, kb) = inspect_shader_cache(crate::paths::ANDROID_FILES_DIR);
                         crate::notif_toast::push(&format!("PowerVR BXE-4-32 : {} caches shader ({} Ko)", cnt, kb), crate::notif_toast::NotifKind::Info);
                     } else if id == 89 {
                         let usb = detect_usb_mounts_summary();
@@ -802,14 +802,14 @@ pub fn toggle_global_bit(id: u8) -> bool {
         let mut buf = [0u8; 16];
         buf[..8].copy_from_slice(&MODULES90_BITS[0].load(std::sync::atomic::Ordering::Relaxed).to_le_bytes());
         buf[8..].copy_from_slice(&MODULES90_BITS[1].load(std::sync::atomic::Ordering::Relaxed).to_le_bytes());
-        let _ = std::fs::write("/data/data/org.gaiatv.gaia/files/modules90.bin", &buf);
+        let _ = std::fs::write(crate::paths::MODULES90_BIN_PATH, &buf);
     }
     active
 }
 
 pub fn load_global_bits_from_disk() {
     #[cfg(target_os = "android")]
-    if let Ok(bytes) = std::fs::read("/data/data/org.gaiatv.gaia/files/modules90.bin") {
+    if let Ok(bytes) = std::fs::read(crate::paths::MODULES90_BIN_PATH) {
         if bytes.len() == 16 {
             let lo = u64::from_le_bytes([bytes[0],bytes[1],bytes[2],bytes[3],bytes[4],bytes[5],bytes[6],bytes[7]]);
             let hi = u64::from_le_bytes([bytes[8],bytes[9],bytes[10],bytes[11],bytes[12],bytes[13],bytes[14],bytes[15]]);
@@ -1131,7 +1131,7 @@ fn start_wled_ambilight_loop() {
 #[allow(dead_code)]
 fn probe_home_assistant_async() {
     std::thread::spawn(|| {
-        let cfg = std::fs::read_to_string("/data/data/org.gaiatv.gaia/files/ha_config.txt").unwrap_or_default();
+        let cfg = std::fs::read_to_string(crate::paths::HA_CONFIG_PATH).unwrap_or_default();
         let Some((url, token)) = cfg.trim().split_once('|') else {
             crate::notif_toast::push("Home Assistant : configurer via :8080/api/ha/config", crate::notif_toast::NotifKind::Info);
             return;

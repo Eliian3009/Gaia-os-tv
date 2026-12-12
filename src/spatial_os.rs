@@ -70,7 +70,7 @@ impl Default for WadEntry {
 pub fn scan_wads_directory(out: &mut [WadEntry; 32]) -> usize {
     let search_paths = [
         "/sdcard/Android/data/org.gaiatv.gaia/files/wads",
-        "/data/data/org.gaiatv.gaia/files/wads",
+        crate::paths::ANDROID_WADS_DIR,
     ];
 
     let mut count = 0;

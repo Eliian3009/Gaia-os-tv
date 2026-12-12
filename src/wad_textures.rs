@@ -1,4 +1,4 @@
-﻿use glow::HasContext;
+use glow::HasContext;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -64,10 +64,10 @@ impl DoomWadTextureManager {
             "/sdcard/Android/data/org.gaiatv.gaia/files/wads/TNT.WAD",
             "/sdcard/Android/data/org.gaiatv.gaia/files/wads/freedoom1.wad",
             "/sdcard/Android/data/org.gaiatv.gaia/files/wads/freedoom2.wad",
-            "/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD",
-            "/data/data/org.gaiatv.gaia/files/wads/DOOM2.WAD",
-            "/data/data/org.gaiatv.gaia/files/wads/PLUTONIA.WAD",
-            "/data/data/org.gaiatv.gaia/files/wads/TNT.WAD",
+            crate::paths::WAD_DOOM1,
+            crate::paths::WAD_DOOM2,
+            crate::paths::WAD_PLUTONIA,
+            crate::paths::WAD_TNT,
             "/sdcard/gaia_tv/wads/DOOM.WAD",
             "/sdcard/gaia_tv/wads/DOOM2.WAD",
             "wads/DOOM.WAD",

@@ -137,7 +137,7 @@ impl GaiaBinaryPersist {
 
 pub fn default_persist_path() -> &'static str {
     #[cfg(target_os = "android")]
-    { "/data/data/org.gaiatv.gaia/files/gaia_state.bin" }
+    { crate::paths::GAIA_STATE_BIN_PATH }
     #[cfg(not(target_os = "android"))]
     { "gaia_state.bin" }
 }
@@ -312,7 +312,7 @@ mod tests {
 // ─── S2.1 : derniere cible de lancement (fichier SEPARE, format 32 octets intact) ───
 pub fn last_target_path() -> &'static str {
     #[cfg(target_os = "android")]
-    { "/data/data/org.gaiatv.gaia/files/last_target.txt" }
+    { crate::paths::LAST_TARGET_PATH }
     #[cfg(not(target_os = "android"))]
     { "last_target.txt" }
 }
@@ -338,7 +338,7 @@ pub fn save_last_target(kind: &str, value: &str) -> bool {
 
 fn recent_targets_path() -> &'static str {
     if cfg!(target_os = "android") {
-        "/data/data/org.gaiatv.gaia/files/recent_targets.txt"
+        crate::paths::RECENT_TARGETS_PATH
     } else {
         "recent_targets.txt"
     }

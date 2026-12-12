@@ -214,7 +214,7 @@ impl RadialInterfaceState {
 // ============================================================================
 
 pub const TV_WADS_DIR: &str = "/sdcard/Android/data/org.gaiatv.gaia/files/wads";
-pub const TV_INTERNAL_WADS_DIR: &str = "/data/data/org.gaiatv.gaia/files/wads";
+pub const TV_INTERNAL_WADS_DIR: &str = crate::paths::ANDROID_WADS_DIR;
 
 #[derive(Clone, Debug)]
 pub struct DynamicRomItem {
@@ -412,7 +412,7 @@ pub fn build_radial_ring_quad(y_level: f32, half_size: f32) -> Vec<f32> {
 }
 
 pub const DEFAULT_DOOM_WAD_PATH: &str =
-    "/data/data/org.gaiatv.gaia/files/wads/DOOM.WAD";
+    crate::paths::WAD_DOOM1;
 
 pub fn dispatch_radial_action_with_gaia(
     action: RadialActionKind,
@@ -451,7 +451,7 @@ pub fn dispatch_radial_action_with_gaia(
         }
         RadialActionKind::SwitchHdmi(port) => {
             log::info!("GAIA-RADIAL -> Entrée HDMI {}", port);
-            let _ = fs::write("/data/data/org.gaiatv.gaia/files/launch_cmd.txt", format!("HDMI:HDMI{}\n", port));
+            let _ = fs::write(crate::paths::LAUNCH_CMD_PATH, format!("HDMI:HDMI{}\n", port));
         }
         RadialActionKind::OpenFreeLibrary => {
             radial.close_and_reset_inputs();

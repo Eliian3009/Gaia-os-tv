@@ -58,7 +58,7 @@ pub fn scan_default_retroarch_saves() -> Vec<SaveStateEntry> {
     const DIRS: [&str; 3] = [
         "/sdcard/RetroArch/states",
         "/storage/emulated/0/RetroArch/states",
-        "/data/data/org.gaiatv.gaia/files/states",
+        gaia_core::paths::ANDROID_STATES_DIR,
     ];
     let mut all = Vec::new();
     for d in DIRS {
@@ -93,7 +93,7 @@ pub fn resolve_default_save_thumbnail(filename: &str) -> Option<std::path::PathB
     const DIRS: [&str; 3] = [
         "/sdcard/RetroArch/states",
         "/storage/emulated/0/RetroArch/states",
-        "/data/data/org.gaiatv.gaia/files/states",
+        gaia_core::paths::ANDROID_STATES_DIR,
     ];
     for d in DIRS {
         if let Some(p) = resolve_save_thumbnail_in_dir(Path::new(d), filename) {

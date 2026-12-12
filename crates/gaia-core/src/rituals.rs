@@ -126,14 +126,8 @@ pub fn clear_custom_rules() {
     save_custom_rules_to_disk();
 }
 
-#[cfg(target_os = "android")]
-fn custom_rules_path() -> &'static str {
-    "/data/data/org.gaiatv.gaia/files/gaia_custom_rules.txt"
-}
-
-#[cfg(not(target_os = "android"))]
-fn custom_rules_path() -> &'static str {
-    "gaia_custom_rules.txt"
+fn custom_rules_path() -> String {
+    crate::paths::host_or_android_file("gaia_custom_rules.txt")
 }
 
 fn rule_to_spec_line(r: LocalRule) -> String {

@@ -116,7 +116,7 @@ pub unsafe fn load_or_build_program(
     frag_src: &str,
 ) -> Result<glow::Program, String> {
     let p = std::path::Path::new(cache_path);
-    let dir = p.parent().and_then(|d| d.to_str()).unwrap_or("/data/data/org.gaiatv.gaia/files/shader_cache");
+    let dir = p.parent().and_then(|d| d.to_str()).unwrap_or(crate::paths::ANDROID_SHADER_CACHE_DIR);
     let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("shader");
     load_or_build_program_hashed(gl, dir, name, vert_src, frag_src)
 }

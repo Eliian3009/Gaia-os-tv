@@ -76,7 +76,7 @@ impl Default for GaiaPhasesController {
 }
 
 impl GaiaPhasesController {
-    pub const CONFIG_PATH: &'static str = "/data/data/org.gaiatv.gaia/files/gaia_phases.cfg";
+    pub const CONFIG_PATH: &'static str = crate::paths::CONFIG_PHASES_PATH;
 
     pub fn toggle_quality(&mut self) -> f32 {
         self.quality = match self.quality {
@@ -286,7 +286,7 @@ impl GaiaPhasesController {
     pub fn scan_available_wads(&mut self) {
         self.available_wads.clear();
         let dirs = [
-            "/data/data/org.gaiatv.gaia/files/wads",
+            crate::paths::ANDROID_WADS_DIR,
             "/sdcard/Android/data/org.gaiatv.gaia/files/wads",
         ];
         for dir in dirs {

@@ -66,7 +66,7 @@ pub fn start_live_calendar_sync() {
         .spawn(move || {
             let candidates = if cfg!(target_os = "android") {
                 [
-                    "/data/data/org.gaiatv.gaia/files/calendar_live.txt",
+                    crate::paths::CALENDAR_LIVE_PATH,
                     "/sdcard/Android/data/org.gaiatv.gaia/files/calendar_live.txt",
                     "calendar_live.txt",
                 ]
