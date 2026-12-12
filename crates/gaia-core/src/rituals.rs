@@ -104,18 +104,101 @@ pub fn all_local_rules() -> Vec<LocalRule> {
 }
 
 pub fn add_custom_rule(rule: LocalRule) -> usize {
-    let Ok(mut guard) = custom_rules_lock().lock() else {
-        return 0;
+    let len = {
+        let Ok(mut guard) = custom_rules_lock().lock() else {
+            return 0;
+        };
+        if guard.len() < MAX_CUSTOM_RULES {
+            guard.push(rule);
+        }
+        guard.len()
     };
-    if guard.len() < MAX_CUSTOM_RULES {
-        guard.push(rule);
-    }
-    guard.len()
+    #[cfg(not(test))]
+    save_custom_rules_to_disk();
+    len
 }
 
 pub fn clear_custom_rules() {
     if let Ok(mut guard) = custom_rules_lock().lock() {
         guard.clear();
+    }
+    #[cfg(not(test))]
+    save_custom_rules_to_disk();
+}
+
+#[cfg(target_os = "android")]
+fn custom_rules_path() -> &'static str {
+    "/data/data/org.gaiatv.gaia/files/gaia_custom_rules.txt"
+}
+
+#[cfg(not(target_os = "android"))]
+fn custom_rules_path() -> &'static str {
+    "gaia_custom_rules.txt"
+}
+
+fn rule_to_spec_line(r: LocalRule) -> String {
+    let (ck, cv) = match r.cond {
+        RuleCondition::AfterHour(h) => ("after_hour".to_string(), h.to_string()),
+        RuleCondition::TempAbove(t) => ("temp_above".to_string(), format!("{:.1}", t)),
+        RuleCondition::MediaPlaying(b) => ("media_playing".to_string(), if b { "1" } else { "0" }.to_string()),
+    };
+    let act = match r.action {
+        RuleAction::EnableNightDrc => "night_drc",
+        RuleAction::SetTargetFps30 => "fps30",
+        RuleAction::SetTheme("0") => "theme_fuji",
+        RuleAction::SetTheme("1") => "theme_ddd",
+        RuleAction::SetTheme("2") => "theme_ddd2",
+        RuleAction::SetTheme(_) => "theme_ddd2",
+    };
+    format!("{}|{}|{}", ck, cv, act)
+}
+
+pub fn serialize_rules(rules: &[LocalRule]) -> String {
+    let mut out = String::new();
+    for (i, &r) in rules.iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        out.push_str(&rule_to_spec_line(r));
+    }
+    out
+}
+
+pub fn deserialize_rules(raw: &str) -> Vec<LocalRule> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let mut parts = t.split('|');
+        if let (Some(c), Some(v), Some(a)) = (parts.next(), parts.next(), parts.next()) {
+            if let Some(rule) = parse_rule_spec(c, v, a) {
+                out.push(rule);
+                if out.len() >= MAX_CUSTOM_RULES {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn save_custom_rules_to_disk() {
+    #[cfg(not(test))]
+    if let Ok(guard) = custom_rules_lock().lock() {
+        let data = serialize_rules(&guard);
+        let _ = std::fs::write(custom_rules_path(), data);
+    }
+}
+
+pub fn load_custom_rules_from_disk() {
+    let Ok(raw) = std::fs::read_to_string(custom_rules_path()) else {
+        return;
+    };
+    let loaded = deserialize_rules(&raw);
+    if let Ok(mut guard) = custom_rules_lock().lock() {
+        *guard = loaded;
     }
 }
 
@@ -244,5 +327,18 @@ mod tests {
 
         clear_custom_rules();
         assert_eq!(all_local_rules().len(), 2);
+    }
+
+    #[test]
+    fn custom_rules_serialize_roundtrip() {
+        let r1 = parse_rule_spec("after_hour", "21", "theme_ddd2").unwrap();
+        let r2 = parse_rule_spec("temp_above", "72.5", "fps30").unwrap();
+        let r3 = parse_rule_spec("media_playing", "1", "night_drc").unwrap();
+        let raw = serialize_rules(&[r1, r2, r3]);
+        let decoded = deserialize_rules(&raw);
+        assert_eq!(decoded.len(), 3);
+        assert_eq!(decoded[0].action, RuleAction::SetTheme("2"));
+        assert_eq!(decoded[1].action, RuleAction::SetTargetFps30);
+        assert_eq!(decoded[2].action, RuleAction::EnableNightDrc);
     }
 }

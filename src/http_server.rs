@@ -1413,6 +1413,10 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                             (false, "resume:empty".to_string())
                         }
                     }
+                    gaia_companion::intent::LocalIntent::LaunchApp(pkg) => {
+                        crate::ipc_ram::send_abstract_ipc(&format!("APP:{}", pkg));
+                        (true, format!("app:{}", pkg))
+                    }
                     gaia_companion::intent::LocalIntent::Unknown => (false, "unknown".to_string()),
                 };
                 let json = format!("{{\"ok\":{},\"action\":\"{}\"}}", ok, action);
@@ -1473,7 +1477,7 @@ if req_str.contains("GET /api/status") || req_str.contains("GET /status") {
                 let tiles = crate::tile_config::to_json();
                 let convars = crate::convars::convars_json();
                 let json = format!(
-                    "{{\"ok\":true,\"version\":\"2.2.0-dev\",\"theme\":{},\"kiosk\":{},\"calibration\":{{\"overscan_pct\":{:.2},\"font_scale\":{:.2},\"safe_inset\":{:.4}}},\"city\":{},\"prefs\":{},\"tiles\":{},\"convars\":{}}}",
+                    "{{\"ok\":true,\"version\":\"2.2.0\",\"theme\":{},\"kiosk\":{},\"calibration\":{{\"overscan_pct\":{:.2},\"font_scale\":{:.2},\"safe_inset\":{:.4}}},\"city\":{},\"prefs\":{},\"tiles\":{},\"convars\":{}}}",
                     theme, kiosk, cal.overscan_pct, cal.font_scale, crate::convars::get_overscan_inset(), city, prefs, tiles, convars
                 );
                 let resp = format!(

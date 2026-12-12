@@ -13,6 +13,7 @@ pub enum LocalIntent {
     SetTheme(u8),
     SwitchHdmi(u8),
     ResumeLast,
+    LaunchApp(&'static str),
     Unknown,
 }
 
@@ -73,6 +74,33 @@ pub fn parse_local_intent(raw: &str) -> LocalIntent {
             return LocalIntent::VolumePct((n.min(100)) as u8);
         }
     }
+    if q.contains("smarttube") {
+        return LocalIntent::LaunchApp("org.smarttube.stable");
+    }
+    if q.contains("youtube") {
+        return LocalIntent::LaunchApp("com.google.android.youtube.tv,org.smarttube.stable");
+    }
+    if q.contains("netflix") {
+        return LocalIntent::LaunchApp("com.netflix.ninja");
+    }
+    if q.contains("kodi") {
+        return LocalIntent::LaunchApp("org.xbmc.kodi");
+    }
+    if q.contains("jellyfin") {
+        return LocalIntent::LaunchApp("org.jellyfin.androidtv");
+    }
+    if q.contains("vlc") {
+        return LocalIntent::LaunchApp("org.videolan.vlc");
+    }
+    if q.contains("plex") {
+        return LocalIntent::LaunchApp("com.plexapp.android");
+    }
+    if q.contains("prime") {
+        return LocalIntent::LaunchApp("com.amazon.amazonvideo.livingroom");
+    }
+    if q.contains("retroarch") {
+        return LocalIntent::LaunchApp("com.retroarch.aarch64,com.retroarch");
+    }
     LocalIntent::Unknown
 }
 
@@ -113,5 +141,13 @@ mod tests {
         assert_eq!(parse_local_intent("passe sur HDMI 2"), LocalIntent::SwitchHdmi(2));
         assert_eq!(parse_local_intent("continuer"), LocalIntent::ResumeLast);
         assert_eq!(parse_local_intent("resume"), LocalIntent::ResumeLast);
+    }
+
+    #[test]
+    fn parses_launch_app_intents() {
+        assert_eq!(parse_local_intent("ouvre smarttube"), LocalIntent::LaunchApp("org.smarttube.stable"));
+        assert_eq!(parse_local_intent("lance netflix"), LocalIntent::LaunchApp("com.netflix.ninja"));
+        assert_eq!(parse_local_intent("open kodi"), LocalIntent::LaunchApp("org.xbmc.kodi"));
+        assert_eq!(parse_local_intent("lance youtube"), LocalIntent::LaunchApp("com.google.android.youtube.tv,org.smarttube.stable"));
     }
 }

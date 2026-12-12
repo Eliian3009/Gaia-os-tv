@@ -600,6 +600,7 @@ fn android_main_impl(app: AndroidApp) {
     crate::recent_targets::init();
     crate::prefs::load_from_disk();
     gaia_core::module_prefs::load_from_disk();
+    gaia_core::rituals::load_custom_rules_from_disk();
     crate::live_weather::start_live_weather_sync();
     crate::live_calendar::start_live_calendar_sync();
 

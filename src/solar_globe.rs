@@ -358,10 +358,10 @@ pub struct SolarGlobeState {
 
 impl Default for SolarGlobeState {
     fn default() -> Self {
-        // Pointage initial centré sur Québec (46.8139° N, -71.2080° W)
+        let city = crate::city_config::get();
         let q = &COUNTRIES[0];
-        let init_yaw = FRAC_PI_2 - q.lon_deg.to_radians();
-        let init_pitch = q.lat_deg.to_radians().clamp(-1.25, 1.25);
+        let init_yaw = FRAC_PI_2 - city.lon.to_radians();
+        let init_pitch = city.lat.to_radians().clamp(-1.25, 1.25);
         Self {
             active: false,
             mode: SolarViewMode::EarthAndMoon,
@@ -387,7 +387,7 @@ impl Default for SolarGlobeState {
             shockwave_t: 1.0,
             beacon_color: [0.30, 0.90, 0.55],
             night_dim: 1.0,
-            prev_gps_rad: [46.8139_f32.to_radians(), (-71.2080_f32).to_radians()],
+            prev_gps_rad: [city.lat.to_radians(), city.lon.to_radians()],
             arc_progress: 1.0,
             idle_time: 0.0,
         }
@@ -1899,7 +1899,10 @@ impl SolarHudBannerBuf {
             SolarViewMode::SolarSystem => "SYSTEME SOLAIRE",
         };
         Self::push_str(&mut self.sub_buf, &mut self.sub_len, mode_label);
-        Self::push_str(&mut self.sub_buf, &mut self.sub_len, " | SOLEIL QUEBEC ");
+        let city_n = crate::city_config::get();
+        Self::push_str(&mut self.sub_buf, &mut self.sub_len, " | SOLEIL ");
+        Self::push_str(&mut self.sub_buf, &mut self.sub_len, city_n.name());
+        Self::push_str(&mut self.sub_buf, &mut self.sub_len, " ");
         Self::push_signed_fixed1(&mut self.sub_buf, &mut self.sub_len, elev_tenths);
         Self::push_str(&mut self.sub_buf, &mut self.sub_len, " DEG");
     }
@@ -2128,16 +2131,19 @@ pub unsafe fn render_solar_hud<FText>(
             best_p = pl;
         }
     }
+    let city_cfg = crate::city_config::get();
     let mut sky_buf = SolarStackBuf::<96>::new();
     if best_p.visible_above_horizon {
-        let _ = write!(sky_buf, "Ciel QC : {} ({:.0}°) · ISS +{}m ({:.0}°)", best_p.name, best_p.alt_quebec_deg, iss_next_min, iss_next_el);
+        let _ = write!(sky_buf, "Ciel {} : {} ({:.0}°) · ISS +{}m ({:.0}°)", city_cfg.name(), best_p.name, best_p.alt_quebec_deg, iss_next_min, iss_next_el);
     } else {
-        let _ = write!(sky_buf, "Ciel QC : {} ({:.2} UA) · ISS +{}m ({:.0}°)", best_p.name, best_p.dist_au, iss_next_min, iss_next_el);
+        let _ = write!(sky_buf, "Ciel {} : {} ({:.2} UA) · ISS +{}m ({:.0}°)", city_cfg.name(), best_p.name, best_p.dist_au, iss_next_min, iss_next_el);
     }
     draw_text_fn(sky_buf.as_str(), card_x + 24.0 * sx, card_y + 266.0 * sy, 0.85, [1.0, 0.88, 0.52, 0.92]);
 
-    // Panneau droit : Top planètes observables au Québec ce soir
-    draw_text_fn("CIEL QUEBEC · PLANETES", rc_x + 18.0 * sx, rc_y + 22.0 * sy, 0.85, [0.96, 0.78, 0.36, 0.95]);
+    // Panneau droit : Top planètes observables pour la ville active ce soir
+    let mut hdr_buf = SolarStackBuf::<64>::new();
+    let _ = write!(hdr_buf, "CIEL {} · PLANETES", city_cfg.name().to_uppercase());
+    draw_text_fn(hdr_buf.as_str(), rc_x + 18.0 * sx, rc_y + 22.0 * sy, 0.85, [0.96, 0.78, 0.36, 0.95]);
     for (row_i, &pl) in planets.iter().enumerate().take(5) {
         let mut pbuf = SolarStackBuf::<64>::new();
         let st_txt = if pl.visible_above_horizon { "VIS" } else { "---" };

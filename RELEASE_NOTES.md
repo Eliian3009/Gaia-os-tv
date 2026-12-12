@@ -1,12 +1,12 @@
-# 🏷️ Release v2.1.0 — GAIA-TV OS
+# 🏷️ Release v2.2.0 — GAIA-TV OS
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionCode 20100`, `v2.2.0-dev` Lot 5, SHA-256 `b9eb5b8fc2940041515baedea3b33145105edde03231976acc350b65b352a6e5`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `e3f2bdd01bd14fece78b41b4da3dd638503c90bdd057317bfe10cfd5b3324065`).
 
 ---
 
-## ✅ Ce qui est inclus dans v2.1.0
+## ✅ Ce qui est inclus dans v2.2.0
 
 ### Moteur, rendu & ergonomie 10-foot
 - Cœur **Rust natif** (workspace 5 crates : `.`, `gaia-core`, `gaia-audio`, `gaia-companion`, `gaia-retro`) et **90 modules** intégrés.
@@ -21,9 +21,9 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning**.
-- `cargo test --workspace -- --test-threads=1` : **126/126 tests passés** (`51` + `20` + `18` + `32` + `5`).
-- `cargo check --target armv7-linux-androideabi --lib` : **0 erreur**.
-- APK release signé multi-ABI (`armeabi-v7a` + `arm64-v8a`) vérifié sur TCL TV (`versionCode 20100`, **0 crash/ANR**).
+- `cargo test --workspace -- --test-threads=1` : **128/128 tests passés** (`51` + `20` + `19` + `33` + `5`).
+- `cargo ndk -t armeabi-v7a -t arm64-v8a` + `sign_release.ps1` : **0 erreur** (`versionCode 20200`).
+- Qualification TV TCL ([`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md)) : **20/20 cycles** de redémarrage sans crash/ANR, PSS stabilisé à **114,9 / 114,7 Mo** en contexte propre (pic initial KTX 137,1 Mo).
 
 ### ✨ Ajouts `v2.2.0-dev` — Lot 1 (fiabilité visuelle & quotidienne)
 - **Fond procédural PowerVR-safe** (`bento_renderer.rs`) : enveloppement `mod(u_time, 628.3185)` et relèvement `deep_water` / `fresnel` pour supprimer l'écrasement noir en bande basse.
@@ -54,6 +54,11 @@
 - **Tampon circulaire RAOP sans verrou** (`crates/gaia-audio/src/raop_pcm.rs`) : décodage PCM 16-bit big-endian stéréo 44.1 kHz, rééchantillonnage 48 kHz et mixage lock-free dans `src/audio.rs` (`fill_all_audio_samples`).
 - **Serveur RTSP/RTP RAOP & DMAP** (`crates/gaia-companion/src/raop.rs`, `airplay.rs`, `http_server.rs`) : prise en charge `OPTIONS`, `ANNOUNCE`, `SETUP` (UDP RTP payload type 96), `RECORD`, `SET_PARAMETER` (DMAP `minm`/`asar`/`asal` + volume dB), `FLUSH`, `TEARDOWN`, affichage *Now Playing* et route `GET /api/raop/status`.
 - **Internationalisation live FR / EN du HUD** (`i18n.rs`, `renderer.rs`) : traduction dynamique des tuiles `Vidéos`/`Videos`, `Jeux`/`Games`, `Modules`, `Paramètres`/`Settings`, `Rendez-vous`/`Events`, `Météo`/`Weather` et réseau/ville dans `Modules`.
+
+### ✨ Ajouts `v2.2.0` — Lot 6 (Finalisation `2.2.0 / 20200`, J2000 & Qualification 20 cycles)
+- **Planétarium J2000 multi-villes** (`solar_globe.rs`) : suppression des coordonnées et libellés Québec en dur (`prev_gps_rad`, `SOLEIL <ville>`, `Ciel <ville> :`, `CIEL <VILLE> · PLANETES`).
+- **Persistance des règles personnalisées & Intents Apps** (`rituals.rs`, `lib.rs`, `intent.rs`, `http_server.rs`) : sauvegarde/chargement `gaia_custom_rules.txt` au démarrage + lancement direct par nom (`smarttube`, `youtube`, `netflix`, `kodi`, `jellyfin`, `vlc`, `plex`, `prime`, `retroarch`).
+- **Submodule `doomgeneric_src` propre & version `2.2.0 / 20200`** (`Cargo.toml`, `app/build.gradle`) : working tree vierge (`native/doom/` et `docs/patches/doomgeneric-src.patch` conservés) + fiche de qualification [`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md).
 
 ---
 

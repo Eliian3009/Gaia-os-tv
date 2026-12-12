@@ -666,7 +666,7 @@ dependencies = [
 
 [[package]]
 name = "gaia"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "android_logger",
  "base64 0.22.1",
