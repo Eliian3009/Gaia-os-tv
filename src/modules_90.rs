@@ -802,7 +802,7 @@ pub fn toggle_global_bit(id: u8) -> bool {
         let mut buf = [0u8; 16];
         buf[..8].copy_from_slice(&MODULES90_BITS[0].load(std::sync::atomic::Ordering::Relaxed).to_le_bytes());
         buf[8..].copy_from_slice(&MODULES90_BITS[1].load(std::sync::atomic::Ordering::Relaxed).to_le_bytes());
-        let _ = std::fs::write(crate::paths::MODULES90_BIN_PATH, &buf);
+        let _ = std::fs::write(crate::paths::MODULES90_BIN_PATH, buf);
     }
     active
 }

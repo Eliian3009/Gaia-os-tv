@@ -83,10 +83,10 @@ fn parse_disk() -> RecentSnapshot {
 
 fn save(snap: &RecentSnapshot) {
     let mut body = String::new();
-    for i in 0..snap.count {
-        body.push_str(snap.items[i].kind.as_str());
+    for item in snap.items.iter().take(snap.count) {
+        body.push_str(item.kind.as_str());
         body.push('|');
-        body.push_str(snap.items[i].value.as_str());
+        body.push_str(item.value.as_str());
         body.push('\n');
     }
     let _ = std::fs::write(path(), body);
@@ -98,8 +98,8 @@ pub fn push(kind: &str, value: &str) {
     let value = value.trim();
     if kind.is_empty() || value.is_empty() { return; }
     let mut snap = parse_disk();
-    for i in 0..snap.count {
-        if snap.items[i].kind.as_str() == kind && snap.items[i].value.as_str() == value { return; }
+    for item in snap.items.iter().take(snap.count) {
+        if item.kind.as_str() == kind && item.value.as_str() == value { return; }
     }
     for i in (1..snap.count).rev() { snap.items[i] = snap.items[i - 1]; }
     snap.items[0].kind.set(kind);
@@ -123,9 +123,9 @@ pub fn to_json() -> String {
     let mut out = String::from("{\"ok\":true,\"count\":");
     out.push_str(&s.count.to_string());
     out.push_str(",\"items\":[");
-    for i in 0..s.count {
+    for (i, item) in s.items.iter().enumerate().take(s.count) {
         if i > 0 { out.push(','); }
-        out.push_str(&format!("{{\"kind\":\"{}\",\"value\":\"{}\"}}", s.items[i].kind.as_str(), s.items[i].value.as_str()));
+        out.push_str(&format!("{{\"kind\":\"{}\",\"value\":\"{}\"}}", item.kind.as_str(), item.value.as_str()));
     }
     out.push_str("]}");
     out
@@ -136,8 +136,8 @@ pub fn to_json() -> String {
 pub fn load_recent() -> Vec<(String, String)> {
     let s = parse_disk();
     let mut v = Vec::with_capacity(s.count);
-    for i in 0..s.count {
-        v.push((s.items[i].kind.as_str().to_string(), s.items[i].value.as_str().to_string()));
+    for item in s.items.iter().take(s.count) {
+        v.push((item.kind.as_str().to_string(), item.value.as_str().to_string()));
     }
     v
 }

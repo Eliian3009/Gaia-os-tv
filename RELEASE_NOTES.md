@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `14fd7146f1fc64b1528f9613904b8ccb318cd10506e895b265ea7541c899c1c7`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `3fa3833205ce18d85a0a44a1b872066c5cfa93a6265c490d64b242845553fd89`).
 
 ---
 
@@ -20,8 +20,8 @@
 - **Compagnon WebRemote `:8080` & Domotique** : WebSocket `< 15 ms` (`/ws`, `/gamepad`), découverte & navigation **UPnP/DLNA** (`/api/dlna`), **Local Drop + purge EXIF** (`/api/drop`), parseur d'intentions vocales/texte hors cloud (`/api/intent`), règles locales automatiques (`DEFAULT_LOCAL_RULES`) et **Mode Kiosque / PIN** (`/api/kiosk`).
 
 ### Stabilité & vérification
-- `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning**.
-- `cargo test --workspace -- --test-threads=1` : **137/137 tests passés** (`52` + `20` + `20` + `40` + `5`).
+- `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK).
+- `cargo test --workspace -- --test-threads=1` : **143/143 tests passés** (`58` + `20` + `20` + `40` + `5`).
 - `cargo ndk -t armeabi-v7a -t arm64-v8a` + `sign_release.ps1` : **0 erreur** (`versionCode 20200`).
 - Qualification TV TCL ([`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md)) : **20/20 cycles** de redémarrage sans crash/ANR, PSS stabilisé à **114,9 / 114,7 Mo** en contexte propre (pic initial KTX 137,1 Mo).
 
@@ -70,6 +70,11 @@
 - **Sessions par jeton 128 bits, PIN SHA-256 salé & Rate-Limit** (`crates/gaia-core/src/auth_pin.rs`, `http_server.rs`, `web_remote_html.rs`) : cookie `gaia_session` aléatoire 128 bits (TTL 30 j, jamais le PIN), hachage `sha256$<sel>$<digest>` + comparaison en temps constant `ct_eq` + migration automatique d'un `gaia_pin.txt` en clair, limitation 5 échecs/min/IP (`429 Too Many Requests` au 6ᵉ essai), rejet `405` sur `GET /api/pin*` et mutation authentifiée via `POST /api/pin`.
 - **Pipeline Photo anti-OOM, EXIF & LRU + Chargeur hors thread GL** (`MainActivity.java`, `crates/gaia-core/src/slideshow_loader.rs`, `renderer.rs`) : décodage 2 passes (`inJustDecodeBounds` + `inSampleSize`), rotation/miroir EXIF, éviction LRU à 32 fichiers `.raw_rgba`, préchargement asynchrone par le thread `gaia-photo-loader` (0 I/O disque sur le thread OpenGL), double texture GL avec fondu 600 ms (`u_alpha`) et mise à l'écart des fichiers corrompus après 2 échecs (journalisés une seule fois).
 - **Centralisation `paths.rs`, Assainissement Toasts & `url_decode`** (`crates/gaia-core/src/paths.rs`, `src/paths.rs`, `notif_toast.rs`, `city_config.rs`) : regroupement des 149 chemins `/data/data/org.gaiatv.gaia` dans un seul fichier configurable (`GAIA_FILES_DIR`), conversion automatique des emojis/symboles hors atlas typographique dans `sanitize_hud_text`, et prise en charge de `+` → espace directement dans `city_config::url_decode`.
+
+### ✨ Ajouts `v2.3.0-dev` — Lot 9 (Routeur HTTP `:8080` typé, Pools de workers bornés & Diffuseur SSE unique)
+- **Architecture HTTP `:8080` typée & orientée octets** (`src/http/{request,response,router,middleware,mod}.rs`, `src/http/handlers/{auth,nav,media,files,system,mod}.rs`, `src/http_server.rs`) : remplacement du monolithe `if/else` de 3 232 lignes (`0` occurrence de `req_str.contains`) par une table statique `(Method, path)` + préfixes paramétrés (`154` routes typées), un lecteur `Content-Length` binaire en boucle insensible aux fragmentations TCP et aux charges contenant `GET /nav/...`, un middleware déclaratif `RouteMeta` (Origin LAN, session `gaia_session` 128 bits, rate-limit `429`, verrou Kiosque) et le retrait de `Access-Control-Allow-Origin: *` sur toutes les routes mutantes.
+- **Pools de workers bornés réutilisables & arrêt propre** (`src/http/pool.rs`, `crates/gaia-companion/src/{airplay,raop}.rs`) : threads nommés réutilisés (`gaia-http-0..5`, `gaia-airplay-0..3`) avec `Condvar` + `AtomicBool` d'arrêt et jointure systématique du thread UDP `gaia-raop-rtp` sur `TEARDOWN` ou re-`SETUP` (`50–52` threads stables sur la TV).
+- **Diffuseur SSE unique & suite de qualification live** (`src/http/handlers/system.rs`, `scripts/tv_smoke.ps1`) : multiplexage de tous les clients `GET /api/events` sur un unique thread `gaia-sse` (`Vec<TcpStream>`) au lieu d'un thread par client, validé en direct par `scripts/tv_smoke.ps1` (**30/30 vérifications vertes** sur `192.168.2.16:8080`).
 
 ---
 

@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** · tests unitaires workspace : **137/137 passés** (`52 + 20 + 20 + 40 + 5`) · Release APK multi-ABI (`2.2.0 / 20200`) : `dist/app-release.apk`.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK) · tests unitaires workspace : **143/143 passés** (`58 + 20 + 20 + 40 + 5`) · Release APK multi-ABI (`2.2.0 / 20200`) : `dist/app-release.apk`.
 
 ---
 
@@ -83,8 +83,8 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 | Contrôle | Valeur réelle |
 |---|---|
 | Modules Rust actifs | **76 déclarés**, 77 fichiers `.rs`, ~34 000 lignes |
-| `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** |
-| `cargo test --workspace -- --test-threads=1` | **137/137 passés**, 0 échec (`52 + 20 + 20 + 40 + 5`) |
+| `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** (Windows + Android NDK `armeabi-v7a`) |
+| `cargo test --workspace -- --test-threads=1` | **143/143 passés**, 0 échec (`58 + 20 + 20 + 40 + 5`) |
 | Nouveaux modules (`gaia-core` / `companion` / `audio`) | **`raop` + `raop_pcm`**, **`i18n` (FR/EN)**, **`onboarding`**, **`dev_console`**, **`stutter_guard`**, **`upnp_dlna`** |
 | Endpoints `:8080` récents | `/api/auth/{status,login,logout}`, `/api/raop/{status,artwork}`, `/api/queue*`, `/api/rules*`, `/api/saves/thumb`, `/api/themes/packs`, `/api/backup/{export,import}` |
 | Build release / APK | `BUILD SUCCESSFUL` (`cargo ndk` multi-ABI + `sign_release.ps1` -> `dist/app-release.apk`) |

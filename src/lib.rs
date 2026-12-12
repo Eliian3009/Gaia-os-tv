@@ -86,6 +86,7 @@ pub mod folder_navigation;
 pub mod folder_catalog;
 pub mod ambilight_udp;
 pub mod blackout_view;
+pub mod http;
 pub mod http_server;
 pub mod panel_details;
 pub mod folder_view_renderer;
@@ -278,13 +279,12 @@ fn encode_hud_line(text: &str) -> [i32; 48] {
 #[allow(dead_code)]
 fn probe_doom1993_runtime(wad_path: &str) -> bool {
     unsafe {
-        let lib_name = b"libdoom1993.so\0";
-        let handle = libc::dlopen(lib_name.as_ptr() as *const libc::c_char, libc::RTLD_NOW);
+        let handle = libc::dlopen(c"libdoom1993.so".as_ptr(), libc::RTLD_NOW);
         if handle.is_null() {
             log::warn!("GAIA-DOOM-DL : libdoom1993.so non chargee");
             return false;
         }
-        let sym = libc::dlsym(handle, b"dg_init\0".as_ptr() as *const libc::c_char);
+        let sym = libc::dlsym(handle, c"dg_init".as_ptr());
         if !sym.is_null() {
             let init_fn: extern "C" fn(*const libc::c_char) = std::mem::transmute(sym);
             let mut c_path = wad_path.as_bytes().to_vec();
@@ -459,7 +459,7 @@ fn build_real_qr_matrix_21x21(url: &str) -> [i32; 21] {
                 if !reserved[r][c] {
                     let data_bit = bitstream.get(bit_idx).copied().unwrap_or(false);
                     bit_idx += 1;
-                    let masked = if (r + c) % 2 == 0 { !data_bit } else { data_bit };
+                    let masked = if (r + c).is_multiple_of(2) { !data_bit } else { data_bit };
                     set_mod(r, c, masked, true, &mut rows, &mut reserved);
                 }
             }
@@ -648,9 +648,11 @@ fn android_main_impl(app: AndroidApp) {
         None
     };
 
-    let mut grid_state = AppGridState::default();
-    grid_state.col = init_col;
-    grid_state.row = init_row;
+    let grid_state = AppGridState {
+        col: init_col,
+        row: init_row,
+        ..Default::default()
+    };
     let (sx, sz) = grid_state.current_world_coords();
 
     // Charge l'état Mode Nuit depuis config.gaia si présent
@@ -1064,11 +1066,11 @@ mod vsync_choreographer {
 impl GaiaState {
     pub fn set_target_fps_hw(&mut self, fps: u32) {
         let desired = if fps <= 30 { 2 } else { 1 };
-        if self.current_swap_interval != desired {
-            if self.egl.swap_interval(self.egl_display, desired).is_ok() {
-                self.current_swap_interval = desired;
-                log::info!("GAIA-VSYNC -> eglSwapInterval({}) ({} FPS)", desired, if desired == 2 { 30 } else { 60 });
-            }
+        if self.current_swap_interval != desired
+            && self.egl.swap_interval(self.egl_display, desired).is_ok()
+        {
+            self.current_swap_interval = desired;
+            log::info!("GAIA-VSYNC -> eglSwapInterval({}) ({} FPS)", desired, if desired == 2 { 30 } else { 60 });
         }
     }
 }
@@ -2049,7 +2051,7 @@ impl GaiaApp {
         }
 
         // Phase 2 : Lecture optionnelle de repli des axes ADB (toutes les 30 frames, 0 stall GPU)
-        if self.frame_counter % 30 == 0 {
+        if self.frame_counter.is_multiple_of(30) {
             let axis_path = crate::paths::AXIS_CMD_PATH;
             if let Ok(s) = std::fs::read_to_string(axis_path) {
                 let _ = std::fs::remove_file(axis_path);
@@ -2341,7 +2343,7 @@ impl GaiaApp {
         }
 
         // Sondage périodique (toutes les 120 frames = ~4s) : SoC, Soleil Québec, /proc/net/tcp, WatchNext/Audio
-        if self.frame_counter % 300 == 0 {
+        if self.frame_counter.is_multiple_of(300) {
             let (temp_soc, _) = crate::powervr_cache::read_tv_vitals();
             if temp_soc > 74.0 && self.shell.solar.quality != crate::solar_globe::QualityPreset::Fluid {
                 log::warn!("GAIA-THERMAL: Température {:.1}°C > 74°C, bascule Fluid", temp_soc);
@@ -2487,7 +2489,7 @@ impl GaiaApp {
                     );
                     s.fonts.flush(&s.gl);
                     let t_hud_us = t_start.elapsed().as_micros() - t_sg_us;
-                    if self.frame_counter % 60 == 0 {
+                    if self.frame_counter.is_multiple_of(60) {
                         log::info!("GAIA-TIMING: sg.render = {} us, hud = {} us", t_sg_us, t_hud_us);
                     }
                 } else {
@@ -2554,7 +2556,7 @@ impl GaiaApp {
             }
         }
 
-        let temp_c = if self.frame_counter % 120 == 0 {
+        let temp_c = if self.frame_counter.is_multiple_of(120) {
             read_realtek_soc_temp_celsius()
         } else {
             self.sys_telemetry[0]

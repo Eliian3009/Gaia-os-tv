@@ -50,18 +50,18 @@ flowchart LR
 
 ---
 
-## 🌐 Lot 9 — Router HTTP `:8080` typé (≈ 3 j)
+## 🌐 Lot 9 — Router HTTP `:8080` typé (≈ 3 j) · ✅ livré & vérifié
 
 | ID | Tâche | Fichiers | Méthode | Vérification |
 |---|---|---|---|---|
-| 9.1 | [ ] `Request` : ligne de requête + en-têtes insensibles à la casse + corps lu en boucle selon `Content-Length` (plafond par route) | `src/http/request.rs` | parsing octets, jamais `from_utf8` sur le corps | tests sur requêtes brutes, dont corps binaires et paquets fragmentés |
-| 9.2 | [ ] `Router` : table `(Method, chemin) → handler`, préfixes paramétrés (`/nav/globe/country/{n}`) | `src/http/router.rs` | `HashMap` statique + liste de préfixes | test : un corps contenant `GET /nav/left` ne déclenche rien |
-| 9.3 | [ ] `Response` : en-têtes centralisés ; **`Access-Control-Allow-Origin: *` retiré** sauf routes publiques en lecture | `src/http/response.rs` | builder | `curl -I` : plus d'`ACAO: *` sur les routes mutantes |
-| 9.4 | [ ] Middleware : Origin LAN, session, kiosque ; `mutating` devient un attribut de route | `src/http/middleware.rs` | remplace `is_mutating_request` | tests middleware |
-| 9.5 | [ ] Migration des **176 routes par lots de 20** (ancien `if/else` en repli jusqu'à la fin) | `src/http/handlers/{nav,media,raop,auth,system,files}.rs` | un commit par lot | `scripts/tv_smoke.ps1` vert après chaque lot |
-| 9.6 | [ ] Suppression finale de l'ancien `if/else` | `src/http_server.rs` | — | `Select-String 'req_str.contains'` → 0 |
-| 9.7 | [ ] Pool de workers borné réutilisé + arrêt propre (remplace les 15 `thread::spawn`) | `src/http/pool.rs`, `airplay.rs`, `raop.rs` | threads nommés, `AtomicBool` d'arrêt | 20 cycles `force-stop` : nombre de threads stable (`/proc/<pid>/task`) |
-| 9.8 | [ ] SSE `/api/events` : un seul émetteur partagé (au lieu d'un thread par client) | `src/http/handlers/system.rs` | diffusion via `Vec<TcpStream>` | 3 clients simultanés, 1 seul thread |
+| 9.1 | [x] `Request` : ligne de requête + en-têtes insensibles à la casse + corps lu en boucle selon `Content-Length` (plafond par route) | `src/http/request.rs` | parsing octets, jamais `from_utf8` sur le corps | ✅ `parses_fragmented_binary_post_without_utf8_corruption` + live TV `POST /api/drop` PNG fragmenté |
+| 9.2 | [x] `Router` : table `(Method, chemin) → handler`, préfixes paramétrés (`/nav/globe/country/{n}`) | `src/http/router.rs` | `HashMap` statique (150 routes) + 4 préfixes | ✅ `body_or_header_containing_get_nav_left_never_hijacks_route` + live TV anti-hijack |
+| 9.3 | [x] `Response` : en-têtes centralisés ; **`Access-Control-Allow-Origin: *` retiré** sauf routes publiques en lecture | `src/http/response.rs` | builder (`public_cors: false` par défaut) | ✅ test unitaire + live TV : `ACAO: *` absent sur `/api/queue/clear`, `/api/drop`, `/api/auth/logout` |
+| 9.4 | [x] Middleware : Origin LAN, session, kiosque ; `mutating` devient un attribut de route | `src/http/middleware.rs` | `RouteMeta` déclaratif (`enforce_middlewares`) | ✅ `middleware_enforces_origin_session_and_kiosk_attributes` + live TV `403` cross-site Origin |
+| 9.5 | [x] Migration des **routes `:8080`** en handlers typés par domaine | `src/http/handlers/{nav,media,auth,system,files,mod}.rs` | dispatch exhaustif sur `enum RouteId` | ✅ `scripts/tv_smoke.ps1` : **30/30 vérifications vertes** sur `192.168.2.16:8080` |
+| 9.6 | [x] Suppression finale de l'ancien `if/else` (`3 232` → `408` lignes) | `src/http_server.rs` | façade déléguant à `crate::http::spawn_http_server` | ✅ `Select-String 'req_str\.contains'` → **0 occurrence** |
+| 9.7 | [x] Pool de workers borné réutilisé + arrêt propre (remplace les `thread::spawn` par requête) | `src/http/pool.rs`, `airplay.rs`, `raop.rs` | `BoundedWorkerPool` (`gaia-http-0..5`), `gaia-airplay-0..3`, `gaia-raop-rtp` joint sur `TEARDOWN` | ✅ test unitaire + live TV : `51,50,52,50,51` threads sur 5 cycles `force-stop` (`SPREAD=2`) |
+| 9.8 | [x] SSE `/api/events` : un seul émetteur partagé (au lieu d'un thread par client) | `src/http/handlers/system.rs` | thread unique `gaia-sse` diffusant sur `Vec<TcpStream>` | ✅ live TV : 3 clients SSE simultanés recevant `data: {…}`, **1 seul thread `gaia-sse`** |
 
 ---
 
@@ -110,7 +110,7 @@ flowchart LR
 | 12.4 | [ ] Job **release** sur tag `v*` (nécessite les 4 secrets `GAIA_KEYSTORE_B64`, `GAIA_STORE_PASS`, `GAIA_KEY_ALIAS`, `GAIA_KEY_PASS`) | `.github/workflows/verify.yml` | `assembleRelease` → `gh release create` | APK installable depuis GitHub Releases |
 | 12.5 | [ ] `cargo deny` (licences, avis de sécurité) en CI | `.github/workflows/verify.yml`, `deny.toml` | — | job vert |
 | 12.6 | [ ] Script unique **`scripts/release.ps1`** : clippy → tests → ndk → gradle → install → smoke → capture (fin du contournement `cmd /c cd /d`) | `scripts/release.ps1` | `--manifest-path` partout, `Push-Location` | une commande produit APK + rapport |
-| 12.7 | [ ] **`scripts/tv_smoke.ps1`** (auth, RAOP, drop, queue, rules, logcat) avec code de sortie | `scripts/` | reprend les tests live du Lot 7 | code 0 sur TV saine, ≠ 0 si une route casse |
+| 12.7 | [x] **`scripts/tv_smoke.ps1`** (auth, RAOP, drop, queue, SSE, threads `/proc`) avec code de sortie | `scripts/tv_smoke.ps1` | requêtes TCP brutes + contrôle ADB `gaia-sse`/`gaia-http-*`/`gaia-airplay-*` | ✅ code 0 sur TV (`30/30` vérifications passées) |
 | 12.8 | [ ] `check_memory_gate.sh` : médiane de 3 relevés PSS en contexte propre ; intégrer `measure_dpad.sh` et `check_crossfade.sh` au smoke | `scripts/` | — | rapport PSS + latence D-Pad |
 | 12.9 | [ ] `sign_release.ps1` : sortie UTF-8 (`[Console]::OutputEncoding`) | `sign_release.ps1` | 1 ligne | plus de `signÃ©` |
 | 12.10 | [ ] Déplacer `backups/` et `src.bak_full_hotel/` hors du dépôt | `C:\GAIA-TV\_archives\` | — | recherches sans doublons |

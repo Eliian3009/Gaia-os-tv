@@ -42,7 +42,7 @@ impl LibretroCoreHandle {
             if h.is_null() {
                 return Self::default();
             }
-            let ver_sym = libc::dlsym(h, b"retro_api_version\0".as_ptr() as *const libc::c_char);
+            let ver_sym = libc::dlsym(h, c"retro_api_version".as_ptr());
             let api_version = if !ver_sym.is_null() {
                 let f: extern "C" fn() -> u32 = core::mem::transmute(ver_sym);
                 f()

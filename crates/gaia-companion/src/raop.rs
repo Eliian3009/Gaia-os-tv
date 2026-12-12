@@ -279,13 +279,20 @@ fn read_rtsp_message(s: &mut TcpStream, carry: &mut Vec<u8>) -> Option<(String, 
     Some((hdr_str, body))
 }
 
+fn stop_rtp_worker(slot: &mut Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>) {
+    if let Some((flag, handle)) = slot.take() {
+        flag.store(false, Ordering::Release);
+        let _ = handle.join();
+    }
+}
+
 pub fn handle_rtsp_session<F>(s: &mut TcpStream, initial_buf: &[u8], on_event: Arc<F>)
 where
     F: Fn(AirPlayEvent) + Send + Sync + 'static,
 {
     let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
     let mut carry = initial_buf.to_vec();
-    let udp_alive = Arc::new(AtomicBool::new(false));
+    let mut rtp_worker: Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)> = None;
 
     for _ in 0..256 {
         let Some((hdrs, body)) = read_rtsp_message(s, &mut carry) else {
@@ -309,29 +316,36 @@ where
             let resp = build_rtsp_response(cseq, "");
             let _ = s.write_all(resp.as_bytes());
         } else if first_line.starts_with("SETUP ") {
+            stop_rtp_worker(&mut rtp_worker);
             let extra = if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
                 let port = sock.local_addr().map(|a| a.port()).unwrap_or(0);
                 let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
-                udp_alive.store(true, Ordering::SeqCst);
-                let flag = udp_alive.clone();
+                let flag = Arc::new(AtomicBool::new(true));
+                let flag_worker = flag.clone();
                 let ev_cb = on_event.clone();
                 if let Ok(mut g) = state_lock().lock() {
                     g.server_audio_port = port;
                     g.rtp_packets = 0;
                 }
-                std::thread::spawn(move || {
-                    let mut pkt = [0u8; 4096];
-                    while flag.load(Ordering::Relaxed) {
-                        if let Ok((len, _)) = sock.recv_from(&mut pkt) {
-                            if len > 12 && (pkt[1] & 0x7F) == 96 {
-                                if let Ok(mut g) = state_lock().lock() {
-                                    g.rtp_packets = g.rtp_packets.saturating_add(1);
+                if let Ok(handle) = std::thread::Builder::new()
+                    .name("gaia-raop-rtp".into())
+                    .stack_size(128 * 1024)
+                    .spawn(move || {
+                        let mut pkt = [0u8; 4096];
+                        while flag_worker.load(Ordering::Acquire) {
+                            if let Ok((len, _)) = sock.recv_from(&mut pkt) {
+                                if len > 12 && (pkt[1] & 0x7F) == 96 {
+                                    if let Ok(mut g) = state_lock().lock() {
+                                        g.rtp_packets = g.rtp_packets.saturating_add(1);
+                                    }
+                                    ev_cb(AirPlayEvent::RaopPcm(pkt[12..len].to_vec()));
                                 }
-                                ev_cb(AirPlayEvent::RaopPcm(pkt[12..len].to_vec()));
                             }
                         }
-                    }
-                });
+                    })
+                {
+                    rtp_worker = Some((flag, handle));
+                }
                 format!(
                     "Transport: RTP/AVP/UDP;unicast;mode=record;server_port={};control_port={};timing_port={}\r\nSession: 1\r\nAudio-Jack-Status: connected; type=analog\r\n",
                     port, port, port
@@ -402,7 +416,7 @@ where
             let resp = build_rtsp_response(cseq, "");
             let _ = s.write_all(resp.as_bytes());
         } else if first_line.starts_with("TEARDOWN ") {
-            udp_alive.store(false, Ordering::SeqCst);
+            stop_rtp_worker(&mut rtp_worker);
             clear_artwork();
             if let Ok(mut g) = state_lock().lock() {
                 g.active = false;
@@ -417,7 +431,7 @@ where
         }
     }
 
-    udp_alive.store(false, Ordering::SeqCst);
+    stop_rtp_worker(&mut rtp_worker);
     clear_artwork();
     if let Ok(mut g) = state_lock().lock() {
         g.active = false;

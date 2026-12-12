@@ -5,14 +5,16 @@
 
 #![allow(dead_code)]
 
+use std::collections::VecDeque;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 pub const AIRPLAY_PORT: u16 = 7000;
 const MAX_AIRPLAY_WORKERS: usize = 4;
+const MAX_AIRPLAY_QUEUE: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AirPlayKind {
@@ -50,6 +52,15 @@ static CAST_QUEUE: OnceLock<Mutex<std::collections::VecDeque<QueueItem>>> = Once
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static ACTUAL_PORT: AtomicU16 = AtomicU16::new(AIRPLAY_PORT);
 static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
+static AIRPLAY_QUEUE: OnceLock<Arc<(Mutex<VecDeque<TcpStream>>, Condvar)>> = OnceLock::new();
+
+/// Demande l'arrêt propre du pool AirPlay (`9.7`).
+pub fn stop_airplay_server() {
+    RUNNING.store(false, Ordering::Release);
+    if let Some(q) = AIRPLAY_QUEUE.get() {
+        q.1.notify_all();
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueueItem {
@@ -301,43 +312,89 @@ pub enum AirPlayEvent {
     RaopFlush,
 }
 
-/// Démarre le serveur AirPlay (`:7000` ou fallback `:7100`/`:7001`/`:7200`) en arrière-plan.
+/// Démarre le serveur AirPlay (`:7000` ou fallback `:7100`/`:7001`/`:7200`) en arrière-plan
+/// avec un pool fixe de 4 workers nommés réutilisés (`gaia-airplay-0..3`, Lot 9.7).
 pub fn spawn_airplay_server<F>(device_id: String, on_event: F)
 where
     F: Fn(AirPlayEvent) + Send + Sync + 'static,
 {
-    if RUNNING.swap(true, Ordering::SeqCst) {
+    if RUNNING.swap(true, Ordering::AcqRel) {
         return;
     }
-    let cb = std::sync::Arc::new(on_event);
-    std::thread::spawn(move || {
-        let mut bound = None;
-        for port in [AIRPLAY_PORT, 7100, 7001, 7200] {
-            if let Ok(l) = TcpListener::bind(("0.0.0.0", port)) {
-                ACTUAL_PORT.store(port, Ordering::Relaxed);
-                bound = Some((port, l));
-                break;
-            }
-        }
-        let Some((port, listener)) = bound else {
-            RUNNING.store(false, Ordering::Relaxed);
-            return;
-        };
-        cb(AirPlayEvent::Ready { port });
-        for stream in listener.incoming().flatten() {
-            if ACTIVE_WORKERS.load(Ordering::Relaxed) >= MAX_AIRPLAY_WORKERS {
-                drop(stream);
-                continue;
-            }
-            let dev_id = device_id.clone();
-            let cb_c = cb.clone();
-            ACTIVE_WORKERS.fetch_add(1, Ordering::Relaxed);
-            std::thread::spawn(move || {
-                handle_airplay_client(stream, &dev_id, cb_c);
-                ACTIVE_WORKERS.fetch_sub(1, Ordering::Relaxed);
+    let cb = Arc::new(on_event);
+    let shared_q = AIRPLAY_QUEUE
+        .get_or_init(|| Arc::new((Mutex::new(VecDeque::with_capacity(MAX_AIRPLAY_QUEUE)), Condvar::new())))
+        .clone();
+
+    for idx in 0..MAX_AIRPLAY_WORKERS {
+        let q_worker = shared_q.clone();
+        let dev_id = device_id.clone();
+        let cb_worker = cb.clone();
+        let _ = std::thread::Builder::new()
+            .name(format!("gaia-airplay-{}", idx))
+            .stack_size(128 * 1024)
+            .spawn(move || loop {
+                let stream_opt = {
+                    let (lock, cv) = &*q_worker;
+                    let mut guard = match lock.lock() {
+                        Ok(g) => g,
+                        Err(e) => e.into_inner(),
+                    };
+                    while guard.is_empty() && RUNNING.load(Ordering::Acquire) {
+                        guard = match cv.wait(guard) {
+                            Ok(g) => g,
+                            Err(e) => e.into_inner(),
+                        };
+                    }
+                    if !RUNNING.load(Ordering::Acquire) && guard.is_empty() {
+                        return;
+                    }
+                    guard.pop_front()
+                };
+                if let Some(stream) = stream_opt {
+                    ACTIVE_WORKERS.fetch_add(1, Ordering::Relaxed);
+                    handle_airplay_client(stream, &dev_id, cb_worker.clone());
+                    ACTIVE_WORKERS.fetch_sub(1, Ordering::Relaxed);
+                }
             });
-        }
-    });
+    }
+
+    let _ = std::thread::Builder::new()
+        .name("gaia-airplay-accept".into())
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut bound = None;
+            for port in [AIRPLAY_PORT, 7100, 7001, 7200] {
+                if let Ok(l) = TcpListener::bind(("0.0.0.0", port)) {
+                    ACTUAL_PORT.store(port, Ordering::Relaxed);
+                    bound = Some((port, l));
+                    break;
+                }
+            }
+            let Some((port, listener)) = bound else {
+                stop_airplay_server();
+                return;
+            };
+            cb(AirPlayEvent::Ready { port });
+            for stream in listener.incoming().flatten() {
+                if !RUNNING.load(Ordering::Acquire) {
+                    break;
+                }
+                let (lock, cv) = &*shared_q;
+                let mut guard = match lock.lock() {
+                    Ok(g) => g,
+                    Err(e) => e.into_inner(),
+                };
+                if guard.len() >= MAX_AIRPLAY_QUEUE {
+                    drop(guard);
+                    drop(stream);
+                    continue;
+                }
+                guard.push_back(stream);
+                drop(guard);
+                cv.notify_one();
+            }
+        });
 }
 
 fn send_http(s: &mut std::net::TcpStream, status: &str, ctype: &str, body: &[u8]) {

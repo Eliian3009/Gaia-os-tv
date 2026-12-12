@@ -331,6 +331,12 @@ impl SleighBellSynth {
     }
 }
 
+impl Default for SleighBellSynth {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // ============================================================================
 // Crépitement du feu de cheminée (salle de banquet, Z < -15 m)
 // ============================================================================
@@ -355,5 +361,11 @@ impl FireplaceAudioGen {
         let hum = raw * 0.04;
         let gain = (1.0 - (dist_to_fireplace / 8.0)).clamp(0.0, 1.0);
         (crackle + hum) * gain * 0.40
+    }
+}
+
+impl Default for FireplaceAudioGen {
+    fn default() -> Self {
+        Self::new()
     }
 }
