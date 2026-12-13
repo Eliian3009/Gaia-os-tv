@@ -576,7 +576,7 @@ impl GaiaPhases21to30Controller {
 
     pub fn export_telemetry_json(
         &self,
-        phases_1_20: &crate::gaia_phases_1_20::GaiaPhasesController,
+        phases_1_20: &crate::salon_hub::GaiaPhasesController,
     ) -> String {
         format!(
             "{{\"fps\":{},\"avg_fps\":{:.1},\"frame_ms\":{:.1},\"p99_ms\":{:.1},\"soc_temp\":{:.1},\"ram_free\":{},\"quality\":\"{}\",\"night\":{},\"scene\":\"{}\",\"filter\":\"{}\",\"favorites_count\":{},\"wads_ok\":{}}}",

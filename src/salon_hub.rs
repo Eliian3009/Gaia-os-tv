@@ -39,7 +39,7 @@ pub struct GaiaPhasesController {
     pub soc_temp_c: f32,
     pub free_ram_mb: u32,
     pub available_wads: Vec<String>,
-    pub ext: crate::gaia_phases_21_30::GaiaPhases21to30Controller,
+    pub ext: crate::salon_scenes::GaiaPhases21to30Controller,
 
     fps_frames: u32,
     fps_window_start: Instant,
@@ -62,7 +62,7 @@ impl Default for GaiaPhasesController {
             soc_temp_c: 45.0,
             free_ram_mb: 512,
             available_wads: Vec::new(),
-            ext: crate::gaia_phases_21_30::GaiaPhases21to30Controller::default(),
+            ext: crate::salon_scenes::GaiaPhases21to30Controller::default(),
             fps_frames: 0,
             fps_window_start: now,
             last_telemetry_poll: now.checked_sub(Duration::from_secs(10)).unwrap_or(now),
@@ -124,24 +124,24 @@ impl GaiaPhasesController {
         log::info!("GAIA-PHASES [HUB] -> Fermeture et retour grille 5x4");
     }
 
-    pub fn apply_salon_scene(&mut self, scene: crate::gaia_phases_21_30::SalonScene) {
+    pub fn apply_salon_scene(&mut self, scene: crate::salon_scenes::SalonScene) {
         self.ext.current_scene = scene;
         match scene {
-            crate::gaia_phases_21_30::SalonScene::RetroGaming => {
+            crate::salon_scenes::SalonScene::RetroGaming => {
                 self.quality = QualityMode::Fluide;
                 self.hub_open = true;
-                self.ext.current_filter = crate::gaia_phases_21_30::GameCategoryFilter::FpsWad;
+                self.ext.current_filter = crate::salon_scenes::GameCategoryFilter::FpsWad;
             }
-            crate::gaia_phases_21_30::SalonScene::CinemaStreaming => {
+            crate::salon_scenes::SalonScene::CinemaStreaming => {
                 self.quality = QualityMode::Detaille;
                 self.night_mode = true;
                 self.hub_open = false;
             }
-            crate::gaia_phases_21_30::SalonScene::NightRelax => {
+            crate::salon_scenes::SalonScene::NightRelax => {
                 self.quality = QualityMode::Fluide;
                 self.night_mode = true;
             }
-            crate::gaia_phases_21_30::SalonScene::Standard => {
+            crate::salon_scenes::SalonScene::Standard => {
                 self.quality = QualityMode::Detaille;
             }
         }

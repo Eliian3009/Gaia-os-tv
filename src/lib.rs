@@ -7,9 +7,22 @@
 
 #![allow(clippy::missing_safety_doc, clippy::too_many_arguments)]
 
-pub mod gaia_phases_1_20;
-pub mod gaia_phases_21_30;
-pub mod gaia_future;
+pub mod astro;
+pub mod gaia_cmd;
+pub mod render;
+pub mod salon_hub;
+pub mod salon_scenes;
+pub mod cec;
+pub mod allm;
+pub mod gaia_phases_1_20 {
+    pub use crate::salon_hub::*;
+}
+pub mod gaia_phases_21_30 {
+    pub use crate::salon_scenes::*;
+}
+pub mod gaia_future {
+    pub use crate::allm::*;
+}
 pub mod paths;
 pub mod radial_ui;
 pub mod chalkboard_news;
