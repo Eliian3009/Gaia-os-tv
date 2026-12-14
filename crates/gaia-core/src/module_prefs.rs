@@ -128,6 +128,100 @@ impl ModulePrefs {
         }
     }
 
+    pub fn to_v2_tlv(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(48);
+        out.extend_from_slice(b"GAIA");
+        out.push(2u8); // version 2 TLV
+        out.push(0u8); // flags
+        out.extend_from_slice(&8u16.to_le_bytes());
+        let fields: [(u8, u8); 8] = [
+            (0x01, self.week_starts_monday as u8),
+            (0x02, self.calendar_private_mode as u8),
+            (0x03, self.temp_fahrenheit as u8),
+            (0x04, self.weather_fx_enabled as u8),
+            (0x05, self.clock_24h as u8),
+            (0x06, self.solar_mode as u8),
+            (0x07, self.utc_offset_override as u8),
+            (0x08, self.screensaver_mode as u8),
+        ];
+        for (tag, val) in fields {
+            out.push(tag);
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.push(val);
+        }
+        let mut h = 0x811C_9DC5u32;
+        for &b in &out {
+            h ^= b as u32;
+            h = h.wrapping_mul(16_777_619);
+        }
+        out.extend_from_slice(&h.to_le_bytes());
+        out
+    }
+
+    pub fn from_v2_tlv(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < 12 || &bytes[0..4] != b"GAIA" || bytes[4] != 2 {
+            return None;
+        }
+        let body = &bytes[..bytes.len() - 4];
+        let stored = u32::from_le_bytes([
+            bytes[bytes.len() - 4],
+            bytes[bytes.len() - 3],
+            bytes[bytes.len() - 2],
+            bytes[bytes.len() - 1],
+        ]);
+        let mut h = 0x811C_9DC5u32;
+        for &b in body {
+            h ^= b as u32;
+            h = h.wrapping_mul(16_777_619);
+        }
+        if h != stored {
+            return None;
+        }
+        let count = u16::from_le_bytes([body[6], body[7]]) as usize;
+        let mut p = Self::default();
+        let mut pos = 8usize;
+        for _ in 0..count {
+            if pos + 3 > body.len() {
+                return None;
+            }
+            let tag = body[pos];
+            let len = u16::from_le_bytes([body[pos + 1], body[pos + 2]]) as usize;
+            pos += 3;
+            if pos + len > body.len() {
+                return None;
+            }
+            let v = &body[pos..pos + len];
+            if len == 1 {
+                match tag {
+                    0x01 => p.week_starts_monday = v[0] != 0,
+                    0x02 => p.calendar_private_mode = v[0] != 0,
+                    0x03 => p.temp_fahrenheit = v[0] != 0,
+                    0x04 => p.weather_fx_enabled = v[0] != 0,
+                    0x05 => p.clock_24h = v[0] != 0,
+                    0x06 => p.solar_mode = SolarCycleMode::from_u8(v[0]),
+                    0x07 => {
+                        let n = v[0] as i8;
+                        if n == 127 || (-12..=14).contains(&n) {
+                            p.utc_offset_override = n;
+                        }
+                    }
+                    0x08 => p.screensaver_mode = ScreensaverMode::from_u8(v[0]),
+                    _ => {}
+                }
+            }
+            pos += len;
+        }
+        Some(p)
+    }
+
+    pub fn from_persist_bytes(bytes: &[u8]) -> (Self, u8) {
+        if let Some(v2) = Self::from_v2_tlv(bytes) {
+            return (v2, 2);
+        }
+        let raw = String::from_utf8_lossy(bytes);
+        (Self::from_persist_line(&raw), 1)
+    }
+
     pub fn to_persist_line(&self) -> String {
         format!(
             "mon={}|priv={}|fahr={}|wfx={}|c24={}|solar={}|tz={}|ss={}",
@@ -186,16 +280,21 @@ fn prefs_path() -> String {
 }
 
 pub fn load_from_disk() {
-    if let Ok(raw) = std::fs::read_to_string(prefs_path()) {
-        let parsed = ModulePrefs::from_persist_line(&raw);
+    let path = prefs_path();
+    if let Ok(bytes) = std::fs::read(&path) {
+        let (parsed, ver) = ModulePrefs::from_persist_bytes(&bytes);
         if let Ok(mut g) = store().lock() {
             *g = parsed;
+        }
+        if ver == 1 {
+            // Migration transparente v1 texte -> v2 TLV (Lot 12.3)
+            let _ = std::fs::write(&path, parsed.to_v2_tlv());
         }
     }
 }
 
 pub fn save_to_disk(p: &ModulePrefs) {
-    let _ = std::fs::write(prefs_path(), p.to_persist_line());
+    let _ = std::fs::write(prefs_path(), p.to_v2_tlv());
 }
 
 #[inline]
@@ -251,5 +350,17 @@ mod tests {
         assert_eq!(ScreensaverMode::from_u8(1), ScreensaverMode::OledClock);
         assert_eq!(ScreensaverMode::Slate.next(), ScreensaverMode::OledClock);
         assert_eq!(ScreensaverMode::PhotoSlideshow.next(), ScreensaverMode::Slate);
+
+        // Migration v1 texte -> v2 TLV binaire (Lot 12.3)
+        let (from_v1, v1_ver) = ModulePrefs::from_persist_bytes(line.as_bytes());
+        assert_eq!(v1_ver, 1);
+        assert_eq!(from_v1, p);
+
+        let v2_bytes = p.to_v2_tlv();
+        assert_eq!(&v2_bytes[0..4], b"GAIA");
+        assert_eq!(v2_bytes[4], 2);
+        let (from_v2, v2_ver) = ModulePrefs::from_persist_bytes(&v2_bytes);
+        assert_eq!(v2_ver, 2);
+        assert_eq!(from_v2, p);
     }
 }

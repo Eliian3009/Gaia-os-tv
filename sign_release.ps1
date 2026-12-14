@@ -1,3 +1,5 @@
+﻿[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $ErrorActionPreference = "Stop"
 $Root  = "C:/GAIA-TV/gaia-native"
 $Sdk   = "$env:LOCALAPPDATA/Android/Sdk"

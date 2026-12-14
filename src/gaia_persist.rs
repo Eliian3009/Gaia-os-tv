@@ -6,6 +6,34 @@
 use bytemuck::{Pod, Zeroable};
 use std::path::Path;
 
+pub const PERSIST_MAGIC: [u8; 4] = *b"GAIA";
+pub const PERSIST_VERSION_V2: u8 = 2;
+
+const TAG_MODULES_LO: u8 = 0x01;
+const TAG_MODULES_HI: u8 = 0x02;
+const TAG_EXPOSURE_MILLI: u8 = 0x03;
+const TAG_HALFLAMBERT_MILLI: u8 = 0x04;
+const TAG_TARGET_FPS: u8 = 0x05;
+const TAG_EQ_PROFILE: u8 = 0x06;
+const TAG_DRC_NIGHT: u8 = 0x07;
+const TAG_BOOT_FAILURES: u8 = 0x08;
+const TAG_SAFE_MODE: u8 = 0x09;
+
+fn fnv1a_32(bytes: &[u8]) -> u32 {
+    let mut h = 0x811C_9DC5u32;
+    for &b in bytes {
+        h ^= b as u32;
+        h = h.wrapping_mul(16_777_619);
+    }
+    h
+}
+
+fn push_tlv(buf: &mut Vec<u8>, tag: u8, val: &[u8]) {
+    buf.push(tag);
+    buf.extend_from_slice(&(val.len() as u16).to_le_bytes());
+    buf.extend_from_slice(val);
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Pod, Zeroable)]
 pub struct GaiaBinaryPersist {
@@ -89,6 +117,105 @@ impl GaiaBinaryPersist {
         Some(s)
     }
 
+    /// Encode au format versionné v2 `[magic "GAIA"][u8 version=2][u8 flags=0][u16 tlv_count][TLV…][u32 fnv1a]` (Lot 12.3).
+    pub fn encode_v2_tlv(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(64);
+        out.extend_from_slice(&PERSIST_MAGIC);
+        out.push(PERSIST_VERSION_V2);
+        out.push(0u8); // flags réservés
+        out.extend_from_slice(&9u16.to_le_bytes()); // 9 champs TLV
+        push_tlv(&mut out, TAG_MODULES_LO, &self.active_modules_lo.to_le_bytes());
+        push_tlv(&mut out, TAG_MODULES_HI, &self.active_modules_hi.to_le_bytes());
+        push_tlv(&mut out, TAG_EXPOSURE_MILLI, &self.exposure_milli.to_le_bytes());
+        push_tlv(&mut out, TAG_HALFLAMBERT_MILLI, &self.halflambert_milli.to_le_bytes());
+        push_tlv(&mut out, TAG_TARGET_FPS, &self.target_fps.to_le_bytes());
+        push_tlv(&mut out, TAG_EQ_PROFILE, &[self.eq_profile]);
+        push_tlv(&mut out, TAG_DRC_NIGHT, &[self.drc_night]);
+        push_tlv(&mut out, TAG_BOOT_FAILURES, &[self.boot_failures]);
+        push_tlv(&mut out, TAG_SAFE_MODE, &[self.safe_mode]);
+        let csum = fnv1a_32(&out);
+        out.extend_from_slice(&csum.to_le_bytes());
+        out
+    }
+
+    /// Décode un blob v2 `[magic "GAIA"][version=2][TLV…][checksum]` en ignorant les tags futurs inconnus.
+    pub fn decode_v2_tlv(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < 12 || &bytes[0..4] != b"GAIA" || bytes[4] != PERSIST_VERSION_V2 {
+            return None;
+        }
+        let body = &bytes[..bytes.len() - 4];
+        let stored_csum = u32::from_le_bytes([
+            bytes[bytes.len() - 4],
+            bytes[bytes.len() - 3],
+            bytes[bytes.len() - 2],
+            bytes[bytes.len() - 1],
+        ]);
+        if fnv1a_32(body) != stored_csum {
+            return None;
+        }
+        let tlv_count = u16::from_le_bytes([body[6], body[7]]) as usize;
+        let mut s = Self {
+            active_modules_lo: 0,
+            magic: PERSIST_MAGIC,
+            active_modules_hi: 0,
+            version: 1,
+            exposure_milli: 1000,
+            halflambert_milli: 450,
+            target_fps: 60,
+            eq_profile: 0,
+            drc_night: 0,
+            boot_failures: 0,
+            safe_mode: 0,
+            checksum: 0,
+        };
+        let mut pos = 8usize;
+        for _ in 0..tlv_count {
+            if pos + 3 > body.len() {
+                return None;
+            }
+            let tag = body[pos];
+            let len = u16::from_le_bytes([body[pos + 1], body[pos + 2]]) as usize;
+            pos += 3;
+            if pos + len > body.len() {
+                return None;
+            }
+            let val = &body[pos..pos + len];
+            match tag {
+                TAG_MODULES_LO if len == 8 => {
+                    s.active_modules_lo = u64::from_le_bytes(val.try_into().ok()?);
+                }
+                TAG_MODULES_HI if len == 4 => {
+                    s.active_modules_hi = u32::from_le_bytes(val.try_into().ok()?);
+                }
+                TAG_EXPOSURE_MILLI if len == 2 => {
+                    s.exposure_milli = u16::from_le_bytes(val.try_into().ok()?);
+                }
+                TAG_HALFLAMBERT_MILLI if len == 2 => {
+                    s.halflambert_milli = u16::from_le_bytes(val.try_into().ok()?);
+                }
+                TAG_TARGET_FPS if len == 2 => {
+                    s.target_fps = u16::from_le_bytes(val.try_into().ok()?);
+                }
+                TAG_EQ_PROFILE if len == 1 => s.eq_profile = val[0],
+                TAG_DRC_NIGHT if len == 1 => s.drc_night = val[0],
+                TAG_BOOT_FAILURES if len == 1 => s.boot_failures = val[0],
+                TAG_SAFE_MODE if len == 1 => s.safe_mode = val[0],
+                _ => {} // Tag inconnu ignoré (compatibilité ascendante)
+            }
+            pos += len;
+        }
+        s.checksum = s.compute_checksum();
+        Some(s)
+    }
+
+    /// Décode automatiquement v2 TLV ou l'ancien format v1 32 octets ; retourne `(snapshot, version_lue)`.
+    pub fn decode_any_version(bytes: &[u8]) -> Option<(Self, u8)> {
+        if let Some(v2) = Self::decode_v2_tlv(bytes) {
+            return Some((v2, PERSIST_VERSION_V2));
+        }
+        Self::decode_checked(bytes).map(|v1| (v1, 1))
+    }
+
     pub fn is_safe_mode(&self) -> bool {
         self.boot_failures >= 2 || self.safe_mode != 0
     }
@@ -143,7 +270,12 @@ pub fn default_persist_path() -> &'static str {
 
 fn load_snapshot_from_path(path: &Path) -> Option<GaiaBinaryPersist> {
     let bytes = std::fs::read(path).ok()?;
-    GaiaBinaryPersist::decode_checked(&bytes)
+    let (snap, ver) = GaiaBinaryPersist::decode_any_version(&bytes)?;
+    if ver == 1 {
+        // Migration transparente v1 (32 o) -> v2 TLV sur disque (Lot 12.3)
+        let _ = save_snapshot_to_path(path, &snap);
+    }
+    Some(snap)
 }
 
 fn save_snapshot_to_path(path: &Path, snap: &GaiaBinaryPersist) -> bool {
@@ -152,7 +284,7 @@ fn save_snapshot_to_path(path: &Path, snap: &GaiaBinaryPersist) -> bool {
             let _ = std::fs::create_dir_all(parent);
         }
     }
-    std::fs::write(path, bytemuck::bytes_of(snap)).is_ok()
+    std::fs::write(path, snap.encode_v2_tlv()).is_ok()
 }
 
 pub fn save_live_to_disk() -> bool {
@@ -304,6 +436,51 @@ mod tests {
         // Restore defaults cleanly for sibling tests
         crate::convars::set_display_calibration_internal(Some(0.0), Some(1.18), false);
         crate::convars::set_kiosk_mode_internal(false, false);
+    }
+
+    #[test]
+    fn test_persist_v1_to_v2_tlv_migration_and_unknown_tag_skip() {
+        let tmp_path = std::env::temp_dir().join("gaia_test_migrate_v1_v2.bin");
+        let _ = std::fs::remove_file(&tmp_path);
+
+        // 1. Écrit un fichier hérité v1 (32 octets bruts) sur disque
+        let mut v1 = GaiaBinaryPersist::from_live();
+        v1.exposure_milli = 1234;
+        v1.eq_profile = 2;
+        v1.drc_night = 1;
+        v1.checksum = v1.compute_checksum();
+        std::fs::write(&tmp_path, bytemuck::bytes_of(&v1)).expect("write v1");
+        assert_eq!(std::fs::read(&tmp_path).unwrap().len(), 32);
+
+        // 2. La lecture doit décoder v1 et migrer automatiquement sur disque en v2 [GAIA][2][TLV...]
+        let loaded = load_snapshot_from_path(&tmp_path).expect("migrate v1 -> v2");
+        assert_eq!(loaded.exposure_milli, 1234);
+        assert_eq!(loaded.eq_profile, 2);
+        assert_eq!(loaded.drc_night, 1);
+
+        let disk_after = std::fs::read(&tmp_path).expect("read migrated v2");
+        assert_eq!(&disk_after[0..4], b"GAIA");
+        assert_eq!(disk_after[4], PERSIST_VERSION_V2);
+        let (reloaded, ver) = GaiaBinaryPersist::decode_any_version(&disk_after).expect("v2 valid");
+        assert_eq!(ver, PERSIST_VERSION_V2);
+        assert_eq!(reloaded.exposure_milli, 1234);
+
+        // 3. Compatibilité ascendante : ajout d'un tag TLV futur inconnu (0x7F)
+        let mut with_future = disk_after[..disk_after.len() - 4].to_vec();
+        let cnt = u16::from_le_bytes([with_future[6], with_future[7]]) + 1;
+        with_future[6..8].copy_from_slice(&cnt.to_le_bytes());
+        push_tlv(&mut with_future, 0x7F, &[0xDE, 0xAD, 0xBE, 0xEF]);
+        let csum = fnv1a_32(&with_future);
+        with_future.extend_from_slice(&csum.to_le_bytes());
+        let decoded_future = GaiaBinaryPersist::decode_v2_tlv(&with_future).expect("unknown tag skipped");
+        assert_eq!(decoded_future.exposure_milli, 1234);
+
+        // 4. Corruption checksum rejetée
+        let mut bad = with_future;
+        bad[5] ^= 0xFF;
+        assert!(GaiaBinaryPersist::decode_v2_tlv(&bad).is_none());
+
+        let _ = std::fs::remove_file(&tmp_path);
     }
 }
 

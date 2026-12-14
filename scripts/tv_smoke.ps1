@@ -1,9 +1,12 @@
 param(
     [string]$TvIp = "192.168.2.16",
     [int]$Port = 8080,
-    [string]$AdbSerial = "192.168.2.16:5555"
+    [string]$AdbSerial = "192.168.2.16:5555",
+    [switch]$FullMetrics
 )
 
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $ErrorActionPreference = "Stop"
 $Base = "http://${TvIp}:${Port}"
 $Passed = 0
@@ -157,6 +160,46 @@ try {
     foreach ($c in $sseClients) {
         try { $c.Close() } catch {}
     }
+}
+
+if ($FullMetrics -and $AdbSerial) {
+    Write-Host "=== Metriques Lot 12.8 : PSS median (3 releves) + Latence D-Pad + Diurne ===" -ForegroundColor Cyan
+    $topLine = (& adb -s $AdbSerial shell dumpsys activity activities 2>$null | Select-String -Pattern "topResumedActivity" | Select-Object -First 1)
+    Assert-True ($topLine -match "org\.gaiatv\.gaia") "GAIA au premier plan pour mesure PSS"
+
+    $pssSamples = @()
+    for ($k = 1; $k -le 3; $k++) {
+        $memOut = & adb -s $AdbSerial shell "dumpsys meminfo org.gaiatv.gaia" 2>$null
+        $pssLine = $memOut | Select-String -Pattern "TOTAL PSS:" | Select-Object -First 1
+        if ($pssLine -and ($pssLine.Line -match "TOTAL PSS:\s+(\d+)")) {
+            $pssSamples += [int]$Matches[1]
+        }
+        if ($k -lt 3) { Start-Sleep -Seconds 2 }
+    }
+    Assert-True ($pssSamples.Count -eq 3) "3 releves PSS collectes ($($pssSamples -join ', ') Ko)"
+    $sortedPss = $pssSamples | Sort-Object
+    $medianPss = $sortedPss[1]
+    Assert-True ($medianPss -le 142000) "PSS median ($medianPss Ko, releves: $($pssSamples -join '/')) sous le seuil"
+
+    # 2. Latence D-Pad (5 appuis /nav/right + retour /nav/left + injection ADB keyevent 22/21)
+    $dpadLatMs = @()
+    for ($k = 1; $k -le 5; $k++) {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $r = Send-RawHttp "GET /nav/right HTTP/1.1`r`nHost: ${TvIp}:${Port}`r`nConnection: close`r`n`r`n"
+        $sw.Stop()
+        if ($r -match "200 OK") { $dpadLatMs += $sw.ElapsedMilliseconds }
+    }
+    for ($k = 1; $k -le 5; $k++) {
+        $null = Send-RawHttp "GET /nav/left HTTP/1.1`r`nHost: ${TvIp}:${Port}`r`nConnection: close`r`n`r`n"
+    }
+    & adb -s $AdbSerial shell input keyevent 22 2>$null | Out-Null
+    & adb -s $AdbSerial shell input keyevent 21 2>$null | Out-Null
+    $avgDpad = if ($dpadLatMs.Count -gt 0) { [math]::Round(($dpadLatMs | Measure-Object -Average).Average, 1) } else { 999.0 }
+    Assert-True ($dpadLatMs.Count -eq 5 -and $avgDpad -lt 100.0) "Latence D-Pad (5 appuis) = $avgDpad ms ($($dpadLatMs -join '/') ms, cible < 100 ms)"
+
+    # 3. Controle diurne / theme actif (/api/health)
+    $healthBody = (Invoke-WebRequest -UseBasicParsing "$Base/api/health" -TimeoutSec 4).Content
+    Assert-True ($healthBody -match '"ok":true' -and $healthBody -match '"ktx_dir":true') "Diurne /api/health sain (ktx_dir=true) : $healthBody"
 }
 
 Write-Host "=== SMOKE TEST SUCCES : $Passed verifications passees sur $Base ===" -ForegroundColor Green

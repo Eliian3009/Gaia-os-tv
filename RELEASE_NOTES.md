@@ -1,8 +1,8 @@
-# 🏷️ Release v2.2.0 — GAIA-TV OS
+# 🏷️ Release v2.3.0 — GAIA-TV OS
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `bc0ab03179a93e704a2720dceb7279f541e43bbe98ece647414e379b242aeaf3`).
+**APK Release multi-ABI R8 (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.3.0`, `versionCode 20300`, `11 864 191` octets, SHA-256 `3b41b24f0c31779965f721c63693d9efe7b3885aa82493445b6a9bfa1dbf4a6b`).
 
 ---
 
@@ -21,8 +21,8 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK).
-- `cargo test --workspace -- --test-threads=1` : **169/169 tests passés** (`62` + `3 golden` + `27` + `30` + `42` + `5`) + test JVM `CommandDispatcher` (42 routes).
-- `cargo ndk -t armeabi-v7a -t arm64-v8a` + `sign_release.ps1` : **0 erreur** (`versionCode 20200`).
+- `cargo test --workspace -- --test-threads=1` : **170/170 tests passés** (`63` + `3 golden` + `27` + `30` + `42` + `5`) + test JVM `CommandDispatcher` (42 routes).
+- `cargo ndk -t armeabi-v7a -t arm64-v8a` + `sign_release.ps1` (R8) : **0 erreur** (`versionName 2.3.0 / versionCode 20300`).
 - Qualification TV TCL ([`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md)) : **20/20 cycles** de redémarrage sans crash/ANR, PSS stabilisé à **114,9 / 114,7 Mo** en contexte propre (pic initial KTX 137,1 Mo).
 
 ### ✨ Ajouts `v2.2.0-dev` — Lot 1 (fiabilité visuelle & quotidienne)
@@ -93,6 +93,11 @@
 - **Cryptographie RAOP & SDP complet** (`crates/gaia-companion/src/{raop_crypto,raop}.rs`) : parsing `a=rsaaeskey`, `a=aesiv`, `a=fmtp`, déchiffrement RSA-2048 OAEP-SHA1 CRT (clé AirPort Express) et AES-128-CBC FIPS-197 conforme RAOP (octets finaux `< 16` en clair).
 - **Tampon de gigue 2 s, retransmissions & synchro NTP** (`crates/gaia-companion/src/raop_jitter.rs`, `crates/gaia-audio/src/raop_pcm.rs`) : 3 ports UDP dédiés (`audio`, `control`, `timing`), tampon circulaire ordonné 256 paquets (~2,04 s) + ring SPSC 131 072 (~2,73 s @ 48 kHz), requêtes `0x80 0xD5` sur trou de séquence, `RTP-Info`/`progress`, répondeur timing NTP 64 bits `0x80 0xD3` et suivi de dérive EMA (`< 50 ms` sur 10 min).
 - **MAC AirPlay dérivée d'`ANDROID_ID` & télémétrie underruns** (`crates/gaia-companion/src/airplay.rs`, `src/http/mod.rs`, `AirPlayController.java`, `src/audio.rs`, `src/http/handlers/media.rs`) : fin de `58:B6:23:00:A1:10` (SHA-256 local unicast bit `0x02` identique côté Rust et Java dès le premier boot : `62:A9:A3:B2:64:87` sur la TV TCL) et compteur `AtomicU64` `raop_underruns` exposé dans `/api/audio/status` (**0 underrun** en lecture live ALAC chiffrée sur TV).
+
+### ✨ Ajouts `v2.3.0` — Lot 12 (Release `2.3.0 / 20300`, R8, Persistance TLV v2, `cargo-deny` & `scripts/release.ps1`)
+- **Version `2.3.0 / 20300` & Minification R8** (`Cargo.toml`, `app/build.gradle`, `app/proguard-rules.pro`) : `minifyEnabled true` + `shrinkResources true` avec règles `-keep` JNI (`NativeBridge`, `GaiaCmd`, `MainActivity`, services, `native <methods>`) ; APK réduit de `11 877 135` → **`11 864 191` octets** (`-12,9 Ko`), qualifié **20/20 cycles** sur la TV TCL (**0** erreur JNI/crash).
+- **Persistance binaire versionnée v2 TLV & migration v1→v2** (`src/gaia_persist.rs`, `crates/gaia-core/src/module_prefs.rs`) : format `[magic "GAIA"][version=2][TLV…][FNV-1a]` avec compatibilité ascendante (tags inconnus ignorés) et migration transparente des fichiers v1 existants sur disque (config `Dan Da Dan V2` préservée sur la TV).
+- **Outillage Release & CI** (`scripts/release.ps1`, `scripts/tv_smoke.ps1`, `scripts/check_memory_gate.sh`, `sign_release.ps1`, `deny.toml`, `.github/workflows/verify.yml`) : pipeline unique `release.ps1` (Clippy → 170 tests + JVM → NDK → R8 signé → TV smoke `-FullMetrics` → capture), médiane sur **3 relevés PSS (`103 596` Ko)** + latence D-Pad (**`11,6 ms`**), sortie UTF-8 propre dans `sign_release.ps1`, audit `cargo-deny` en CI et archivage des 5 dossiers `.bak` hors du dépôt (`C:\GAIA-TV\_archives\`).
 
 ---
 

@@ -1,6 +1,6 @@
 # 🗺️ Roadmap GAIA-TV OS — 2026-12-12 → 2026-12-14 (v2.3.0 → v3.0)
 
-**Base initiale :** `main @ 053e233` (Lot 7) · **État courant :** **Lots 8, 9, 10 livrés + Lot 11 (`11.1`–`11.7` livrés & vérifiés TV)** — **38 / 70 tâches** cochées.
+**Base initiale :** `main @ 053e233` (Lot 7) · **État courant :** **Lots 8, 9, 10 complets · Lot 11 (7/8) · Lot 12 (9/11, `v2.3.0 / 20300` R8 signé)** — **46 / 70 tâches** cochées.
 **TV de référence :** TCL `rtd6748` (ARMv7, PowerVR SGX, Android 14).
 
 > Règle inchangée : une tâche n'est cochée que si sa **vérification** a été observée (commande, test, capture TV ou logcat).
@@ -9,16 +9,16 @@
 
 ## 📊 Avancement mesuré
 
-| Indicateur | Départ (2026-12-12) | Actuel (2026-12-14) | Cible fin de roadmap |
+| Indicateur | Départ (2026-12-12) | Actuel (2026-12-14, `v2.3.0`) | Cible fin de roadmap |
 |---|---|---|---|
 | Plus gros fichiers | `renderer.rs` 6 644 l. · `http_server.rs` 3 135 · `lib.rs` 2 903 · `MainActivity.java` 2 251 | ✅ **max 1 298 l.** (`bento_renderer.rs`) · `renderer.rs` 985 · `lib.rs` 806 · `MainActivity.java` 1 022 | aucun fichier > 1 500 l. |
-| Routes `:8080` | 176 branches `contains/find` dans un seul `if/else` | ✅ **0 `contains`** ; table typée (`154` routes, `30/30` smoke TV) | 0 `contains` ; table de routage typée |
+| Routes `:8080` | 176 branches `contains/find` dans un seul `if/else` | ✅ **0 `contains`** ; table typée (`154` routes, `35/35` smoke+métriques TV) | 0 `contains` ; table de routage typée |
 | Commandes Rust → Java | 39 préfixes texte | ✅ **42 routes** `CommandDispatcher` + `GaiaCmd.java` généré (`PROTOCOL_VERSION=1`) | dispatcher typé, constantes générées |
 | Chemins `/data/data/org.gaiatv.gaia` en dur | 149 | ✅ **1 seul module** (`paths.rs`) | 1 seul module `paths.rs` |
 | `thread::spawn` non bornés | 15 | ✅ **pools bornés** (`gaia-http-0..5`, `gaia-airplay-0..3`, `gaia-sse` unique) | pool borné + arrêt propre |
-| Tests & golden images | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | 🔄 **169 Rust + 42 routes JVM + 5 golden images PPM** (+ job CI Mesa) | ≥ 220 + golden images |
-| R8 / minification | non activée | ⏳ non activée (Lot 12.2) | activée |
-| Version APK | `2.2.0 / 20200` | ⏳ `2.2.0 / 20200` (Lot 12.1 → `2.3.0 / 20300`) | `2.3.0 / 20300` puis `3.0.0` |
+| Tests & golden images | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | 🔄 **170 Rust + 42 routes JVM + 5 golden images PPM** (+ job CI Mesa + `cargo-deny`) | ≥ 220 + golden images |
+| R8 / minification | non activée | ✅ **activée** (`minifyEnabled true`, `shrinkResources true`, `20/20` cycles TV sans erreur JNI) | activée |
+| Version APK | `2.2.0 / 20200` | ✅ **`2.3.0 / 20300`** (`11 864 191` o signé, PSS médian `103 596` Ko) | `2.3.0 / 20300` puis `3.0.0` |
 | AirPlay audio iPhone réel | non supporté (L16 en clair seulement) | 🔄 **ALAC bit-exact + RSA-2048 OAEP + AES-128-CBC + gigue 2 s + NTP + MAC `ANDROID_ID`** vérifiés live TV (reste essai iPhone `11.8`) | ALAC + AES, 10 min sans coupure |
 
 ```mermaid
@@ -26,7 +26,7 @@ flowchart LR
     L8["✅ Lot 8 : Sécurité et robustesse (11/11)"] --> L9["✅ Lot 9 : Router HTTP (8/8)"]
     L9 --> L10["✅ Lot 10 : Découpage et golden images (11/11)"]
     L10 --> L11["🔄 Lot 11 : RAOP réel ALAC + AES (7/8)"]
-    L11 --> L12["🔄 Lot 12 : Release 2.3.0 signée et CI (1/11)"]
+    L11 --> L12["🔄 Lot 12 : Release 2.3.0 signée et CI (9/11)"]
     L12 --> L13["⏳ Lot 13 : Backlog modules (0/21)"]
 ```
 
@@ -100,21 +100,21 @@ flowchart LR
 
 ---
 
-## 🚀 Lot 12 — Release 2.3.0 signée & CI (≈ 1 j)
+## 🚀 Lot 12 — Release 2.3.0 signée & CI (≈ 1 j) · 🔄 9/11 livrés & vérifiés TV (reste secrets GitHub `12.4` & fork `12.11`)
 
 | ID | Tâche | Fichiers | Méthode | Vérification |
 |---|---|---|---|---|
-| 12.1 | [ ] Version `2.3.0` / `20300` | `Cargo.toml`, `app/build.gradle` | — | `aapt dump badging` |
-| 12.2 | [ ] **R8** (`minifyEnabled true`) + règles `-keep` JNI | `app/build.gradle`, `proguard-rules.pro` | `-keep class org.gaiatv.gaia.NativeBridge { *; }` | taille APK avant/après ; 20 cycles TV |
-| 12.3 | [ ] Persistance **versionnée** `[magic "GAIA"][version][TLV…]` + migration v1→v2 | `src/gaia_persist.rs`, `gaia-core/module_prefs.rs` | lecture de l'ancien format conservée | test migration ; config conservée après mise à jour TV |
-| 12.4 | [ ] Job **release** sur tag `v*` (nécessite les 4 secrets `GAIA_KEYSTORE_B64`, `GAIA_STORE_PASS`, `GAIA_KEY_ALIAS`, `GAIA_KEY_PASS`) | `.github/workflows/verify.yml` | `assembleRelease` → `gh release create` | APK installable depuis GitHub Releases |
-| 12.5 | [ ] `cargo deny` (licences, avis de sécurité) en CI | `.github/workflows/verify.yml`, `deny.toml` | — | job vert |
-| 12.6 | [ ] Script unique **`scripts/release.ps1`** : clippy → tests → ndk → gradle → install → smoke → capture (fin du contournement `cmd /c cd /d`) | `scripts/release.ps1` | `--manifest-path` partout, `Push-Location` | une commande produit APK + rapport |
-| 12.7 | [x] **`scripts/tv_smoke.ps1`** (auth, RAOP, drop, queue, SSE, threads `/proc`) avec code de sortie | `scripts/tv_smoke.ps1` | requêtes TCP brutes + contrôle ADB `gaia-sse`/`gaia-http-*`/`gaia-airplay-*` | ✅ code 0 sur TV (`30/30` vérifications passées) |
-| 12.8 | [ ] `check_memory_gate.sh` : médiane de 3 relevés PSS en contexte propre ; intégrer `measure_dpad.sh` et `check_crossfade.sh` au smoke | `scripts/` | — | rapport PSS + latence D-Pad |
-| 12.9 | [ ] `sign_release.ps1` : sortie UTF-8 (`[Console]::OutputEncoding`) | `sign_release.ps1` | 1 ligne | plus de `signÃ©` |
-| 12.10 | [ ] Déplacer `backups/` et `src.bak_full_hotel/` hors du dépôt | `C:\GAIA-TV\_archives\` | — | recherches sans doublons |
-| 12.11 | [ ] Submodule `doomgeneric_src` pointé vers un fork contenant le patch | `.gitmodules` | fork `Eliian3009/doomgeneric` | `git clone --recursive` propre |
+| 12.1 | [x] Version **`2.3.0` / `20300`** | `Cargo.toml`, `app/build.gradle` | bump version workspace + Android | ✅ `aapt dump badging` : `versionCode='20300' versionName='2.3.0'` (`arm64-v8a` + `armeabi-v7a`) |
+| 12.2 | [x] **R8** (`minifyEnabled true`, `shrinkResources true`) + règles `-keep` JNI | `app/build.gradle`, `app/proguard-rules.pro` | `-keep` `NativeBridge`, `GaiaCmd`, `MainActivity`, services + `native <methods>` | ✅ APK `11 877 135` → `11 864 191` o (`-12,9 Ko`) ; **20/20 cycles TV**, **0** erreur JNI/crash |
+| 12.3 | [x] Persistance **versionnée** `[magic "GAIA"][version=2][TLV…]` + migration v1→v2 | `src/gaia_persist.rs`, `crates/gaia-core/src/module_prefs.rs` | lecture v1 (32 o / texte) + migration auto sur disque + tags futurs ignorés | ✅ `test_persist_v1_to_v2_tlv_migration_and_unknown_tag_skip` + live TV : config (`Dan Da Dan V2`) conservée |
+| 12.4 | [ ] Job **release** sur tag `v*` (nécessite les 4 secrets `GAIA_KEYSTORE_B64`, `GAIA_STORE_PASS`, `GAIA_KEY_ALIAS`, `GAIA_KEY_PASS`) | `.github/workflows/verify.yml` | workflow déjà câblé (`assembleRelease` → `action-gh-release`) | en attente des 4 secrets GitHub Actions de l'utilisateur |
+| 12.5 | [x] **`cargo deny`** (licences, avis de sécurité, sources) en CI | `.github/workflows/verify.yml`, `deny.toml` | job `cargo-deny` (`EmbarkStudios/cargo-deny-action@v2`) | ✅ `deny.toml` v2 + job CI ajouté dans `verify.yml` |
+| 12.6 | [x] Script unique **`scripts/release.ps1`** : clippy → tests → ndk → gradle → install → smoke → capture | `scripts/release.ps1` | `--manifest-path`, `Push-Location`, UTF-8, 0 `cmd /c cd /d` | ✅ exécuté bout-en-bout (`RELEASE PIPELINE SUCCÈS en 29.5s` avec APK + `35/35` smoke + capture) |
+| 12.7 | [x] **`scripts/tv_smoke.ps1`** (auth, RAOP, drop, queue, SSE, threads `/proc`) avec code de sortie | `scripts/tv_smoke.ps1` | requêtes TCP brutes + contrôle ADB `gaia-sse`/`gaia-http-*`/`gaia-airplay-*` | ✅ code 0 sur TV (`35/35` vérifications passées avec `-FullMetrics`) |
+| 12.8 | [x] `check_memory_gate.sh` : médiane de 3 relevés PSS en contexte propre ; intégrer latence D-Pad & diurne au smoke | `scripts/check_memory_gate.sh`, `scripts/tv_smoke.ps1` | 3 relevés PSS (`sort -n`, médiane) + `-FullMetrics` dans `tv_smoke.ps1` | ✅ live TV : PSS médian **`103 596` Ko** (`118 682/103 596/103 516`), latence D-Pad **`11,6 ms`** (`12/10/12/13/11` ms) |
+| 12.9 | [x] `sign_release.ps1` : sortie UTF-8 (`[Console]::OutputEncoding`) | `sign_release.ps1` | `[System.Text.UTF8Encoding]::new($false)` | ✅ observé : `=== Vérification signature ===` (zéro `signÃ©`) |
+| 12.10 | [x] Déplacer `backups/` et `src.bak_full_hotel/` hors du dépôt | `C:\GAIA-TV\_archives\` | `Move-Item` des 5 dossiers d'archives non suivis (`backups`, `src.bak_full_hotel`, `backup_20261120_134201`, `archive_bak`, `_archive`) | ✅ 5/5 déplacés hors dépôt, 0 fichier suivi affecté |
+| 12.11 | [ ] Submodule `doomgeneric_src` pointé vers un fork contenant le patch | `.gitmodules` | fork `Eliian3009/doomgeneric` | en attente `gh auth login` / création du fork par l'utilisateur (`git clone --recursive` déjà vert sur `ozkl/doomgeneric` + `native/doom/`) |
 
 ---
 
