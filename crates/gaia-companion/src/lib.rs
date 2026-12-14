@@ -3,10 +3,13 @@
 //! QR Code télécommande, Second Écran et UI Web `:8080`.
 
 pub mod airplay;
+pub mod airplay2_hap;
 pub mod dlna_browse;
+pub mod ha_ws;
 pub mod intent;
 pub mod local_drop;
 pub mod mdns_responder;
+pub mod mesh_sync;
 pub mod mqtt_lite;
 pub mod qr_remote;
 pub mod raop;

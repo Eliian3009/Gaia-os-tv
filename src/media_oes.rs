@@ -84,6 +84,91 @@ pub fn parse_m3u_playlist(m3u: &str) -> ([IptvChannel; 16], usize) {
     (out, count)
 }
 
+/// État de lecture du lecteur vidéo/IPTV OES intégré dans le canvas OpenGL (Lot 15.1).
+#[derive(Clone, Debug)]
+pub struct OesPlaybackState {
+    pub active: bool,
+    pub paused: bool,
+    pub title: String,
+    pub url: String,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub hud_visible_secs: f32,
+    pub pip_mode: bool,
+}
+
+impl Default for OesPlaybackState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            paused: false,
+            title: String::new(),
+            url: String::new(),
+            position_ms: 0,
+            duration_ms: 0,
+            hud_visible_secs: 0.0,
+            pip_mode: false,
+        }
+    }
+}
+
+impl OesPlaybackState {
+    pub fn start(&mut self, title: &str, url: &str, duration_ms: u64, pip_mode: bool) {
+        self.active = true;
+        self.paused = false;
+        self.title = title.to_string();
+        self.url = url.to_string();
+        self.position_ms = 0;
+        self.duration_ms = duration_ms;
+        self.hud_visible_secs = 4.0;
+        self.pip_mode = pip_mode;
+        OES_VIDEO_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn stop(&mut self) {
+        self.active = false;
+        self.paused = false;
+        self.hud_visible_secs = 0.0;
+        OES_VIDEO_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn toggle_pause(&mut self) {
+        if self.active {
+            self.paused = !self.paused;
+            self.hud_visible_secs = 4.0;
+        }
+    }
+
+    pub fn seek_relative_ms(&mut self, delta_ms: i64) {
+        if !self.active {
+            return;
+        }
+        let next = (self.position_ms as i128 + delta_ms as i128).max(0) as u64;
+        self.position_ms = if self.duration_ms > 0 {
+            next.min(self.duration_ms)
+        } else {
+            next
+        };
+        self.hud_visible_secs = 4.0;
+    }
+
+    pub fn tick(&mut self, dt_secs: f32) {
+        if !self.active {
+            return;
+        }
+        if !self.paused {
+            let add_ms = (dt_secs.clamp(0.0, 0.25) * 1000.0) as u64;
+            self.position_ms = self.position_ms.saturating_add(add_ms);
+            if self.duration_ms > 0 && self.position_ms > self.duration_ms {
+                self.position_ms = self.duration_ms;
+            }
+        }
+        if self.hud_visible_secs > 0.0 {
+            self.hud_visible_secs = (self.hud_visible_secs - dt_secs.max(0.0)).max(0.0);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +183,23 @@ mod tests {
         assert_eq!(chs[1].name_str(), "Caméra Entrée");
         assert!(OES_EXTERNAL_FRAG.contains("samplerExternalOES"));
         assert!(!OES_EXTERNAL_FRAG.contains("discard"));
+    }
+
+    #[test]
+    fn test_oes_playback_state_seek_pause_and_hud_autohide() {
+        let mut st = OesPlaybackState::default();
+        st.start("Film 4K", "http://192.168.2.50/film.mp4", 60_000, false);
+        assert!(st.active && !st.paused && st.hud_visible_secs > 3.5);
+        st.seek_relative_ms(10_000);
+        assert_eq!(st.position_ms, 10_000);
+        st.seek_relative_ms(-15_000);
+        assert_eq!(st.position_ms, 0);
+        st.toggle_pause();
+        assert!(st.paused);
+        st.tick(5.0);
+        assert_eq!(st.position_ms, 0);
+        assert_eq!(st.hud_visible_secs, 0.0);
+        st.stop();
+        assert!(!st.active);
     }
 }

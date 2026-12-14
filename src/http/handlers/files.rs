@@ -185,6 +185,66 @@ pub fn handle_roms() -> Response {
     Response::json_public_ro(crate::app_grid::roms_json())
 }
 
+/// Vérification OTA cryptographique (ZIP + AndroidManifest + SHA-256 + certificat) avant install (Lot 14.3).
+pub fn handle_ota_verify(req: &Request) -> Response {
+    let fname = req.query_param_decoded("name").unwrap_or_default();
+    let expected = req
+        .query_param("sha256")
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| req.body_str_lossy().trim().to_string());
+    let cert = req.query_param("cert");
+    let base = std::path::Path::new(crate::paths::ANDROID_CACHE_APKS_DIR);
+    let Ok(safe_path) = gaia_retro::save_states::resolve_safe_child_path(base, &fname) else {
+        return Response::json("400 Bad Request", "{\"ok\":false,\"error\":\"invalid_filename\"}");
+    };
+    match gaia_core::ota_verify::verify_apk_file(&safe_path, &expected, cert) {
+        Ok(digest) => Response::json_ok(format!(
+            "{{\"ok\":true,\"verified\":true,\"sha256\":\"{}\"}}",
+            digest
+        )),
+        Err(err) => Response::json(
+            "400 Bad Request",
+            format!("{{\"ok\":false,\"verified\":false,\"error\":\"{:?}\"}}", err),
+        ),
+    }
+}
+
+/// Studio Créateur WebRemote (`:8080/studio`, Lot 20.2) : bac à sable GLSL PowerVR + validateur `.gaiatheme`.
+pub fn handle_studio_html() -> Response {
+    let html = r##"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>GAIA Studio Créateur</title><style>body{margin:0;background:#0b1018;color:#f1f5f9;font-family:system-ui,sans-serif;padding:18px;max-width:780px;margin-inline:auto}textarea{width:100%;min-height:130px;background:#111827;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:10px;font-family:monospace;font-size:12px}button{background:#2563eb;color:#fff;border:none;padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer;margin:8px 8px 8px 0}pre{background:#0f172a;padding:12px;border-radius:10px;border:1px solid #1e293b;white-space:pre-wrap}</style></head><body><h2>🎨 GAIA-TV Studio Créateur (`.gaiatheme` &amp; GLSL SGX)</h2><p>Validez un manifeste de thème ou un shader fragment PowerVR (`0 discard`, `mediump`, `&lt;= 8 samplers`) en direct.</p><h4>Manifeste `.gaiatheme` JSON</h4><textarea id='mf'>{"id":"kyoto-zen","name":"Kyoto Zen","author":"GAIA","version":"1.0","accent_hex":"#38bdf8","bg_asset":"textures/bg.ktx2"}</textarea><button onclick='valTheme()'>✅ Valider Manifeste</button><h4>Shader Fragment GLSL ES 3.00</h4><textarea id='glsl'>#version 300 es
+precision mediump float;
+in vec2 v_uv;
+out vec4 o_col;
+void main(){ o_col = vec4(v_uv, 0.4, 1.0); }</textarea><button onclick='valShader()'>🧪 Valider Shader SGX</button><pre id='out'>Prêt.</pre><script>function valTheme(){fetch('/api/theme/validate',{method:'POST',body:document.getElementById('mf').value}).then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d,null,2));}function valShader(){fetch('/api/shader/validate',{method:'POST',body:document.getElementById('glsl').value}).then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d,null,2));}</script></body></html>"##;
+    Response::html(html)
+}
+
+pub fn handle_theme_validate(req: &Request) -> Response {
+    let body = req.body_str_lossy();
+    match gaia_core::theme_pack::validate_theme_pack(&body, None) {
+        Ok(m) => Response::json_ok(format!(
+            "{{\"ok\":true,\"id\":\"{}\",\"name\":\"{}\",\"bg_asset\":\"{}\"}}",
+            m.id.replace('"', ""),
+            m.name.replace('"', ""),
+            m.bg_asset.replace('"', "")
+        )),
+        Err(e) => Response::json(
+            "400 Bad Request",
+            format!("{{\"ok\":false,\"error\":\"{:?}\"}}", e),
+        ),
+    }
+}
+
+pub fn handle_vault_seal(req: &Request) -> Response {
+    let pass = req.query_param("pass").unwrap_or("gaia-local");
+    let body = req.body_str_lossy();
+    if body.trim().is_empty() {
+        return Response::json("400 Bad Request", "{\"ok\":false,\"error\":\"empty_payload\"}");
+    }
+    let sealed = gaia_core::vault_backup::seal_vault(&body, pass);
+    Response::json_ok(format!("{{\"ok\":true,\"vault\":\"{}\"}}", sealed))
+}
+
 pub fn handle_saves() -> Response {
     let saves = gaia_retro::save_states::scan_default_retroarch_saves();
     Response::json_public_ro(gaia_retro::save_states::save_states_json(&saves))

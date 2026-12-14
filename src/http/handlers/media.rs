@@ -102,7 +102,15 @@ pub fn handle_dlna_discover() -> Response {
 pub fn handle_dlna_browse(req: &Request) -> Response {
     let dec_url = req.query_param_decoded("url").unwrap_or_default();
     let obj_id = req.query_param("id").unwrap_or("0");
-    let json = match gaia_companion::dlna_browse::browse_lan_http(&dec_url, obj_id) {
+    let start = req
+        .query_param("start")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    let max_items = req
+        .query_param("max")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(gaia_companion::dlna_browse::DLNA_MAX_PAGINATED_ITEMS);
+    let json = match gaia_companion::dlna_browse::browse_lan_http_paginated(&dec_url, obj_id, start, max_items) {
         Ok(items) => gaia_companion::dlna_browse::items_json(&items),
         Err(e) => format!("{{\"items\":[],\"error\":\"{}\"}}", e.replace('"', "'")),
     };
@@ -297,4 +305,40 @@ pub fn handle_iptv_set(req: &Request) -> Response {
         .filter(|l| l.trim_start().starts_with("#EXTINF"))
         .count();
     Response::json_ok(format!("{{\"ok\":{},\"channels\":{}}}", ok, ch_cnt))
+}
+
+pub fn handle_subtitles_load(req: &Request) -> Response {
+    let body = req.body_str_lossy();
+    let cues = gaia_core::subtitles::load_global_subtitles(&body);
+    Response::json_ok(format!("{{\"ok\":{},\"cues\":{}}}", cues > 0, cues))
+}
+
+pub fn handle_subtitles_offset(req: &Request) -> Response {
+    let ms = req
+        .query_param("ms")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+    let applied = gaia_core::subtitles::set_global_subtitle_offset_ms(ms);
+    Response::json_ok(format!("{{\"ok\":true,\"offset_ms\":{}}}", applied))
+}
+
+pub fn handle_subtitles_status() -> Response {
+    Response::json_public_ro(gaia_core::subtitles::global_subtitles_status_json())
+}
+
+/// Déclenche une incrustation PiP Caméra RTSP LAN uniquement (anti-SSRF RFC 1918, Lot 18.3).
+pub fn handle_pip_camera(req: &Request) -> Response {
+    let url = req
+        .query_param_decoded("url")
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| req.body_str_lossy().trim().to_string());
+    if !gaia_companion::ha_ws::is_safe_lan_rtsp_url(&url) {
+        return Response::json(
+            "400 Bad Request",
+            "{\"ok\":false,\"error\":\"lan_rtsp_only\"}",
+        );
+    }
+    crate::ipc_ram::send_abstract_ipc(&format!("PIP_MEDIA:{}", url));
+    crate::notif_toast::push("[CAM] Flux RTSP LAN PiP", crate::notif_toast::NotifKind::Info);
+    Response::json_ok("{\"ok\":true,\"pip\":\"rtsp_lan\"}")
 }

@@ -44,14 +44,14 @@ function Send-RawHttp([string]$RawRequest, [int]$ReadLines = 1) {
 Write-Host "=== GAIA-TV OS Smoke Test (:8080 Routeur Type, Lot 9) sur $Base ===" -ForegroundColor Cyan
 
 # 1. Routes lecture seule + presence ACAO: *
-foreach ($path in @("/api/status", "/api/health", "/api/telemetry", "/api/airplay/status", "/api/raop/status", "/api/screensaver/photos")) {
+foreach ($path in @("/api/status", "/api/health", "/api/telemetry", "/api/airplay/status", "/api/raop/status", "/api/screensaver/photos", "/api/i18n?lang=en", "/api/diag/bundle", "/api/subtitles/status")) {
     $raw = Send-RawHttp "GET $path HTTP/1.1`r`nHost: ${TvIp}:${Port}`r`nConnection: close`r`n`r`n"
     Assert-True ($raw.StartsWith("HTTP/1.1 200 OK")) "GET $path -> 200 OK"
     Assert-True ($raw -match "(?i)Access-Control-Allow-Origin:\s*\*") "GET $path expose ACAO: *"
 }
 
 # Pages HTML & PWA
-foreach ($page in @("/", "/gamepad", "/diag", "/manifest.webmanifest")) {
+foreach ($page in @("/", "/gamepad", "/diag", "/studio", "/manifest.webmanifest")) {
     $raw = Send-RawHttp "GET $page HTTP/1.1`r`nHost: ${TvIp}:${Port}`r`nConnection: close`r`n`r`n"
     Assert-True ($raw.StartsWith("HTTP/1.1 200 OK")) "GET $page -> 200 OK"
 }
@@ -179,7 +179,7 @@ if ($FullMetrics -and $AdbSerial) {
     Assert-True ($pssSamples.Count -eq 3) "3 releves PSS collectes ($($pssSamples -join ', ') Ko)"
     $sortedPss = $pssSamples | Sort-Object
     $medianPss = $sortedPss[1]
-    Assert-True ($medianPss -le 142000) "PSS median ($medianPss Ko, releves: $($pssSamples -join '/')) sous le seuil"
+    Assert-True ($medianPss -le 125000) "PSS median ($medianPss Ko, releves: $($pssSamples -join '/')) sous le seuil strict Lot 14.5 (<= 125000 Ko)"
 
     # 2. Latence D-Pad (5 appuis /nav/right + retour /nav/left + injection ADB keyevent 22/21)
     $dpadLatMs = @()
@@ -195,7 +195,7 @@ if ($FullMetrics -and $AdbSerial) {
     & adb -s $AdbSerial shell input keyevent 22 2>$null | Out-Null
     & adb -s $AdbSerial shell input keyevent 21 2>$null | Out-Null
     $avgDpad = if ($dpadLatMs.Count -gt 0) { [math]::Round(($dpadLatMs | Measure-Object -Average).Average, 1) } else { 999.0 }
-    Assert-True ($dpadLatMs.Count -eq 5 -and $avgDpad -lt 100.0) "Latence D-Pad (5 appuis) = $avgDpad ms ($($dpadLatMs -join '/') ms, cible < 100 ms)"
+    Assert-True ($dpadLatMs.Count -eq 5 -and $avgDpad -lt 25.0) "Latence D-Pad (5 appuis) = $avgDpad ms ($($dpadLatMs -join '/') ms, seuil strict Lot 14.5 < 25 ms)"
 
     # 3. Controle diurne / theme actif (/api/health)
     $healthBody = (Invoke-WebRequest -UseBasicParsing "$Base/api/health" -TimeoutSec 4).Content

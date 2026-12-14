@@ -145,6 +145,42 @@ pub fn fill_binaural_stereo(out: &mut [f32], state: &mut BinauralState) {
     }
 }
 
+/// Remplit un buffer véritablement stéréo entrelacé `[L, R, L, R, ...]` (Lot 15.4) :
+/// oreille gauche = porteuse pure, oreille droite = porteuse + fréquence de battement.
+pub fn fill_binaural_true_stereo(out_lr: &mut [f32], state: &mut BinauralState) {
+    if !BINAURAL_ACTIVE.load(Ordering::Relaxed) {
+        out_lr.fill(0.0);
+        state.fade_in = 0.0;
+        return;
+    }
+
+    let mode = get_binaural_mode();
+    let carrier = mode.carrier_freq();
+    let beat = mode.beat_freq();
+    let dt = 1.0 / 48_000.0f32;
+    let fade_rate = dt / 2.0;
+
+    for pair in out_lr.as_chunks_mut::<2>().0 {
+        state.fade_in = (state.fade_in + fade_rate).min(1.0);
+
+        state.phase_left += carrier * dt;
+        if state.phase_left > 1.0 { state.phase_left -= 1.0; }
+        let left = (state.phase_left * core::f32::consts::TAU).sin();
+
+        state.phase_right += (carrier + beat) * dt;
+        if state.phase_right > 1.0 { state.phase_right -= 1.0; }
+        let right = (state.phase_right * core::f32::consts::TAU).sin();
+
+        state.drone_phase += (carrier * 0.5) * dt;
+        if state.drone_phase > 1.0 { state.drone_phase -= 1.0; }
+        let drone = (state.drone_phase * core::f32::consts::TAU).sin() * 0.08;
+
+        let gain = state.fade_in * 0.18;
+        pair[0] = ((left + drone) * gain).clamp(-0.85, 0.85);
+        pair[1] = ((right + drone) * gain).clamp(-0.85, 0.85);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,5 +244,20 @@ mod tests {
         assert_eq!(BinauralMode::Theta.next(), BinauralMode::Delta);
         assert_eq!(BinauralMode::Delta.next(), BinauralMode::Focus);
         assert_eq!(BinauralMode::Focus.next(), BinauralMode::Alpha);
+    }
+
+    #[test]
+    fn test_true_stereo_separates_left_and_right_channels() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = BinauralState::default();
+        let mut buf = [0.0f32; 4800]; // 2400 frames stéréo = 50 ms
+        BINAURAL_ACTIVE.store(true, Ordering::Relaxed);
+        set_binaural_mode(BinauralMode::Alpha);
+        fill_binaural_true_stereo(&mut buf, &mut state);
+        BINAURAL_ACTIVE.store(false, Ordering::Relaxed);
+
+        let diff_energy: f32 = buf.as_chunks::<2>().0.iter().map(|p| (p[0] - p[1]).abs()).sum();
+        assert!(diff_energy > 1.0, "Left and right binaural channels must diverge in true stereo");
+        assert!(buf.iter().all(|&s| s.abs() <= 0.85));
     }
 }

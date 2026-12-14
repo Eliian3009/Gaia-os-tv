@@ -7,9 +7,12 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.database.Cursor;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
@@ -34,6 +37,7 @@ import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -519,8 +523,58 @@ public final class AppLauncher {
         } catch (Throwable ignored) {}
     }
 
+    /** Vérifie qu'un APK OTA de `org.gaiatv.gaia` porte exactement le même certificat signataire SHA-256 (Lot 14.3). */
+    private boolean verifyOtaApkSignatureIfSelfPackage(File apkFile) {
+        try {
+            PackageManager pm = activity.getPackageManager();
+            int flags = (Build.VERSION.SDK_INT >= 28)
+                    ? PackageManager.GET_SIGNING_CERTIFICATES
+                    : PackageManager.GET_SIGNATURES;
+            PackageInfo archiveInfo = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
+            if (archiveInfo == null) {
+                Log.e(TAG, "GAIA-OTA-REJECT: archive APK invalide " + apkFile.getName());
+                return false;
+            }
+            if (!activity.getPackageName().equals(archiveInfo.packageName)) {
+                return true; // App tierce du GAIA Open Store (SmartTube, Kodi, VLC...)
+            }
+            PackageInfo selfInfo = pm.getPackageInfo(activity.getPackageName(), flags);
+            String selfCert = firstCertSha256(selfInfo);
+            String apkCert = firstCertSha256(archiveInfo);
+            if (selfCert == null || !selfCert.equalsIgnoreCase(apkCert)) {
+                Log.e(TAG, "GAIA-OTA-REJECT: certificat signataire different pour " + apkFile.getName());
+                return false;
+            }
+            Log.i(TAG, "GAIA-OTA-SIGN-OK: certificat release verifie (" + apkCert.substring(0, 16) + "...)");
+            return true;
+        } catch (Throwable e) {
+            Log.e(TAG, "GAIA-OTA-REJECT: erreur verification signature " + e.getMessage());
+            return false;
+        }
+    }
+
+    private static String firstCertSha256(PackageInfo info) throws Exception {
+        Signature[] sigs = null;
+        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
+            sigs = info.signingInfo.hasMultipleSigners()
+                    ? info.signingInfo.getApkContentsSigners()
+                    : info.signingInfo.getSigningCertificateHistory();
+        } else {
+            sigs = info.signatures;
+        }
+        if (sigs == null || sigs.length == 0) return null;
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(sigs[0].toByteArray());
+        StringBuilder sb = new StringBuilder(64);
+        for (byte b : digest) sb.append(String.format("%02x", b & 0xFF));
+        return sb.toString();
+    }
+
     private void installApkViaPackageInstaller(String id, File apkFile) {
         try {
+            if (!verifyOtaApkSignatureIfSelfPackage(apkFile)) {
+                writeStoreStatus(id, "error", 0, "Signature OTA invalide");
+                return;
+            }
             PackageInstaller pi = activity.getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             int sessionId = pi.createSession(params);

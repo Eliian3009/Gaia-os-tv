@@ -205,6 +205,15 @@ pub fn dispatch(
         RouteId::ApiModulePrefsGet => system::handle_module_prefs_get(),
         RouteId::ApiModulePrefsSet => system::handle_module_prefs_set(req),
         RouteId::ApiI18n => system::handle_i18n(req),
+        RouteId::ApiDiagBundle => system::handle_diag_bundle(),
+        RouteId::ApiOtaVerify => files::handle_ota_verify(req),
+        RouteId::ApiSubtitlesLoad => media::handle_subtitles_load(req),
+        RouteId::ApiSubtitlesOffset => media::handle_subtitles_offset(req),
+        RouteId::ApiSubtitlesStatus => media::handle_subtitles_status(),
+        RouteId::StudioHtml => files::handle_studio_html(),
+        RouteId::ApiThemeValidate => files::handle_theme_validate(req),
+        RouteId::ApiPipCamera => media::handle_pip_camera(req),
+        RouteId::ApiVaultSeal => files::handle_vault_seal(req),
     };
     DispatchOutcome::Respond(resp)
 }

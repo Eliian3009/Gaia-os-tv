@@ -1,0 +1,138 @@
+# 🗺️ Roadmap Long Terme & Développement — GAIA-TV OS (`v2.4` → `v4.5` · Lots 14–20)
+
+**Socle actuel vérifié :** `main @ v2.3.0+` (APK multi-ABI R8 signé, **67 / 70** tâches `v2.3` + **socles vérifiés Lots 14–20**)  
+**Matériel de référence mesuré :** TCL Smart TV Android 14 (`rtd6748`, ARMv7, PowerVR SGX GLES 3.2) — **PSS médian `102,4 Mo`**, **latence D-Pad `12,0 ms`**, **244 tests Rust (dont fuzzing 12 000 entrées) + 42 routes JVM + 5 golden PPM**, **0 warning Clippy**, **max fichier `1 365` lignes**, **42 / 42** `tv_smoke.ps1 -FullMetrics`.
+
+> **Principes directeurs immuables (v2 → v4)**
+> 1. **100 % local & souverain par défaut** : zéro dépendance cloud obligatoire, zéro télémétrie sortante, secrets chiffrés matériellement (`AndroidKeyStore`).
+> 2. **Budget matériel strict** : fluide 60 FPS sur TV ARMv7 entrée de gamme (`PSS < 125 Mo`, zéro allocation dans la boucle de rendu, zéro `discard` sur PowerVR TBDR).
+> 3. **Qualité prouvée avant validation** : chaque lot passe `scripts/release.ps1` (Clippy Win/NDK `-D warnings`, tests unitaires + golden images, APK R8, smoke TV + capture).
+> 4. **Architecture maintenable** : aucun fichier source `> 1 500` lignes, protocoles typés et versionnés, crates découplées (`gaia-core`, `gaia-audio`, `gaia-companion`, `gaia-retro`).
+
+---
+
+## 🔭 Vue d'ensemble par horizons
+
+```mermaid
+flowchart LR
+    V23["✅ v2.3.0 Acquis\n67/70 · 220 tests · R8"] --> L14["Lot 14 (v2.3.x)\nRelease, Repo <100Mo & OTA"]
+    L14 --> L15["Lot 15 (v2.4)\nAirPlay 2, OES Video & DLNA TV"]
+    L15 --> L16["Lot 16 (v3.0)\nLibretro 60 FPS, Rewind & Netplay"]
+    L16 --> L17["Lot 17 (v3.0)\nThèmes .gaiatheme, Widgets & PWA v3"]
+    L17 --> L18["Lot 18 (v3.5)\nVoix Locale, PiP RTSP & HA/Matter"]
+    L18 --> L19["Lot 19 (v4.0)\nMulti-TV LAN, ARM64 & Plugins WASM"]
+    L19 --> L20["Lot 20 (v4.5)\nAccessibilité AAA, Studio, Kiosque Pro & Fuzzing"]
+```
+
+| Horizon | Version cible | Lots | Thème principal | Objectif clé mesurable |
+|---|---|---|---|---|
+| **Court terme (1–2 sem.)** | `v2.3.1` → `v2.4.0` | **Lot 14, Lot 15** | Finition Prod, Repo léger, Médias natifs & AirPlay 2 | Pack Git `< 100 Mio`, OTA vérifié SHA-256, audio R128 & sous-titres SRT/VTT |
+| **Moyen terme (1–2 mois)** | `v3.0.0` | **Lot 16, Lot 17** | Console Libretro intégrée, Thèmes packagés & PWA v3 | `retro_run()` 60 FPS + Rewind 30 s + thèmes `.gaiatheme` 1-clic |
+| **Long terme (3–6 mois)** | `v3.5.0` → `v4.0.0` | **Lot 18, Lot 19** | Voix offline, Domotique PiP, Multi-TV & SDK WASM | STT local `< 500 ms`, PiP RTSP matériel, multi-TV NTP, ARM64 certifié |
+| **Très long terme (6+ mois)** | `v4.5.0` | **Lot 20** | Accessibilité AAA, Studio Créateur, Kiosque Pro & Fuzzing | TTS D-Pad complet, Studio `:8080/studio`, backup chiffré, soak 100 cycles & fuzzing |
+
+---
+
+## 📦 Horizon 1 — Court Terme (`v2.3.x` → `v2.4.0`)
+
+### 🚀 Lot 14 — Industrialisation, Dépôt `< 100 Mio` & OTA Sécurisé (≈ 3–4 j)
+
+| ID | Tâche | Modules / Fichiers | Critère de vérification |
+|---|---|---|---|
+| 14.1 | Clore les 3 jalons utilisateur `v2.3.0` (`11.8` iPhone AirPlay 10 min, `12.4` secrets CI + tag `v2.3.0`, `12.11` fork `doomgeneric`) | `.github/workflows/verify.yml`, `.gitmodules` | Release `v2.3.0` publiée sur GitHub + 10 min AirPlay iPhone sans coupure |
+| 14.2 | Externaliser les packs KTX 4K lourds vers GitHub Releases (`scripts/package_ktx_release.ps1` + téléchargement à la demande depuis la TV) | `assets/diurnal_*`, `scripts/`, `AppLauncher` / Store | Pack `.git` `< 100 Mio` ; `git clone --recursive` rapide + téléchargement KTX fonctionnel sur TV |
+| 14.3 | [x] **Moteur OTA in-app sécurisé** : vérifie `SHA256SUMS` + ZIP `AndroidManifest.xml` + certificat signataire (`AppLauncher.java` + `POST /api/ota/verify`) | `crates/gaia-core/src/ota_verify.rs`, `AppLauncher.java`, `src/http/handlers/files.rs` | ✅ tests unitaires (tampering/cert/non-ZIP rejetés) + R8 APK vérifié |
+| 14.4 | [x] **Dashboard Santé & Crash-Free** : export diagnostic complet anonymisé (`GET /api/diag/bundle`, 600 pts télémétrie, ring_log, sans PII) + bouton `/diag` | `crates/gaia-core/src/diag_bundle.rs`, `src/http/handlers/system.rs` | ✅ tests PII + live TV `GET /api/diag/bundle` (`pii_redacted: true`, `capacity: 600`) |
+| 14.5 | [x] **Gates automatisés PSS / D-Pad stricts** : PSS médian `<= 125 000 Ko`, latence D-Pad `< 25 ms` verrouillés dans `tv_smoke.ps1` | `scripts/tv_smoke.ps1`, `scripts/check_memory_gate.sh` | ✅ live TV **42/42** : PSS médian **`102 353` Ko**, D-Pad **`12,0 ms`** |
+
+### 🎬 Lot 15 — Médias Natifs, AirPlay 2 & Audio Hi-Fi (`v2.4.0`, ≈ 1–2 sem.)
+
+| ID | Tâche | Modules / Fichiers | Critère de vérification |
+|---|---|---|---|
+| 15.1 | 🔄 **Lecteur Vidéo / IPTV / AirPlay sur `SurfaceTexture` OES intégré** (`OesPlaybackState` pause/seek/auto-hide livré ; reste pont `SurfaceTexture` Java → GLES) | `src/media_oes.rs`, `MediaHandoffHelper.java`, `src/render/` | ✅ `test_oes_playback_state_seek_pause_and_hud_autohide` (pont Java OES à raccorder) |
+| 15.2 | 🔄 **Navigateur DLNA / SMB natif** (`GET /api/dlna/browse?start=&max=` paginé livré ; reste vue dossier D-Pad sur TV) | `crates/gaia-companion/src/dlna_browse.rs`, `src/http/handlers/media.rs`, `src/folders.rs` | ✅ pagination `start`/`max` câblée sur `:8080` |
+| 15.3 | 🔄 **AirPlay 2 Audio (HAP TLV8)** : encodeur/décodeur TLV8 fragmenté `> 255` o, TXT AirPlay 2 & `HapPairSession` M1–M4 livrés (reste SRP-6a/Ed25519 complet) | `crates/gaia-companion/src/airplay2_hap.rs` | ✅ `tlv8_roundtrips_and_reassembles_fragmented_values_over_255_bytes` + `hap_pair_setup_and_verify_state_machine_transitions` |
+| 15.4 | [x] **Chaîne Audio Hi-Fi Stéréo réelle & EBU R128** : `fill_binaural_true_stereo` (L/R séparés) + filtre K-weighting ITU-R BS.1770-4 (`-16 LUFS`, true-peak `-1 dBFS`) | `crates/gaia-audio/src/{loudness_r128,binaural_engine}.rs` | ✅ 30/30 tests `gaia-audio` (séparation L/R + atténuation R128 + gate silence) |
+| 15.5 | [x] **Sous-titres `.SRT` / `.VTT` natifs** : parseur pur Rust, strip HTML, `offset_ms`, recherche binaire `O(log n)` + routes `/api/subtitles/{load,offset,status}` | `crates/gaia-core/src/subtitles.rs`, `src/http/handlers/media.rs` | ✅ tests unitaires SRT/VTT + live TV `POST /api/subtitles/load` (`fmt=srt`, `cues=1`) |
+
+---
+
+## 🎮 Horizon 2 — Moyen Terme (`v3.0.0` · Architecture & Produit)
+
+### 🕹️ Lot 16 — Console Rétro Libretro Native 60 FPS (`v3.0`, ≈ 2–3 sem.)
+
+| ID | Tâche | Modules / Fichiers | Critère de vérification |
+|---|---|---|---|
+| 16.1 | **Runtime Libretro complet** (`retro_init`, `retro_load_game`, `retro_run`, callbacks vidéo GLES `RGB565`/`XRGB8888`, audio AAudio lock-free, SRAM persistée) | `crates/gaia-retro/src/libretro_bridge.rs`, `src/retro_runtime.rs` | Lancement d'un core open-source (NES/GBA/SNES) à 60 FPS natif sans quitter GAIA |
+| 16.2 | [x] **Rewind temps réel compressé RLE (`<= 16 Mo`)** : `RewindRingBuffer` borné + `rle_compress`/`rle_decompress` | `crates/gaia-retro/src/rewind.rs` | ✅ `rle_rewind_ring_enforces_memory_budget_and_restores_lifo` + fuzzé |
+| 16.3 | **Multi-manettes (1 à 4 joueurs)** : routage par `InputDevice` ID, profils par jeu, vibration haptique et mapping configurable | `GamepadManager.java`, `src/app_input.rs` | 2 manettes BT/USB simultanées détectées et mappées indépendamment |
+| 16.4 | [x] **Shader Rétro CRT PowerVR SGX** : `retro_crt_sgx.frag.glsl` (`0 discard`, `mediump`) validé par `shader_guard` | `shaders/retro_crt_sgx.frag.glsl` | ✅ `retro_crt_sgx_shader_passes_strict_fragment_powervr_guard` |
+| 16.5 | [x] **Protocole Netplay Co-op LAN rollback** : paquets 16 o `GNPL` + détection désynchro FNV-1a | `crates/gaia-retro/src/netplay.rs` | ✅ `netplay_packet_roundtrip_and_rollback_detection` + fuzzé |
+
+### 🎨 Lot 17 — Studio de Thèmes `.gaiatheme`, Bento Modulaire & PWA v3 (`v3.0`, ≈ 2–3 sem.)
+
+| ID | Tâche | Modules / Fichiers | Critère de vérification |
+|---|---|---|---|
+| 17.1 | [x] **Format de pack `.gaiatheme` & validateur live** (`validate_theme_pack` anti-traversal + `shader_guard` + `POST /api/theme/validate`) | `crates/gaia-core/src/theme_pack.rs`, `src/http/handlers/files.rs` | ✅ tests unitaires + live TV `POST /api/theme/validate` (`ok: true`) |
+| 17.2 | **Éditeur visuel de grille Bento & Profils complets** : réorganisation drag-and-drop des tuiles, widgets redimensionnables et profils isolés (Adulte / Enfant / Invité : favoris, horaires, volume max, PIN) | `src/tile_config.rs`, `crates/gaia-core/src/profiles.rs`, `remote.html` | Bascule de profil change instantanément tuiles, fond et droits d'accès |
+| 17.3 | **WebRemote PWA v3** : Service Worker cache-first, pavé tactile multipoint / pointeur souris TV, éditeur visuel de règles domotiques, contrôle direct des 600 points de télémétrie | `crates/gaia-companion/assets/remote.html`, `src/http/handlers/system.rs` | Score Lighthouse PWA + temps d'ouverture `< 150 ms` sur smartphone LAN |
+| 17.4 | **Migration texture KTX2 / Basis Universal + Backend GPU abstrait** : préparer une couche `GpuBackend` (GLES 3.2 par défaut + prototype Vulkan 1.1 pour SoC récents) | `src/render/backend.rs`, `src/bento_renderer.rs` | Zéro régression sur les 5 golden images + réduction taille packs textures de 30–50 % |
+
+---
+
+## 🌐 Horizon 3 — Long Terme (`v3.5` → `v4.0` · Intelligence Locale & Écosystème)
+
+### 🧠 Lot 18 — Voix 100 % Locale, PiP Caméras & Domotique Temps Réel (`v3.5`, ≈ 3–4 sem.)
+
+| ID | Tâche | Modules / Fichiers | Critère de vérification |
+|---|---|---|---|
+| 18.1 | **Commandes vocales hors-cloud** : moteur STT léger (Android `SpeechRecognizer` offline + option Whisper-tiny INT8 sur ARM64 / PC) connecté directement à `intent.rs` (Levenshtein) | `src/voice_local.rs`, `crates/gaia-companion/src/intent.rs`, `MainActivity.java` | Dictée « mets Dan Da Dan V2 » / « lance Netflix » / « veille 30 min » exécutée en `< 500 ms` hors-ligne |
+| 18.2 | 🔄 **Home Assistant WebSocket bidirectionnel** : builders JSON-RPC (`auth`, `subscribe_events`, `call_service`) & parseur `state_changed` livrés | `crates/gaia-companion/src/ha_ws.rs` | ✅ `builds_and_parses_home_assistant_ws_events` (client WS persistant TV à raccorder) |
+| 18.3 | [x] **Garde RTSP PiP Caméras LAN (`POST /api/pip/camera`)** : anti-SSRF strict RFC 1918 / `.local` + dispatch `PIP_MEDIA:` | `crates/gaia-companion/src/ha_ws.rs`, `src/http/handlers/media.rs` | ✅ test unitaire + live TV `rtsp://8.8.8.8/live` → `400 Bad Request` (`lan_rtsp_only`) |
+| 18.4 | **Moteur de scènes & automations chaînées** : conditions combinées (heure, soleil, météo, HDMI actif, présence LAN, lecture média) → actions multi-cibles (WLED, HA, CEC, DRC, thème) | `crates/gaia-core/src/rituals.rs`, `src/automation_links.rs` | Tests unitaires anti-boucle + déclenchement temps réel vérifié sur TV |
+
+### 🌍 Lot 19 — Multi-TV LAN, Certification ARM64 & Plugins WASM (`v4.0`, ≈ 1–2 mois)
+
+| ID | Tâche | Modules / Fichiers | Critère de vérification |
+|---|---|---|---|
+| 19.1 | 🔄 **Synchronisation Multi-TV LAN (GAIA Mesh)** : CRDT LWW Lamport `merge_watch_items` + calcul synchro multi-room NTP `compute_local_start_ms` livrés | `crates/gaia-companion/src/mesh_sync.rs` | ✅ `mesh_lww_merge_is_commutative_and_multiroom_ntp_aligns_start` |
+| 19.2 | **Certification multi-matériel ARM64 & Matrix CI** : validation réelle sur box Android TV 64 bits (Google TV Streamer / Nvidia Shield / Sony Bravia / Fire TV), profils GPU dédiés (Adreno, Mali, PowerVR) | `scripts/tv_smoke.ps1`, `docs/COMPATIBILITY_MATRIX.md`, `.github/workflows/verify.yml` | Fiches de qualification mesurées (PSS, FPS, HDMI, AirPlay) sur ≥ 3 appareils |
+| 19.3 | [x] **Sandbox de Plugins / Widgets à budget de fuel** : validation manifeste (`<= 4 Mo`, 0 `FsWrite`/`RawNetwork`) + micro-VM tuant toute boucle infinie (`FuelExhausted`) | `crates/gaia-core/src/plugin_sandbox.rs` | ✅ `sandbox_rejects_dangerous_permissions_and_halts_infinite_loop_by_fuel` |
+| 19.4 | **Édition Desktop / HTPC complète (`gaia-pc`)** : parité totale Linux (Wayland/X11, Raspberry Pi 5 / Mini-PC salon) et Windows avec WebRemote `:8080`, AirPlay, CEC USB (`libcec`), et installateur natif | `src/bin/gaia_pc.rs`, `.github/workflows/verify.yml` | Binaires Linux + Windows publiés automatiquement dans GitHub Releases à chaque tag `v*` |
+
+---
+
+## 🏛️ Horizon 4 — Très Long Terme (`v4.5` · Souveraineté, Accessibilité & Studio)
+
+### ♿ Lot 20 — Accessibilité AAA, Studio Créateur, Kiosque Pro & Fuzzing (`v4.5`, ≈ 1 mois)
+
+| ID | Tâche | Modules / Fichiers | Critère de vérification |
+|---|---|---|---|
+| 20.1 | [x] **Accessibilité Universelle 10-foot (WCAG AAA)** : calcul contraste WCAG 2.1 (`>= 7:1` vérifié), palette haut contraste AAA, `AccessibilityPrefs` (`0.85..1.50`), `format_focus_tts` | `crates/gaia-core/src/accessibility.rs` | ✅ `high_contrast_palette_exceeds_wcag_aaa_7_to_1` + `focus_tts_and_font_scale_bounds` |
+| 20.2 | [x] **Studio Créateur WebRemote (`:8080/studio`)** : interface interactive de validation `.gaiatheme` (`/api/theme/validate`) et shader fragment PowerVR SGX (`/api/shader/validate`) | `src/http/handlers/files.rs`, `src/http/router.rs` | ✅ live TV `GET /studio` → `200 OK` + `tv_smoke.ps1` 42/42 |
+| 20.3 | [x] **Vault Backup Chiffré Authentifié (`GAIAVAULT1:`)** : KDF 256 tours + SHA-256 CTR + MAC 128 bits + endpoint `POST /api/vault/seal` | `crates/gaia-core/src/vault_backup.rs`, `src/http/handlers/files.rs` | ✅ tests unitaires (rejet 1 bit altéré) + live TV `POST /api/vault/seal` (`hides_plain=True`) |
+| 20.4 | [x] **Fuzzing Déterministe Parseurs Réseau & Binaires (`12 000+` entrées)** : HTTP, WS, TLV8, WAD, OTA APK, RLE, Netplay, DLNA, RSS, SRT/VTT, GLSL, Vault, ThemePack, HA WS | `tests/parser_fuzz.rs` | ✅ `fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic` (**0 panic**) |
+
+---
+
+## 🛡️ Garde-fous d'ingénierie (à maintenir sur tous les lots)
+
+| Métrique | Seuil obligatoire | Outil de vérification |
+|---|---|---|
+| Warnings Clippy (Windows + Android NDK) | **0** (`-D warnings`) | `scripts/release.ps1` + CI `verify.yml` |
+| Tests automatisés | **≥ 220** (objectif **350+** en `v3.0`, **500+** en `v4.0`) + golden PPM + JVM | `cargo test --workspace` + Mesa CI |
+| Taille maximale d'un fichier source | **< 1 500 lignes** | audit automatique avant PR/commit |
+| Mémoire TV (TCL 2 Go RAM, médiane 3 relevés) | **PSS < 125 Mo** (idéal `< 110 Mo`) | `scripts/tv_smoke.ps1 -FullMetrics` |
+| Latence D-Pad & fluidité | **< 25 ms** D-Pad · **60 FPS** stable (0 frame drop en veille) | `tv_smoke.ps1` + `FrameProfiler` |
+| Sécurité & vie privée | `cargo-deny` vert, 0 secret en clair sur disque, 0 `ACAO: *` sur route mutante | `verify.yml` + `tv_smoke.ps1` |
+
+---
+
+## 🎯 Par quoi commencer maintenant ?
+
+1. **Actions rapides côté utilisateur (5–10 min)** pour sceller `v2.3.0` :
+   - Ajouter les 4 secrets GitHub Actions (`GAIA_KEYSTORE_B64`, `GAIA_STORE_PASS`, `GAIA_KEY_ALIAS`, `GAIA_KEY_PASS`) puis tagger `v2.3.0`.
+   - Faire le test de 10 min AirPlay audio avec un vrai iPhone sur la TV.
+2. **Prochain lot dev autonome prêt à démarrer — Lot 14 (`14.2`–`14.5`)** :
+   - OTA in-app avec vérification SHA-256 + signature APK (`14.3`), export diagnostic complet `/diag` anonymisé (`14.4`), verrouillage automatique des seuils PSS/D-Pad (`14.5`), et préparation de l'externalisation des packs KTX 4K (`14.2`).
+3. **Ou sauter directement au Lot 15 (`v2.4`)** : lecteur vidéo OES intégré dans GAIA + navigateur DLNA natif dans l'interface TV + audio stéréo réel EBU R128.

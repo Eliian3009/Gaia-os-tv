@@ -249,6 +249,15 @@ pub enum RouteId {
     ApiModulePrefsGet,
     ApiModulePrefsSet,
     ApiI18n,
+    ApiDiagBundle,
+    ApiOtaVerify,
+    ApiSubtitlesLoad,
+    ApiSubtitlesOffset,
+    ApiSubtitlesStatus,
+    StudioHtml,
+    ApiThemeValidate,
+    ApiPipCamera,
+    ApiVaultSeal,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -468,6 +477,15 @@ impl Router {
         add(Method::Get, "/api/module_prefs", RouteId::ApiModulePrefsGet, ro);
         add(Method::Get, "/api/module_prefs/set", RouteId::ApiModulePrefsSet, mg);
         add(Method::Get, "/api/i18n", RouteId::ApiI18n, ro);
+        add(Method::Get, "/api/diag/bundle", RouteId::ApiDiagBundle, ro);
+        add(Method::Post, "/api/ota/verify", RouteId::ApiOtaVerify, RouteMeta::mutating_post_kiosk(4096));
+        add(Method::Post, "/api/subtitles/load", RouteId::ApiSubtitlesLoad, RouteMeta::mutating_post(512 * 1024));
+        add(Method::Get, "/api/subtitles/offset", RouteId::ApiSubtitlesOffset, mg);
+        add(Method::Get, "/api/subtitles/status", RouteId::ApiSubtitlesStatus, ro);
+        add(Method::Get, "/studio", RouteId::StudioHtml, ro);
+        add(Method::Post, "/api/theme/validate", RouteId::ApiThemeValidate, RouteMeta::mutating_post(64 * 1024));
+        add(Method::Post, "/api/pip/camera", RouteId::ApiPipCamera, RouteMeta::mutating_post_kiosk(4096));
+        add(Method::Post, "/api/vault/seal", RouteId::ApiVaultSeal, RouteMeta::mutating_post_kiosk(64 * 1024));
 
         let prefixes = vec![
             PrefixEntry {

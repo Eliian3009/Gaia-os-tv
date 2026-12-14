@@ -186,7 +186,7 @@ pub fn handle_diag_html() -> Response {
     let heals = gaia_core::stutter_guard::STUTTER_HEAL_COUNT.load(Ordering::Relaxed);
     let logs = crate::ring_log::export_logs_json();
     let html = format!(
-        "<!doctype html><html><head><meta charset='utf-8'><title>GAIA-TV Boîte Noire</title><style>body{{background:#0b0f14;color:#e6edf3;font-family:monospace;padding:24px}}pre{{background:#161b22;padding:16px;border-radius:8px;overflow:auto}}button{{background:#238636;color:#fff;border:none;padding:10px 14px;border-radius:8px;cursor:pointer;margin-right:8px;font-weight:700}}button.sec{{background:#30363d}}</style></head><body><h2>GAIA-TV OS — Boîte Noire Diagnostic</h2><p>Frame: {:.1} ms | Eco-VRAM Auto: {} | Heals: {}</p><div style='margin:12px 0'><button onclick='copyMd()'>📋 Copier rapport GitHub (Markdown)</button><button class='sec' onclick='resetDiag()'>🔄 Reset Watchdog</button></div><pre id='logs'>{}</pre><script>function copyMd(){{const md='### GAIA-TV OS Diagnostic\\n- Frame: {:.1} ms\\n- Eco-VRAM Auto: {}\\n- Stutter Heals: {}\\n```json\\n'+document.getElementById('logs').textContent+'\\n```';if(navigator.clipboard)navigator.clipboard.writeText(md);alert('Rapport Markdown prêt pour GitHub Issue');}}function resetDiag(){{fetch('/api/diag/reset').then(()=>location.reload());}}</script></body></html>",
+        "<!doctype html><html><head><meta charset='utf-8'><title>GAIA-TV Boîte Noire</title><style>body{{background:#0b0f14;color:#e6edf3;font-family:monospace;padding:24px}}pre{{background:#161b22;padding:16px;border-radius:8px;overflow:auto}}button{{background:#238636;color:#fff;border:none;padding:10px 14px;border-radius:8px;cursor:pointer;margin-right:8px;font-weight:700}}button.sec{{background:#30363d}}</style></head><body><h2>GAIA-TV OS — Boîte Noire Diagnostic</h2><p>Frame: {:.1} ms | Eco-VRAM Auto: {} | Heals: {}</p><div style='margin:12px 0'><button onclick='copyMd()'>📋 Copier rapport GitHub (Markdown)</button><button class='sec' onclick=\"location.href='/api/diag/bundle'\">⬇ Bundle JSON (sans PII)</button><button class='sec' onclick='resetDiag()'>🔄 Reset Watchdog</button></div><pre id='logs'>{}</pre><script>function copyMd(){{const md='### GAIA-TV OS Diagnostic\\n- Frame: {:.1} ms\\n- Eco-VRAM Auto: {}\\n- Stutter Heals: {}\\n```json\\n'+document.getElementById('logs').textContent+'\\n```';if(navigator.clipboard)navigator.clipboard.writeText(md);alert('Rapport Markdown prêt pour GitHub Issue');}}function resetDiag(){{fetch('/api/diag/reset').then(()=>location.reload());}}</script></body></html>",
         frame_ms, eco, heals, logs, frame_ms, eco, heals
     );
     Response::html(html)
@@ -1335,4 +1335,31 @@ pub fn handle_i18n(req: &Request) -> Response {
         .map(gaia_core::i18n::Lang::from_code)
         .unwrap_or_else(gaia_core::i18n::get_lang);
     Response::json_public_ro(gaia_core::i18n::web_dictionary_json(lang))
+}
+
+pub fn handle_diag_bundle() -> Response {
+    let (temp_c, free_ram_mb) = crate::powervr_cache::read_tv_vitals();
+    let vmrss_kb = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|st| crate::hardware::parse_proc_status_vmrss_kb(&st))
+        .unwrap_or(0);
+    let (fps, p99_ms) = crate::convars::read_frame_telemetry();
+    let eco = gaia_core::stutter_guard::ECO_VRAM_AUTO.load(Ordering::Relaxed);
+    let heals = gaia_core::stutter_guard::STUTTER_HEAL_COUNT.load(Ordering::Relaxed);
+    let logs = crate::ring_log::export_logs_json();
+    let hist = gaia_core::thermal_governor::global_telemetry_history_json(600);
+    let abi = if cfg!(target_arch = "aarch64") { "arm64-v8a" } else { "armeabi-v7a" };
+    Response::json_public_ro(gaia_core::diag_bundle::build_diag_bundle_json(
+        env!("CARGO_PKG_VERSION"),
+        abi,
+        temp_c,
+        free_ram_mb,
+        vmrss_kb,
+        fps,
+        p99_ms,
+        eco,
+        heals,
+        &logs,
+        &hist,
+    ))
 }
