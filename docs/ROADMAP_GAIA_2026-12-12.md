@@ -1,6 +1,6 @@
-# 🗺️ Roadmap GAIA-TV OS — 2026-12-12 → 2026-12-13 (v2.3.0 → v3.0)
+# 🗺️ Roadmap GAIA-TV OS — 2026-12-12 → 2026-12-14 (v2.3.0 → v3.0)
 
-**Base initiale :** `main @ 053e233` (Lot 7) · **État courant :** `main @ 77dbb3c` (**Lots 8, 9 et 10 livrés & vérifiés** — **31 / 70 tâches** cochées).
+**Base initiale :** `main @ 053e233` (Lot 7) · **État courant :** **Lots 8, 9, 10 livrés + Lot 11 (`11.1`–`11.7` livrés & vérifiés TV)** — **38 / 70 tâches** cochées.
 **TV de référence :** TCL `rtd6748` (ARMv7, PowerVR SGX, Android 14).
 
 > Règle inchangée : une tâche n'est cochée que si sa **vérification** a été observée (commande, test, capture TV ou logcat).
@@ -9,23 +9,23 @@
 
 ## 📊 Avancement mesuré
 
-| Indicateur | Départ (2026-12-12) | Actuel (`77dbb3c`, 2026-12-13) | Cible fin de roadmap |
+| Indicateur | Départ (2026-12-12) | Actuel (2026-12-14) | Cible fin de roadmap |
 |---|---|---|---|
 | Plus gros fichiers | `renderer.rs` 6 644 l. · `http_server.rs` 3 135 · `lib.rs` 2 903 · `MainActivity.java` 2 251 | ✅ **max 1 298 l.** (`bento_renderer.rs`) · `renderer.rs` 985 · `lib.rs` 806 · `MainActivity.java` 1 022 | aucun fichier > 1 500 l. |
 | Routes `:8080` | 176 branches `contains/find` dans un seul `if/else` | ✅ **0 `contains`** ; table typée (`154` routes, `30/30` smoke TV) | 0 `contains` ; table de routage typée |
 | Commandes Rust → Java | 39 préfixes texte | ✅ **42 routes** `CommandDispatcher` + `GaiaCmd.java` généré (`PROTOCOL_VERSION=1`) | dispatcher typé, constantes générées |
 | Chemins `/data/data/org.gaiatv.gaia` en dur | 149 | ✅ **1 seul module** (`paths.rs`) | 1 seul module `paths.rs` |
 | `thread::spawn` non bornés | 15 | ✅ **pools bornés** (`gaia-http-0..5`, `gaia-airplay-0..3`, `gaia-sse` unique) | pool borné + arrêt propre |
-| Tests & golden images | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | 🔄 **152 Rust + 42 routes JVM + 5 golden images PPM** (+ job CI Mesa) | ≥ 220 + golden images |
+| Tests & golden images | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | 🔄 **169 Rust + 42 routes JVM + 5 golden images PPM** (+ job CI Mesa) | ≥ 220 + golden images |
 | R8 / minification | non activée | ⏳ non activée (Lot 12.2) | activée |
 | Version APK | `2.2.0 / 20200` | ⏳ `2.2.0 / 20200` (Lot 12.1 → `2.3.0 / 20300`) | `2.3.0 / 20300` puis `3.0.0` |
-| AirPlay audio iPhone réel | non supporté (L16 en clair seulement) | ⏳ L16 en clair (Lot 11 : ALAC + AES-128-CBC) | ALAC + AES, 10 min sans coupure |
+| AirPlay audio iPhone réel | non supporté (L16 en clair seulement) | 🔄 **ALAC bit-exact + RSA-2048 OAEP + AES-128-CBC + gigue 2 s + NTP + MAC `ANDROID_ID`** vérifiés live TV (reste essai iPhone `11.8`) | ALAC + AES, 10 min sans coupure |
 
 ```mermaid
 flowchart LR
     L8["✅ Lot 8 : Sécurité et robustesse (11/11)"] --> L9["✅ Lot 9 : Router HTTP (8/8)"]
     L9 --> L10["✅ Lot 10 : Découpage et golden images (11/11)"]
-    L10 --> L11["⏳ Lot 11 : RAOP réel ALAC + AES (0/8)"]
+    L10 --> L11["🔄 Lot 11 : RAOP réel ALAC + AES (7/8)"]
     L11 --> L12["🔄 Lot 12 : Release 2.3.0 signée et CI (1/11)"]
     L12 --> L13["⏳ Lot 13 : Backlog modules (0/21)"]
 ```
@@ -83,20 +83,20 @@ flowchart LR
 
 ---
 
-## 🎵 Lot 11 — AirPlay audio réel (≈ 5 j)
+## 🎵 Lot 11 — AirPlay audio réel (≈ 5 j) · 🔄 7/8 livrés & vérifiés TV (reste essai iPhone `11.8`)
 
-> Les Lots 5 et 7 n'ont été validés qu'avec des requêtes RTSP synthétiques. Un iPhone envoie de l'ALAC chiffré.
+> Les briques cryptographiques, ALAC, tampon de gigue 2 s, timing NTP, MAC `ANDROID_ID` et compteur d'underruns (`11.1`–`11.7`) sont livrées et qualifiées en direct sur la TV TCL avec un flux RTSP/RTP ALAC chiffré AES-128-CBC + RSA-2048 OAEP. Seul le test long de 10 min sur un **vrai iPhone** (`11.8`) reste à effectuer par l'utilisateur.
 
 | ID | Tâche | Fichiers | Méthode | Vérification |
 |---|---|---|---|---|
-| 11.1 | [ ] Décodeur **ALAC** en Rust pur (portage Apache-2.0) | `gaia-audio/src/alac.rs` | vecteurs de test `.m4a` de référence | tests unitaires bit-exacts |
-| 11.2 | [ ] Parser `a=rsaaeskey`, `a=aesiv`, `a=fmtp` dans le SDP | `gaia-companion/src/raop.rs` | — | tests SDP réels |
-| 11.3 | [ ] Déchiffrement RSA de la clé + **AES-128-CBC** par paquet | `raop.rs` | clé privée AirPort publique ; AES sans crate lourde | test paquet chiffré → PCM attendu |
-| 11.4 | [ ] **Tampon de gigue 2 s** + gestion `RTP-Info`, `progress`, retransmissions | `raop.rs`, `raop_pcm.rs` | — | underruns comptés dans `/api/audio/status` |
-| 11.5 | [ ] Synchro horaire (timing port NTP-like) | `raop.rs` | — | dérive < 50 ms sur 10 min |
-| 11.6 | [ ] MAC AirPlay **dérivée de `ANDROID_ID`** (fin de `58:B6:23:00:A1:10` en dur) | `http_server.rs`, Java | hachage → MAC locale (bit `0x02`) | 2 TV différentes : MAC différentes, stables |
-| 11.7 | [ ] Compteur d'underruns dans `fill_all_audio_samples` exposé via `/api/audio/status` | `src/audio.rs` | `AtomicU64` | valeur visible et à 0 en lecture normale |
-| 11.8 | [ ] **Test avec un vrai iPhone** : 10 min de lecture + pochette + métadonnées | — | — | audio continu, pochette visible dans la WebRemote |
+| 11.1 | [x] Décodeur **ALAC** en Rust pur (portage Apache-2.0) | `crates/gaia-audio/src/alac.rs` | BitReader + `ID_SCE`/`ID_CPE` + verbatim + `dyn_decomp` (Rice + zero-run) + `unpc_block` FIR + `unmix_stereo` | ✅ 6/6 tests unitaires **bit-exacts** contre vrais paquets FFmpeg ALAC 352 frames (stéréo chord, mid/side, sparse zero-run, mono SCE, verbatim, cookie/fmtp) |
+| 11.2 | [x] Parser `a=rsaaeskey`, `a=aesiv`, `a=fmtp` dans le SDP | `crates/gaia-companion/src/raop.rs` | `parse_sdp_announce`, `parse_transport_client_ports`, Base64 tolérant sans `=` | ✅ `parses_real_iphone_sdp_with_fmtp_aesiv_and_transport` + live TV `ANNOUNCE` `AppleLossless` |
+| 11.3 | [x] Déchiffrement RSA de la clé + **AES-128-CBC** par paquet | `crates/gaia-companion/src/raop_crypto.rs`, `raop.rs` | RSA-2048 OAEP-SHA1 CRT pur Rust (clé AirPort publique vérifiée) + AES-128-CBC FIPS-197 sans padding final | ✅ NIST FIPS-197 + RSA-OAEP CRT + `end_to_end_encrypted_alac_rtp_payload_to_bit_exact_pcm` + live TV (`encrypted: true`, `alac: true`, `40` paquets décodés) |
+| 11.4 | [x] **Tampon de gigue 2 s** + gestion `RTP-Info`, `progress`, retransmissions | `crates/gaia-companion/src/raop_jitter.rs`, `raop.rs`, `crates/gaia-audio/src/raop_pcm.rs` | 256 slots `u16` (~2,04 s) + ring 131 072 (~2,73 s @ 48 kHz) + requête `0x80 0xD5` + `RTP-Info`/`progress` | ✅ tests unitaires + live TV : `seq=101` manquant → TV émet `0x80 0xD5` (`resend_requests: 1`), `progress_sec: 3.0 / duration_sec: 10.0` |
+| 11.5 | [x] Synchro horaire (timing port NTP-like) | `crates/gaia-companion/src/raop_jitter.rs`, `raop.rs` | 3 ports UDP distincts (`audio`, `control`, `timing`) + réponse NTP 64 bits `0x80 0xD3` + EMA | ✅ simulation 10 min (200 cycles, 50 ppm) dérive `< 50 ms` + live TV : réponse `0x80 0xD3` 32 octets (`ntp_syncs: 1`) |
+| 11.6 | [x] MAC AirPlay **dérivée de `ANDROID_ID`** (fin de `58:B6:23:00:A1:10` en dur) | `crates/gaia-companion/src/airplay.rs`, `src/http/mod.rs`, `AirPlayController.java`, `MainActivity.java` | SHA-256(`gaia-airplay-mac:<ANDROID_ID>`) → bit local unicast `0x02`, persisté avant `super.onCreate()` | ✅ 0 occurrence `58:B6:23` ; test unitaire 2 IDs distincts ; live TV : parité exacte Rust = Java = `62:A9:A3:B2:64:87` |
+| 11.7 | [x] Compteur d'underruns dans `fill_all_audio_samples` exposé via `/api/audio/status` | `src/audio.rs`, `crates/gaia-audio/src/raop_pcm.rs`, `src/http/handlers/media.rs` | `AtomicU64` + amorçage `RAOP_PLAYBACK_PRIMED` (0 faux positif pré-buffering) | ✅ test unitaire + live TV `/api/audio/status` : `raop_underruns: 0`, `raop_active: true`, `raop_buffered_ms: 147` |
+| 11.8 | [ ] **Test avec un vrai iPhone** : 10 min de lecture + pochette + métadonnées | — | nécessite iPhone physique sur le LAN | en attente d'un vrai iPhone |
 
 ---
 

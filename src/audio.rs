@@ -71,11 +71,15 @@ pub fn fill_all_audio_samples(
     mod_state: &mut crate::mod_tracker::ModTrackerState,
 ) {
     let master_vol = get_master_volume();
+    let raop_primed = gaia_audio::raop_pcm::is_raop_playback_primed();
     let raop_active = gaia_audio::raop_pcm::is_raop_audio_active();
     if master_vol <= 0.0001 {
         out.fill(0.0);
         if raop_active && !is_audio_muted() {
-            gaia_audio::raop_pcm::pop_raop_samples_add(out, 0.85);
+            let got = gaia_audio::raop_pcm::pop_raop_samples_add(out, 0.85);
+            if raop_primed && got < out.len() {
+                gaia_audio::raop_pcm::record_raop_underrun();
+            }
             crate::audio_spectrum::push_audio_spectrum_samples(out);
         }
         return;
@@ -120,7 +124,10 @@ pub fn fill_all_audio_samples(
     }
 
     if raop_active {
-        gaia_audio::raop_pcm::pop_raop_samples_add(out, master_vol.max(0.25));
+        let got = gaia_audio::raop_pcm::pop_raop_samples_add(out, master_vol.max(0.25));
+        if raop_primed && got < out.len() {
+            gaia_audio::raop_pcm::record_raop_underrun();
+        }
     }
 
     crate::room_acoustics::process_audio_dsp_inplace(out, dsp_state);
@@ -459,5 +466,38 @@ mod tests {
         assert!(buf.iter().all(|&s| s.abs() <= 0.85));
         set_ambient_rain(false);
         ZEN_CHIME_ENV.store(0, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn test_fill_all_audio_counts_raop_underruns_only_on_starvation() {
+        gaia_audio::raop_pcm::set_raop_stream_live(false);
+        gaia_audio::raop_pcm::clear_raop_buffer();
+        gaia_audio::raop_pcm::reset_raop_underruns();
+        gaia_audio::raop_pcm::set_raop_volume_linear(1.0);
+        set_audio_muted(false);
+        set_master_volume_pct(0);
+
+        let mut buf = [0.0f32; 256];
+        let mut rng = 1u32;
+        let mut pink = [0.0f32; 3];
+        let mut phase = 0u32;
+        let mut gen = crate::generative_music::GenerativeState::default();
+        let mut bin = crate::binaural_engine::BinauralState::default();
+        let mut dsp = crate::room_acoustics::RoomDspState::default();
+        let mut mod_st = crate::mod_tracker::ModTrackerState::default();
+
+        // Flux actif avec tampon suffisant -> 0 underrun
+        gaia_audio::raop_pcm::set_raop_stream_live(true);
+        let pcm = vec![12_000i16; 352 * 2]; // -> 383 samples @ 48 kHz > 256
+        gaia_audio::raop_pcm::push_pcm16_interleaved(&pcm, 44_100, 2);
+        fill_all_audio_samples(&mut buf, &mut rng, &mut pink, &mut phase, &mut gen, &mut bin, &mut dsp, &mut mod_st);
+        assert_eq!(gaia_audio::raop_pcm::raop_underrun_count(), 0);
+
+        // Second appel : reste seulement 127 samples (< 256) -> 1 underrun compté
+        fill_all_audio_samples(&mut buf, &mut rng, &mut pink, &mut phase, &mut gen, &mut bin, &mut dsp, &mut mod_st);
+        assert_eq!(gaia_audio::raop_pcm::raop_underrun_count(), 1);
+
+        gaia_audio::raop_pcm::set_raop_stream_live(false);
+        gaia_audio::raop_pcm::reset_raop_underruns();
     }
 }

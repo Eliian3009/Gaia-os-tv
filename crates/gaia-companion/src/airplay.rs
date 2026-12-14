@@ -15,6 +15,33 @@ pub const AIRPLAY_PORT: u16 = 7000;
 const MAX_AIRPLAY_WORKERS: usize = 4;
 const MAX_AIRPLAY_QUEUE: usize = 12;
 
+/// Dérive une adresse MAC AirPlay locale unicast stable (`XX:XX:XX:XX:XX:XX`)
+/// à partir d'un identifiant appareil (`ANDROID_ID`, Lot 11.6) via SHA-256 :
+/// - bit local (`0x02`) positionné, bit multicast (`0x01`) effacé (`(b0 | 0x02) & 0xFE`) ;
+/// - identique à `AirPlayController.deriveAirPlayMac(androidId)` côté Java.
+pub fn derive_airplay_mac(android_id_or_seed: &str) -> String {
+    let trimmed = android_id_or_seed.trim();
+    let seed = if trimmed.is_empty() {
+        "gaia-tv-default-device"
+    } else {
+        trimmed
+    };
+    let mut input = Vec::with_capacity(17 + seed.len());
+    input.extend_from_slice(b"gaia-airplay-mac:");
+    input.extend_from_slice(seed.as_bytes());
+    let digest = gaia_core::auth_pin::sha256(&input);
+    let b0 = (digest[0] | 0x02) & 0xFE;
+    format!(
+        "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+        b0, digest[1], digest[2], digest[3], digest[4], digest[5]
+    )
+}
+
+/// Retourne la MAC sans `:` (`XXXXXXXXXXXX`) pour le nom de service mDNS `_raop._tcp`.
+pub fn compact_mac(mac_colon: &str) -> String {
+    mac_colon.chars().filter(|c| c.is_ascii_hexdigit()).collect()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AirPlayKind {
     Idle,
@@ -201,16 +228,28 @@ pub fn status_json() -> String {
         AirPlayKind::Photo => "photo",
     };
     let clean_url = st.url.replace('"', "'");
+    let dev_id = active_device_id();
     format!(
-        "{{\"enabled\":{},\"port\":{},\"playing\":{},\"kind\":\"{}\",\"url\":\"{}\",\"position\":{:.2},\"rate\":{:.2}}}",
+        "{{\"enabled\":{},\"port\":{},\"device_id\":\"{}\",\"playing\":{},\"kind\":\"{}\",\"url\":\"{}\",\"position\":{:.2},\"rate\":{:.2}}}",
         RUNNING.load(Ordering::Relaxed),
         bound_port(),
+        dev_id,
         st.playing,
         kind_str,
         clean_url,
         st.position_secs,
         st.rate
     )
+}
+
+static ACTIVE_DEVICE_ID: OnceLock<Mutex<String>> = OnceLock::new();
+
+pub fn active_device_id() -> String {
+    ACTIVE_DEVICE_ID
+        .get_or_init(|| Mutex::new(String::new()))
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default()
 }
 
 /// Extrait l'URL média et la position de départ depuis un payload `/play` AirPlay
@@ -306,6 +345,12 @@ pub enum AirPlayEvent {
     Seek(f32),
     Stop,
     RaopPcm(Vec<u8>),
+    RaopPcm16 {
+        samples: Vec<i16>,
+        sample_rate: u32,
+        channels: u8,
+    },
+    RaopActive(bool),
     RaopVolume(f32),
     RaopMeta { title: String, artist: String },
     RaopFlush,
@@ -319,6 +364,9 @@ where
 {
     if RUNNING.swap(true, Ordering::AcqRel) {
         return;
+    }
+    if let Ok(mut g) = ACTIVE_DEVICE_ID.get_or_init(|| Mutex::new(String::new())).lock() {
+        *g = device_id.clone();
     }
     let cb = Arc::new(on_event);
     let shared_q = AIRPLAY_QUEUE
@@ -584,5 +632,21 @@ mod tests {
         enqueue_media("test", "https://example.com/d.mp4");
         clear_queue();
         assert_eq!(queue_json(), "[]");
+    }
+
+    #[test]
+    fn derives_stable_distinct_locally_administered_airplay_macs() {
+        let mac_a1 = derive_airplay_mac("9774d56d682e549c");
+        let mac_a2 = derive_airplay_mac("9774d56d682e549c");
+        let mac_b = derive_airplay_mac("deadbeefcafebabe");
+        assert_eq!(mac_a1, mac_a2);
+        assert_ne!(mac_a1, mac_b);
+        assert_eq!(mac_a1.len(), 17);
+        assert_eq!(compact_mac(&mac_a1).len(), 12);
+        // Vérifie bit local (0x02) = 1 et bit multicast (0x01) = 0
+        for m in [&mac_a1, &mac_b] {
+            let b0 = u8::from_str_radix(&m[0..2], 16).expect("hex octet 0");
+            assert_eq!(b0 & 0x03, 0x02, "MAC {} doit être unicast locale", m);
+        }
     }
 }

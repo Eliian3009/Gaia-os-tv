@@ -4,7 +4,7 @@
 
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-fn sha1_digest(input: &[u8]) -> [u8; 20] {
+pub(crate) fn sha1_digest(input: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
     let mut msg = input.to_vec();
     let bit_len = (input.len() as u64) * 8;

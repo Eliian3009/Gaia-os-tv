@@ -10,7 +10,12 @@ import android.net.Uri;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Handler;
+import android.provider.Settings;
 import android.util.Log;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.ViewGroup;
@@ -45,15 +50,62 @@ public final class AirPlayController {
         this.photoPipeline = photoPipeline;
     }
 
+    /**
+     * Dérive une MAC AirPlay locale unicast stable depuis ANDROID_ID (Lot 11.6),
+     * strictement identique à `gaia_companion::airplay::derive_airplay_mac` côté Rust.
+     */
+    public static String deriveAirPlayMac(String androidId) {
+        String seed = (androidId == null || androidId.trim().isEmpty())
+                ? "gaia-tv-default-device"
+                : androidId.trim();
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(("gaia-airplay-mac:" + seed).getBytes(StandardCharsets.UTF_8));
+            int b0 = (digest[0] & 0xFF | 0x02) & 0xFE;
+            return String.format(
+                    java.util.Locale.US,
+                    "%02X:%02X:%02X:%02X:%02X:%02X",
+                    b0, digest[1] & 0xFF, digest[2] & 0xFF,
+                    digest[3] & 0xFF, digest[4] & 0xFF, digest[5] & 0xFF);
+        } catch (Throwable ignored) {
+            return "02:47:41:49:41:01";
+        }
+    }
+
+    public static String persistAndGetAndroidId(Context ctx) {
+        String androidId = "";
+        try {
+            androidId = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ANDROID_ID);
+        } catch (Throwable ignored) {}
+        if (androidId == null || androidId.trim().isEmpty()) {
+            androidId = "gaia-tv-" + android.os.Build.MODEL;
+        }
+        try {
+            File f = new File(ctx.getFilesDir(), "airplay_device_id.txt");
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write(androidId.trim().getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Throwable ignored) {}
+        return androidId.trim();
+    }
+
+    public String persistAndGetAndroidId() {
+        return persistAndGetAndroidId(activity);
+    }
+
     public void registerNsd(int port) {
         try {
             unregisterNsd();
+
+            String macColon = deriveAirPlayMac(persistAndGetAndroidId());
+            String macCompact = macColon.replace(":", "");
+            Log.i(TAG, "GAIA-AIRPLAY -> MAC derivee ANDROID_ID: " + macColon);
 
             NsdServiceInfo info = new NsdServiceInfo();
             info.setServiceName("GAIA-TV");
             info.setServiceType("_airplay._tcp.");
             info.setPort(port);
-            info.setAttribute("deviceid", "58:B6:23:00:A1:10");
+            info.setAttribute("deviceid", macColon);
             info.setAttribute("features", "0x5A7FFFF7,0x1E");
             info.setAttribute("model", "AppleTV3,2");
             info.setAttribute("srcvers", "220.68");
@@ -61,14 +113,18 @@ public final class AirPlayController {
             info.setAttribute("vv", "2");
 
             NsdServiceInfo raop = new NsdServiceInfo();
-            raop.setServiceName("58B62300A110@GAIA-TV");
+            raop.setServiceName(macCompact + "@GAIA-TV");
             raop.setServiceType("_raop._tcp.");
             raop.setPort(port);
             raop.setAttribute("am", "AppleTV3,2");
+            raop.setAttribute("ch", "2");
             raop.setAttribute("cn", "0,1");
             raop.setAttribute("da", "true");
-            raop.setAttribute("et", "0,3,5");
+            raop.setAttribute("ek", "1");
+            raop.setAttribute("et", "0,1");
             raop.setAttribute("md", "0,1,2");
+            raop.setAttribute("sr", "44100");
+            raop.setAttribute("ss", "16");
             raop.setAttribute("sv", "false");
             raop.setAttribute("tp", "UDP");
             raop.setAttribute("vn", "65537");

@@ -137,6 +137,9 @@ public class MainActivity extends NativeActivity implements CommandDispatcher.Ac
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Écrit ANDROID_ID avant super.onCreate() (qui lance android_main Rust) pour garantir
+        // la même MAC AirPlay dérivée côté Rust et côté Java dès le tout premier démarrage (Lot 11.6).
+        AirPlayController.persistAndGetAndroidId(this);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 

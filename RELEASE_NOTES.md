@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `8b414d42a011aba5cd216991b7657334a59cd8b5c41d83e27f447012ee240206`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `bc0ab03179a93e704a2720dceb7279f541e43bbe98ece647414e379b242aeaf3`).
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK).
-- `cargo test --workspace -- --test-threads=1` : **152/152 tests passés** (`61` + `3 golden` + `20` + `21` + `42` + `5`) + test JVM `CommandDispatcher` (42 routes).
+- `cargo test --workspace -- --test-threads=1` : **169/169 tests passés** (`62` + `3 golden` + `27` + `30` + `42` + `5`) + test JVM `CommandDispatcher` (42 routes).
 - `cargo ndk -t armeabi-v7a -t arm64-v8a` + `sign_release.ps1` : **0 erreur** (`versionCode 20200`).
 - Qualification TV TCL ([`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md)) : **20/20 cycles** de redémarrage sans crash/ANR, PSS stabilisé à **114,9 / 114,7 Mo** en contexte propre (pic initial KTX 137,1 Mo).
 
@@ -87,6 +87,12 @@
   - Protocole Rust → Java versionné (`PROTOCOL_VERSION = 1`) généré par `build.rs` (`GaiaCmd.java` + `gaia_cmd_gen.rs`).
   - WebRemote extrait dans `crates/gaia-companion/assets/remote.html` (`include_str!`, jetons `{{TOKEN}}`) et **25/25** shaders GLSL extraits dans `shaders/*.glsl` et validés par `gaia_core::shader_guard`.
 - **Golden Images hors écran & Qualification TV live** (`crates/gaia-core/src/{clock,golden}.rs`, `tests/golden/*.ppm`, `tests/golden_images.rs`, `.github/workflows/verify.yml`) : 5 captures déterministes (`home`, `slate`, `oled`, `slideshow`, `globe`, `0,00 %` outliers), test de détection de régression volontaire et job CI Linux Mesa `llvmpipe` ; validé sur TCL Smart TV (**30/30** `tv_smoke.ps1`, **20/20 cycles** `force-stop`/`am start`, **0** crash/`GAIA PANIC FFI`/`SIGABRT`).
+
+### ✨ Ajouts `v2.3.0-dev` — Lot 11 (`11.1`–`11.7` : AirPlay audio réel ALAC + RSA-OAEP + AES-128-CBC + Gigue 2 s + NTP)
+- **Décodeur ALAC pur Rust zéro dépendance** (`crates/gaia-audio/src/alac.rs`) : `ID_SCE`/`ID_CPE`, mode verbatim, entropie Rice/Golomb adaptative (`dyn_decomp` + zero-run), prédicteur FIR adaptatif (`unpc_block`) et décorrélation stéréo (`unmix_stereo`), validé bit-à-bit sur 6 vecteurs FFmpeg ALAC 352 frames.
+- **Cryptographie RAOP & SDP complet** (`crates/gaia-companion/src/{raop_crypto,raop}.rs`) : parsing `a=rsaaeskey`, `a=aesiv`, `a=fmtp`, déchiffrement RSA-2048 OAEP-SHA1 CRT (clé AirPort Express) et AES-128-CBC FIPS-197 conforme RAOP (octets finaux `< 16` en clair).
+- **Tampon de gigue 2 s, retransmissions & synchro NTP** (`crates/gaia-companion/src/raop_jitter.rs`, `crates/gaia-audio/src/raop_pcm.rs`) : 3 ports UDP dédiés (`audio`, `control`, `timing`), tampon circulaire ordonné 256 paquets (~2,04 s) + ring SPSC 131 072 (~2,73 s @ 48 kHz), requêtes `0x80 0xD5` sur trou de séquence, `RTP-Info`/`progress`, répondeur timing NTP 64 bits `0x80 0xD3` et suivi de dérive EMA (`< 50 ms` sur 10 min).
+- **MAC AirPlay dérivée d'`ANDROID_ID` & télémétrie underruns** (`crates/gaia-companion/src/airplay.rs`, `src/http/mod.rs`, `AirPlayController.java`, `src/audio.rs`, `src/http/handlers/media.rs`) : fin de `58:B6:23:00:A1:10` (SHA-256 local unicast bit `0x02` identique côté Rust et Java dès le premier boot : `62:A9:A3:B2:64:87` sur la TV TCL) et compteur `AtomicU64` `raop_underruns` exposé dans `/api/audio/status` (**0 underrun** en lecture live ALAC chiffrée sur TV).
 
 ---
 

@@ -2,6 +2,7 @@
 //! Moteur DSP & synthèse audio pur Rust 48 kHz (zéro allocation, zéro dépendance OS).
 //! Regroupe : spectre FFT, binaural, musique générative, mod tracker, acoustique salon, respiration zen.
 
+pub mod alac;
 pub mod audio_spectrum;
 pub mod binaural_engine;
 pub mod breathing_zen;

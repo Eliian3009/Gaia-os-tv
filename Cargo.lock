@@ -699,6 +699,8 @@ version = "0.1.0"
 name = "gaia-companion"
 version = "0.1.0"
 dependencies = [
+ "gaia-audio",
+ "gaia-core",
  "log",
 ]
 

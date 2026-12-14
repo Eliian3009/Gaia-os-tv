@@ -151,9 +151,12 @@ pub fn handle_audio_status() -> Response {
     let drc = crate::room_acoustics::DRC_NIGHT_ACTIVE.load(Ordering::Relaxed);
     let vb = crate::room_acoustics::VIRTUAL_BASS_ACTIVE.load(Ordering::Relaxed);
     let eq = crate::room_acoustics::get_eq_profile().label();
+    let raop_underruns = gaia_audio::raop_pcm::raop_underrun_count();
+    let raop_active = gaia_audio::raop_pcm::is_raop_stream_live();
+    let raop_buf_ms = gaia_audio::raop_pcm::buffered_ms();
     Response::json_public_ro(format!(
-        "{{\"silence_auto_paused\":{},\"drc\":{},\"vbass\":{},\"eq\":\"{}\"}}",
-        sil, drc, vb, eq
+        "{{\"silence_auto_paused\":{},\"drc\":{},\"vbass\":{},\"eq\":\"{}\",\"raop_underruns\":{},\"raop_active\":{},\"raop_buffered_ms\":{}}}",
+        sil, drc, vb, eq, raop_underruns, raop_active, raop_buf_ms
     ))
 }
 

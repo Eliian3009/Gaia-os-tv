@@ -51,7 +51,14 @@ mod server_android {
         let _ = gaia_core::auth_pin::load_or_migrate_pin_file(Path::new(crate::paths::PIN_FILE_PATH));
 
         crate::mdns_responder::spawn_mdns_responder(&tv_ip);
-        gaia_companion::airplay::spawn_airplay_server("58:B6:23:00:A1:10".to_string(), |ev| {
+        let device_seed = std::fs::read_to_string(crate::paths::file_path("airplay_device_id.txt"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("gaia-tv-{}", tv_ip));
+        let airplay_mac = gaia_companion::airplay::derive_airplay_mac(&device_seed);
+        log::info!("GAIA-AIRPLAY: MAC dérivée d'ANDROID_ID = {}", airplay_mac);
+        gaia_companion::airplay::spawn_airplay_server(airplay_mac, |ev| {
             match ev {
                 gaia_companion::airplay::AirPlayEvent::Ready { port } => {
                     if let Ok(mut q) = crate::PENDING_JAVA_CMDS.lock() {
@@ -87,6 +94,16 @@ mod server_android {
                 }
                 gaia_companion::airplay::AirPlayEvent::RaopPcm(bytes) => {
                     gaia_audio::raop_pcm::push_pcm16_be_stereo_44k1(&bytes);
+                }
+                gaia_companion::airplay::AirPlayEvent::RaopPcm16 {
+                    samples,
+                    sample_rate,
+                    channels,
+                } => {
+                    gaia_audio::raop_pcm::push_pcm16_interleaved(&samples, sample_rate, channels);
+                }
+                gaia_companion::airplay::AirPlayEvent::RaopActive(live) => {
+                    gaia_audio::raop_pcm::set_raop_stream_live(live);
                 }
                 gaia_companion::airplay::AirPlayEvent::RaopVolume(v) => {
                     gaia_audio::raop_pcm::set_raop_volume_linear(v);
