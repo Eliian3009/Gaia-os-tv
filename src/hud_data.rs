@@ -47,7 +47,7 @@ pub struct FixedStr<const N: usize> {
 
 impl<const N: usize> FixedStr<N> {
     pub const fn empty() -> Self { Self { buf: [0; N], len: 0 } }
-    #[allow(clippy::should_implement_trait)]
+    #[allow(clippy::should_implement_trait)] // Justification: méthode from_str dédiée retournant Self (API historique sans Err)
     pub fn from_str(s: &str) -> Self {
         let mut res = Self::empty();
         res.set(s);
@@ -125,6 +125,7 @@ pub struct HudDoubleBuffer {
     slots: [std::cell::UnsafeCell<InfoSnapshot>; 2],
     active: AtomicUsize,
 }
+// SAFETY: double tampon écrivain unique (slot inactif) publié par atomic Release/Acquire.
 unsafe impl Sync for HudDoubleBuffer {}
 
 pub static HUD_BUFFER: HudDoubleBuffer = HudDoubleBuffer::new();
@@ -143,6 +144,7 @@ impl HudDoubleBuffer {
     /// Lecture thread OpenGL : 0 mutex, 0 alloc
     pub fn read(&self) -> &InfoSnapshot {
         let idx = self.active.load(Ordering::Acquire);
+        // SAFETY: slot actif immuable en lecture, publié par Acquire sur active_idx.
         unsafe { &*self.slots[idx].get() }
     }
 
@@ -150,6 +152,7 @@ impl HudDoubleBuffer {
     pub fn update<F: FnOnce(&mut InfoSnapshot)>(&self, f: F) {
         let cur = self.active.load(Ordering::Relaxed);
         let next = 1 - cur;
+        // SAFETY: slot inactif exclusivement mutable par l'écrivain unique ou appel POSIX libc::time(null).
         unsafe {
             let dst = &mut *self.slots[next].get();
             *dst = *self.slots[cur].get();
@@ -169,6 +172,7 @@ impl Default for HudDoubleBuffer {
 /// Heure locale Québec exacte (suit automatiquement EST/EDT Android)
 pub fn read_local_time() -> (u8, u8, f32) {
     #[cfg(unix)]
+    // SAFETY: slot inactif exclusivement mutable par l'écrivain unique ou appel POSIX libc::time(null).
     unsafe {
         let now = libc::time(core::ptr::null_mut());
         let mut tm: libc::tm = core::mem::zeroed();

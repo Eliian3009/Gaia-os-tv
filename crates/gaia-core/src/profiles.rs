@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Multi-Profils & Contrôle Parental Matériel (#14, Phase E3)
 //! Profils locaux sans cloud : Adulte, Enfant (plafond volume 55%, couvre-feu 21h, filtre jeux), Invité.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

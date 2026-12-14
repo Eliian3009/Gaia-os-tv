@@ -1,7 +1,6 @@
 //! GAIA-TV OS — S4.1 WebSocket RFC 6455 pur `std::net` (sans crate externe)
 //! Handshake SHA-1 + Base64 & encodage/décodage de trames texte/ping/close.
 
-#![allow(dead_code)]
 
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 

@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Serveur RTSP/RTP RAOP (`_raop._tcp`, Audio AirPlay PCM 16-bit + DMAP)
 //! 100% std Rust, sans dépendance externe.
 
-#![allow(dead_code)]
 
 use crate::airplay::AirPlayEvent;
 use std::io::{Read, Write};

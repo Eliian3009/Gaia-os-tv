@@ -3,7 +3,7 @@
 //! Persistance dans `city_config.txt` (fichier séparé, format textuel + checksum FNV-1a),
 //! sans toucher au format binaire 32 octets de `gaia_state.bin`.
 
-#![allow(dead_code)] // utilise sous Android uniquement (serveur :8080)
+ // utilise sous Android uniquement (serveur :8080)
 
 use std::sync::{Mutex, OnceLock};
 

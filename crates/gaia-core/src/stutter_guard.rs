@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Auto-guérison Stuttering (dégradation gracieuse, sans purge shader)
 //! Fenêtre glissante de 30 frames sur un masque u32 : 0 allocation par frame.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 

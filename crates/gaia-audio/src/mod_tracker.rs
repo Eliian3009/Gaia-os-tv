@@ -2,7 +2,6 @@
 //! Lecteur séquenceur 4 voies (Lead Pulse, Arpège, Basse Triangle, Percussions Noise)
 //! inspiré des trackers Amiga .MOD, zéro allocation dynamique, coût < 0.3% CPU à 48 kHz.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

@@ -7,7 +7,6 @@
 //! Affichage discret en coin d'écran avec barre de progression.
 //! Zéro allocation dynamique.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 

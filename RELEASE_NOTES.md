@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `3fa3833205ce18d85a0a44a1b872066c5cfa93a6265c490d64b242845553fd89`).
+**APK Release multi-ABI (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.2.0`, `versionCode 20200`, SHA-256 `8b414d42a011aba5cd216991b7657334a59cd8b5c41d83e27f447012ee240206`).
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK).
-- `cargo test --workspace -- --test-threads=1` : **143/143 tests passés** (`58` + `20` + `20` + `40` + `5`).
+- `cargo test --workspace -- --test-threads=1` : **152/152 tests passés** (`61` + `3 golden` + `20` + `21` + `42` + `5`) + test JVM `CommandDispatcher` (42 routes).
 - `cargo ndk -t armeabi-v7a -t arm64-v8a` + `sign_release.ps1` : **0 erreur** (`versionCode 20200`).
 - Qualification TV TCL ([`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md)) : **20/20 cycles** de redémarrage sans crash/ANR, PSS stabilisé à **114,9 / 114,7 Mo** en contexte propre (pic initial KTX 137,1 Mo).
 
@@ -75,6 +75,18 @@
 - **Architecture HTTP `:8080` typée & orientée octets** (`src/http/{request,response,router,middleware,mod}.rs`, `src/http/handlers/{auth,nav,media,files,system,mod}.rs`, `src/http_server.rs`) : remplacement du monolithe `if/else` de 3 232 lignes (`0` occurrence de `req_str.contains`) par une table statique `(Method, path)` + préfixes paramétrés (`154` routes typées), un lecteur `Content-Length` binaire en boucle insensible aux fragmentations TCP et aux charges contenant `GET /nav/...`, un middleware déclaratif `RouteMeta` (Origin LAN, session `gaia_session` 128 bits, rate-limit `429`, verrou Kiosque) et le retrait de `Access-Control-Allow-Origin: *` sur toutes les routes mutantes.
 - **Pools de workers bornés réutilisables & arrêt propre** (`src/http/pool.rs`, `crates/gaia-companion/src/{airplay,raop}.rs`) : threads nommés réutilisés (`gaia-http-0..5`, `gaia-airplay-0..3`) avec `Condvar` + `AtomicBool` d'arrêt et jointure systématique du thread UDP `gaia-raop-rtp` sur `TEARDOWN` ou re-`SETUP` (`50–52` threads stables sur la TV).
 - **Diffuseur SSE unique & suite de qualification live** (`src/http/handlers/system.rs`, `scripts/tv_smoke.ps1`) : multiplexage de tous les clients `GET /api/events` sur un unique thread `gaia-sse` (`Vec<TcpStream>`) au lieu d'un thread par client, validé en direct par `scripts/tv_smoke.ps1` (**30/30 vérifications vertes** sur `192.168.2.16:8080`).
+
+### ✨ Ajouts `v2.3.0-dev` — Lot 10 (Découpage modulaire `< 1 500 l.`, Protocole IPC généré, Shaders & Golden Images)
+- **Découpage complet des monolithes Rust & Java (plus gros fichier = `1 298` lignes)** :
+  - `renderer.rs` (`5 547` → `985` l.) éclaté en `src/render/{hud,hud_cache,hud_widgets,modals,washi}.rs` + `src/render/screensaver/{mod,slate,oled,slideshow}.rs`.
+  - `lib.rs` (`2 919` → `806` l.) éclaté en `src/app_state.rs`, `src/boot.rs` (+ correctif `libc::_exit(0)` supprimant les `SIGABRT` Bionic FORTIFY lors d'une recréation concurrente de `MainActivity`), `src/app_input.rs` et `src/jni_exports.rs`.
+  - `MainActivity.java` (`2 331` → `1 022` l.) découpé en `CommandDispatcher` (`Map<String, Consumer<String>>`, 42 routes testées sur JVM), `AirPlayController`, `PhotoPipeline` (unifié avec `MediaHandoffHelper.showPhotoSlideshow`), `GamepadManager` et `AppLauncher`.
+  - `solar_globe.rs` séparé en astronomie pure `src/astro/ephemeris.rs` (tests J2000 ±0,5°) et rendu GL `src/render/globe.rs` ; `gaia_phases_*`/`gaia_future.rs` renommés par domaine (`salon_hub.rs`, `salon_scenes.rs`, `cec.rs`, `allm.rs`).
+- **Hygiène `unsafe`, Protocole IPC, WebRemote & Shaders externalisés** :
+  - **55/55** blocs `unsafe` documentés avec `// SAFETY:` ; **48** `#[allow]` superflus supprimés et les **38** restants justifiés sous `clippy -D warnings` (Windows + Android NDK).
+  - Protocole Rust → Java versionné (`PROTOCOL_VERSION = 1`) généré par `build.rs` (`GaiaCmd.java` + `gaia_cmd_gen.rs`).
+  - WebRemote extrait dans `crates/gaia-companion/assets/remote.html` (`include_str!`, jetons `{{TOKEN}}`) et **25/25** shaders GLSL extraits dans `shaders/*.glsl` et validés par `gaia_core::shader_guard`.
+- **Golden Images hors écran & Qualification TV live** (`crates/gaia-core/src/{clock,golden}.rs`, `tests/golden/*.ppm`, `tests/golden_images.rs`, `.github/workflows/verify.yml`) : 5 captures déterministes (`home`, `slate`, `oled`, `slideshow`, `globe`, `0,00 %` outliers), test de détection de régression volontaire et job CI Linux Mesa `llvmpipe` ; validé sur TCL Smart TV (**30/30** `tv_smoke.ps1`, **20/20 cycles** `force-stop`/`am start`, **0** crash/`GAIA PANIC FFI`/`SIGABRT`).
 
 ---
 

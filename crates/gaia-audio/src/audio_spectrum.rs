@@ -3,7 +3,6 @@
 //! directement depuis le flux PCM 48 kHz dans `audio.rs` vers `[AtomicU32; 32]`.
 //! Rendu à 60 FPS en 1 seul draw call Liquid Glass dans `renderer.rs`.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -71,6 +70,7 @@ pub fn read_spectrum_bands(out: &mut [f32; 32]) {
 pub fn downmix_window(stereo_in: &[f32], hann_win: &[f32], mono_out: &mut [f32], gain: f32) {
     let n = mono_out.len().min(hann_win.len()).min(stereo_in.len() / 2);
     #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+    // SAFETY: bloc NEON protégé par cfg(target_feature = "neon") et tranches bornées >= 4 f32.
     unsafe {
         use core::arch::arm::*;
         let v_half_gain = vdupq_n_f32(gain * 0.5);
@@ -98,6 +98,7 @@ pub fn downmix_window(stereo_in: &[f32], hann_win: &[f32], mono_out: &mut [f32],
 pub fn fft_mag_sq(re: &[f32], im: &[f32], mag_sq: &mut [f32]) {
     let n = mag_sq.len().min(re.len()).min(im.len());
     #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+    // SAFETY: bloc NEON protégé par cfg(target_feature = "neon") et tranches bornées >= 4 f32.
     unsafe {
         use core::arch::arm::*;
         let mut i = 0;

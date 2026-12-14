@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK) · tests unitaires workspace : **143/143 passés** (`58 + 20 + 20 + 40 + 5`) · Release APK multi-ABI (`2.2.0 / 20200`) : `dist/app-release.apk`.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK) · tests workspace : **152/152 passés** (`61 + 3 + 20 + 21 + 42 + 5`) + **42** routes JVM `CommandDispatcher` · plus gros fichier source : **1 298 lignes** (cible `< 1 500`) · Release APK multi-ABI (`2.2.0 / 20200`) : `dist/app-release.apk`.
 
 ---
 
@@ -82,9 +82,10 @@ Toutes les mesures (PSS, FPS, cycles de redémarrage, latence, lancement WAD) on
 
 | Contrôle | Valeur réelle |
 |---|---|
-| Modules Rust actifs | **76 déclarés**, 77 fichiers `.rs`, ~34 000 lignes |
-| `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** (Windows + Android NDK `armeabi-v7a`) |
-| `cargo test --workspace -- --test-threads=1` | **143/143 passés**, 0 échec (`58 + 20 + 20 + 40 + 5`) |
+| Fichiers sources Rust / Java | **153 fichiers `.rs`** (~47 000 l.) ; **aucun fichier > 1 298 lignes** (Lot 10) |
+| `cargo clippy --workspace --lib -- -D warnings` | **0 erreur, 0 warning** (Windows + Android NDK `armeabi-v7a`) ; 55/55 `unsafe` avec `// SAFETY:` |
+| `cargo test --workspace -- --test-threads=1` | **152/152 passés**, 0 échec (`61 + 3 golden + 20 + 21 + 42 + 5`) + test JVM `CommandDispatcher` (42 routes) |
+| Golden Images & Shaders | **5 scènes PPM hors écran** (`home`, `slate`, `oled`, `slideshow`, `globe`, CI Mesa) · **25/25 shaders** `shaders/*.glsl` validés PowerVR |
 | Nouveaux modules (`gaia-core` / `companion` / `audio`) | **`raop` + `raop_pcm`**, **`i18n` (FR/EN)**, **`onboarding`**, **`dev_console`**, **`stutter_guard`**, **`upnp_dlna`** |
 | Endpoints `:8080` récents | `/api/auth/{status,login,logout}`, `/api/raop/{status,artwork}`, `/api/queue*`, `/api/rules*`, `/api/saves/thumb`, `/api/themes/packs`, `/api/backup/{export,import}` |
 | Build release / APK | `BUILD SUCCESSFUL` (`cargo ndk` multi-ABI + `sign_release.ps1` -> `dist/app-release.apk`) |

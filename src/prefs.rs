@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Préférences utilisateur légères (i18n, Onboarding, Profil HDMI)
 //! Persistance dans `gaia_prefs.txt` et `hdmi_brand.txt` (pour HdmiController.java).
 
-#![allow(dead_code)]
 
 use std::sync::{Mutex, OnceLock};
 use gaia_core::i18n::{self, Lang};

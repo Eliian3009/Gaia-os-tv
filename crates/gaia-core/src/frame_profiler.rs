@@ -3,7 +3,6 @@
 //! - FPS moyen, P99 (1% Low) et compteur de micro-saccades (> 24 ms)
 //! - Alimente le HUD télémétrie (#43 / #19) pour diagnostiquer les shaders PowerVR en direct.
 
-#![allow(dead_code)]
 
 pub const PROFILER_WINDOW: usize = 120;
 

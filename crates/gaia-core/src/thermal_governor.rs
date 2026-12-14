@@ -7,7 +7,6 @@
 //!   > Transition fluide par hystérésis ±2°C pour éviter l'oscillation.
 //!   > Zéro allocation dynamique.
 
-#![allow(dead_code)]
 
 /// Niveau de qualité piloté par la température
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

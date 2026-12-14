@@ -301,6 +301,7 @@ where
     let cfg = match load_config(region) {
         Ok(c) => c,
         Err(e) => {
+            // SAFETY: tun_fd détaché par Android VpnService et fermé exactement une fois sur cette sortie.
             unsafe { libc::close(tun_fd); }
             return Err(e);
         }
@@ -308,6 +309,7 @@ where
     let addr: SocketAddr = match cfg.endpoint.to_socket_addrs().map_err(|_| "Endpoint DNS invalide").and_then(|mut it| it.next().ok_or("Endpoint introuvable")) {
         Ok(a) => a,
         Err(e) => {
+            // SAFETY: tun_fd détaché par Android VpnService et fermé exactement une fois sur cette sortie.
             unsafe { libc::close(tun_fd); }
             return Err(e);
         }
@@ -316,6 +318,7 @@ where
     let udp = match UdpSocket::bind("0.0.0.0:0") {
         Ok(u) => u,
         Err(_) => {
+            // SAFETY: tun_fd détaché par Android VpnService et fermé exactement une fois sur cette sortie.
             unsafe { libc::close(tun_fd); }
             return Err("Bind UDP échoué");
         }
@@ -323,17 +326,20 @@ where
     {
         use std::os::unix::io::AsRawFd;
         if !protect_socket(udp.as_raw_fd()) {
+            // SAFETY: tun_fd détaché par Android VpnService et fermé exactement une fois sur cette sortie.
             unsafe { libc::close(tun_fd); }
             return Err("Protect socket VpnService refusé");
         }
     }
     if udp.connect(addr).is_err() {
+        // SAFETY: tun_fd détaché par Android VpnService et fermé exactement une fois sur cette sortie.
         unsafe { libc::close(tun_fd); }
         return Err("Connect UDP échoué");
     }
     let _ = udp.set_nonblocking(true);
 
     // Rendre tun_fd non-bloquant
+    // SAFETY: tun_fd valide possédé exclusivement par le thread VPN durant toute la boucle.
     unsafe {
         let flags = libc::fcntl(tun_fd, libc::F_GETFL, 0);
         libc::fcntl(tun_fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
@@ -344,6 +350,7 @@ where
     let mut tunn = match Tunn::new(priv_k, pub_k, cfg.preshared_key, cfg.keepalive, 0, None) {
         Ok(t) => t,
         Err(_) => {
+            // SAFETY: tun_fd détaché par Android VpnService et fermé exactement une fois sur cette sortie.
             unsafe { libc::close(tun_fd); }
             return Err("Init BoringTun échouée");
         }
@@ -376,6 +383,7 @@ where
                 let mut did_work = false;
 
                 // 1. TUN -> WireGuard -> UDP
+                // SAFETY: tun_fd valide possédé exclusivement par le thread VPN durant toute la boucle.
                 let n = unsafe {
                     libc::read(tun_fd, tun_buf.as_mut_ptr() as *mut libc::c_void, tun_buf.len())
                 };
@@ -401,6 +409,7 @@ where
                                 refresh_live_ip_async();
                             }
                             RX_BYTES.fetch_add(dec.len() as u64, Ordering::Relaxed);
+                            // SAFETY: tun_fd valide possédé exclusivement par le thread VPN durant toute la boucle.
                             unsafe {
                                 libc::write(tun_fd, dec.as_ptr() as *const libc::c_void, dec.len());
                             }
@@ -433,6 +442,7 @@ where
                 }
             }
 
+            // SAFETY: tun_fd détaché par Android VpnService et fermé exactement une fois sur cette sortie.
             unsafe { libc::close(tun_fd); }
         })
         .map_err(|_| "Thread tunnel échoué")?;

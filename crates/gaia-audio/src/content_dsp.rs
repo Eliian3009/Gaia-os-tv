@@ -1,7 +1,6 @@
 //! GAIA-TV OS — S5.2 Détection de Silence & S5.3 EQ Automatique par Contenu
 //! 0 allocation dans le chemin audio 48 kHz.
 
-#![allow(dead_code)]
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContentEqProfile {

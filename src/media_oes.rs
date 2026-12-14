@@ -2,7 +2,6 @@
 //! - Parseur .M3U zéro-allocation sur la pile (jusqu'à 16 chaînes locales/LAN)
 //! - Shader GLSL ES 3.0 `samplerExternalOES` (0 `discard`) pour décodage matériel 4K zéro-copie
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 

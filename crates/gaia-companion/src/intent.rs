@@ -1,6 +1,5 @@
 //! GAIA-TV OS — S15.1 Parseur d'intentions locales (voix / texte rapide, 100% hors cloud)
 
-#![allow(dead_code)]
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalIntent {

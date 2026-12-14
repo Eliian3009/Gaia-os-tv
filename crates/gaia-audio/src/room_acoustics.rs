@@ -7,7 +7,6 @@
 //! - Compresseur de dynamique (DRC) pour éviter les pics sonores la nuit
 //! - Synthèse Foley procédurale 0-alloc (`WashiTap`, `WoodClick`, `SoftBell`).
 
-#![allow(dead_code)]
 
 use core::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};

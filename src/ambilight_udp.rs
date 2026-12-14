@@ -46,7 +46,7 @@ pub(crate) fn emit_gaia_ambilight_packet(s: &UdpSocket, rgb: [u8; 3], night_mode
 }
 
 #[cfg(target_os = "android")]
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 pub(crate) fn send_ambilight_udp(sock: &Option<UdpSocket>, row: usize, night_mode: bool) {
     let Some(s) = sock else { return };
     let mut rgb: [u8; 3] = match row {

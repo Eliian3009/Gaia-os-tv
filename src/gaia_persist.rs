@@ -2,7 +2,6 @@
 //! Sauvegarde et restaure instantanément les ConVars & préférences sur la flash interne (`/data/data/.../gaia_state.bin`).
 //! Format fixe 32 octets avec magic `GAIA`, compteur anti-bootloop (Safe Mode) et checksum FNV-1a.
 
-#![allow(dead_code)]
 
 use bytemuck::{Pod, Zeroable};
 use std::path::Path;

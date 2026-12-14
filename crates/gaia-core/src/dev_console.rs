@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Console Développeur (Konami Code D-Pad)
 //! 0 allocation dynamique : tampon circulaire fixe de 8 touches + AtomicBool global.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

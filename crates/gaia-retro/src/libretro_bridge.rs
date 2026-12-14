@@ -2,7 +2,6 @@
 //! Même modèle sûr que `libdoom1993.so` : aucun lien statique, aucun risque d'UnsatisfiedLinkError.
 //! Permet de charger un cœur `.so` (NES / SNES / GBA / PS1) et d'exécuter `retro_run()` en mémoire.
 
-#![allow(dead_code)]
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -24,6 +23,7 @@ pub struct RetroCoreStats {
 #[derive(Default)]
 pub struct LibretroCoreHandle {
     #[cfg(target_os = "android")]
+    #[allow(dead_code)] // Justification: conserve le handle dlopen chargé pendant la durée de vie du core
     dl_handle: *mut core::ffi::c_void,
     pub stats: RetroCoreStats,
 }
@@ -37,6 +37,7 @@ impl LibretroCoreHandle {
         let b = so_name.as_bytes();
         let n = b.len().min(127);
         c_name[..n].copy_from_slice(&b[..n]);
+        // SAFETY: nom de bibliothèque nul-terminé et symbole vérifié non-nul avant transmute FFI.
         unsafe {
             let h = libc::dlopen(c_name.as_ptr() as *const libc::c_char, libc::RTLD_NOW);
             if h.is_null() {

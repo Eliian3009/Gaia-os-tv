@@ -2,7 +2,6 @@
 //! - Bitmask statique [u64; 4] = 256 éléments (cartes, tuiles, secteurs 3D) sans aucune allocation.
 //! - Évite de soumettre au GPU PowerVR les quads hors écran ou occultés par une modale pleine page.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

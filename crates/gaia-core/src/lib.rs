@@ -4,8 +4,10 @@
 //! les profils utilisateurs, les toasts et les logs circulaires.
 
 pub mod auth_pin;
+pub mod clock;
 pub mod dev_console;
 pub mod frame_profiler;
+pub mod golden;
 pub mod i18n;
 pub mod module_prefs;
 pub mod notif_toast;

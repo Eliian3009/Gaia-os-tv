@@ -5,6 +5,7 @@
 pub fn send_abstract_ipc(cmd: &str) -> bool {
     #[cfg(target_os = "android")]
     {
+        // SAFETY: appel POSIX socket/connect/write sur adresse abstraite Unix de taille bornée.
         unsafe {
             let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
             if fd < 0 {

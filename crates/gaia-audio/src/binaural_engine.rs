@@ -10,7 +10,6 @@
 //! Superposé à un drone harmonique doux pour améliorer l'immersion.
 //! Zéro allocation dynamique. Budget CPU : <0.3% d'un cœur A55.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 

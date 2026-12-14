@@ -34,6 +34,36 @@ jobs:
       - name: Cargo test
         run: cargo test --workspace -- --test-threads=1
 
+  golden-images:
+    name: Golden Images (Mesa Software GL)
+    runs-on: ubuntu-latest
+    needs: rust-checks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux Mesa / Xvfb desktop stack
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dri libegl1-mesa mesa-utils xvfb
+      - name: Render 5 offscreen golden scenes (Mesa llvmpipe)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          MESA_GL_VERSION_OVERRIDE: "3.3"
+          MESA_GLSL_VERSION_OVERRIDE: "330"
+          GAIA_FIXED_UNIX_SECS: "1774020600"
+          GAIA_GOLDEN_PROCEDURAL_BG: "1"
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" cargo run --bin gaia-pc -- --golden /tmp/gaia_golden_out
+      - name: Compare against tests/golden/*.ppm
+        env:
+          GAIA_GOLDEN_CANDIDATE_DIR: /tmp/gaia_golden_out
+          GAIA_GOLDEN_MAX_CH_DIFF: "24"
+          GAIA_GOLDEN_MAX_OUTLIER: "0.06"
+        run: cargo test --test golden_images -- --nocapture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gaia-golden-candidates
+          path: /tmp/gaia_golden_out/*.ppm
+
   android-apk:
     name: Build Multi-ABI APK (armeabi-v7a + arm64-v8a)
     runs-on: ubuntu-latest

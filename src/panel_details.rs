@@ -5,7 +5,7 @@ use crate::renderer::{StackBuf, ZeroAllocUiBatcher};
 
 pub type DrawGlassCardFn<'a> = &'a dyn Fn(&mut ZeroAllocUiBatcher, f32, f32, f32, f32, f32, bool, [f32; 3]);
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // Justification: signature de rendu / constructeur conservée pour éviter des structs temporaires par frame
 pub unsafe fn render_calendar_detail(
     gl: &glow::Context,
     batcher: &mut ZeroAllocUiBatcher,
@@ -77,7 +77,7 @@ pub unsafe fn render_calendar_detail(
     fonts.flush(gl);
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // Justification: signature de rendu / constructeur conservée pour éviter des structs temporaires par frame
 pub unsafe fn render_weather_detail(
     gl: &glow::Context,
     hud_overlay: &mut crate::hud_overlay::HudOverlay,
@@ -200,7 +200,7 @@ pub unsafe fn render_weather_detail(
     fonts.flush(gl);
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // Justification: signature de rendu / constructeur conservée pour éviter des structs temporaires par frame
 pub unsafe fn render_tv_inputs_detail(
     gl: &glow::Context,
     hud_overlay: &mut crate::hud_overlay::HudOverlay,
@@ -303,7 +303,7 @@ pub unsafe fn render_tv_inputs_detail(
     fonts.flush(gl);
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // Justification: signature de rendu / constructeur conservée pour éviter des structs temporaires par frame
 pub unsafe fn render_apps_detail(
     gl: &glow::Context,
     hud_overlay: &mut crate::hud_overlay::HudOverlay,
@@ -438,7 +438,7 @@ pub unsafe fn render_apps_detail(
 }
 
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // Justification: signature de rendu / constructeur conservée pour éviter des structs temporaires par frame
 pub unsafe fn render_settings_detail(
     gl: &glow::Context,
     batcher: &mut crate::renderer::ZeroAllocUiBatcher,

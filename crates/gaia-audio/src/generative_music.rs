@@ -6,7 +6,6 @@
 //!
 //! Zéro allocation dynamique. Budget CPU : <0.5% d'un cœur A55 à 48 kHz mono.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 

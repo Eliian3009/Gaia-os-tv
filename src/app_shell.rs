@@ -313,8 +313,9 @@ impl ChalkLeftHeaderBuf {
     }
 
     pub fn sync_datetime_if_changed(&mut self) {
-        if let Ok(duration) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-            self.update_from_epoch_seconds(duration.as_secs() as i64);
+        let secs = gaia_core::clock::unix_secs_now();
+        if secs > 0 {
+            self.update_from_epoch_seconds(secs as i64);
         }
     }
 }

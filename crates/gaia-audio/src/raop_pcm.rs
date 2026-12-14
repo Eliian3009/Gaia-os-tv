@@ -1,14 +1,13 @@
 //! GAIA-TV OS — Tampon circulaire SPSC sans verrou pour flux audio AirPlay RAOP (44.1 kHz → 48 kHz)
 //! 100% safe Rust, 0 `unsafe`, 0 allocation dans le callback AAudio.
 
-#![allow(dead_code)]
 
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 pub const RAOP_RING_CAP: usize = 32_768;
 const RAOP_RING_MASK: usize = RAOP_RING_CAP - 1;
 
-#[allow(clippy::declare_interior_mutable_const)]
+#[allow(clippy::declare_interior_mutable_const)] // Justification: constante d'initialisation de tableau statique d'atomiques
 const ZERO_U32: AtomicU32 = AtomicU32::new(0);
 static RING: [AtomicU32; RAOP_RING_CAP] = [ZERO_U32; RAOP_RING_CAP];
 static WRITE_IDX: AtomicUsize = AtomicUsize::new(0);

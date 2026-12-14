@@ -179,6 +179,15 @@ struct WorkerSync {
 }
 
 static WORKER: OnceLock<Arc<WorkerSync>> = OnceLock::new();
+static TEST_SLIDE_OVERRIDE: OnceLock<Mutex<Option<LoadedSlide>>> = OnceLock::new();
+
+/// Injecte (ou efface) une diapositive déterministe en mémoire (tests / golden images Lot 10.9).
+pub fn set_override_slide(slide: Option<LoadedSlide>) {
+    let lock = TEST_SLIDE_OVERRIDE.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = slide;
+    }
+}
 
 fn ensure_worker() -> &'static Arc<WorkerSync> {
     WORKER.get_or_init(|| {
@@ -263,6 +272,13 @@ fn ensure_worker() -> &'static Arc<WorkerSync> {
 
 /// Appelé depuis le thread GL (non-bloquant `try_lock`, 0 I/O disque).
 pub fn poll_slide_nonblocking(desired_slot: usize) -> Option<LoadedSlide> {
+    if let Some(lock) = TEST_SLIDE_OVERRIDE.get() {
+        if let Ok(guard) = lock.try_lock() {
+            if let Some(ref slide) = *guard {
+                return Some(slide.clone());
+            }
+        }
+    }
     let sync = ensure_worker();
     let mut guard = sync.state.try_lock().ok()?;
     if guard.desired_slot != desired_slot {

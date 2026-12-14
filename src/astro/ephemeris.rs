@@ -2,7 +2,6 @@
 //! Calculs képlériens Soleil, Lune, ISS et 7 planètes sans aucune dépendance OpenGL.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Taille exacte d'une texture 1024x512 en ETC2 RGB8 (256 * 128 blocs * 8 octets = 256 Ko)
 pub const EARTH_ETC2_BYTES: usize = 262_144;
@@ -277,7 +276,7 @@ pub fn compute_solar_system_3d(d_j2000: f64) -> [[f32; 4]; 8] {
 pub fn quebec_sky_json() -> String {
     let state = SolarGlobeState::default();
     let ephem = state.compute_ephemeris();
-    let unix_secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(1_763_830_000.0);
+    let unix_secs = gaia_core::clock::unix_secs_f64();
     let h_utc = (unix_secs % 86_400.0) / 3600.0;
     let planets = compute_planets_quebec(ephem.days_since_j2000, h_utc);
     let iss_alt = iss_altitude_quebec_deg(ephem.iss_dir);
@@ -548,10 +547,7 @@ impl SolarGlobeState {
 
     /// Calcule les positions astronomiques réelles à l'instant système courant.
     pub fn compute_ephemeris(&self) -> EphemerisSnapshot {
-        let unix_secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(1_763_830_000.0);
+        let unix_secs = gaia_core::clock::unix_secs_f64();
         self.compute_ephemeris_at_unix(unix_secs)
     }
 

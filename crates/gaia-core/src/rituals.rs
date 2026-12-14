@@ -1,7 +1,6 @@
 //! GAIA-TV OS — S4.3 Focus Prédictif (Markov 16×16) & S9.1 Moteur de Règles Locales
 //! 0 allocation dynamique en boucle : matrice fixe 512 octets + règles statiques.
 
-#![allow(dead_code)]
 
 use std::sync::{Mutex, OnceLock};
 

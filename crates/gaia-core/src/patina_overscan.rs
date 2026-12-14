@@ -1,7 +1,6 @@
 //! GAIA-TV OS — S6.1 Patine Organique & S9.3 Calibration Overscan / Police 10-foot
 //! Structures `Copy` bornées pour le rendu GPU sans allocation.
 
-#![allow(dead_code)]
 
 #[derive(Clone, Copy, Debug)]
 pub struct TilePatina {

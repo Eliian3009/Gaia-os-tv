@@ -1,7 +1,6 @@
 //! GAIA-TV OS — S8 Local Drop, Presse-papiers LAN & Exif Scrubber en mémoire
 //! Aucun cloud : classement sûr des fichiers déposés et suppression des métadonnées EXIF JPEG.
 
-#![allow(dead_code)]
 
 use std::sync::{Mutex, OnceLock};
 

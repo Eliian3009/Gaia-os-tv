@@ -729,7 +729,7 @@ impl BentoRenderer {
                 }
             }
         }
-        if !cfg!(target_os = "android") {
+        if !cfg!(target_os = "android") && std::env::var_os("GAIA_GOLDEN_PROCEDURAL_BG").is_none() {
             let next_idx = (idx_b + 1) % DIURNAL_PHASES.len();
             self.trigger_preload_async(DIURNAL_PHASES[next_idx].file);
         }
@@ -945,6 +945,12 @@ impl BentoRenderer {
 
     unsafe fn upload_ktx(&mut self, gl: &glow::Context, tex_id: glow::Texture, filename: &str) -> std::io::Result<()> {
         if !cfg!(target_os = "android") {
+            if std::env::var_os("GAIA_GOLDEN_PROCEDURAL_BG").is_some() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "Fond procédural forcé (mode --golden)",
+                ));
+            }
             let raw_name = filename.replace(".ktx", ".raw_rgb");
             let preloaded = self.preload_slot.lock().ok().and_then(|mut g| {
                 if g.as_ref().map(|(n, _)| n == &raw_name).unwrap_or(false) {

@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Internationalisation légère (FR / EN)
 //! 0 allocation dynamique : tables statiques &'static str + AtomicU8.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicU8, Ordering};
 

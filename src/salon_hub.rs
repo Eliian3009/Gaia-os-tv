@@ -354,6 +354,7 @@ impl GaiaPhasesController {
         dt_secs: f32,
     ) -> bool {
         let hud_dirty = self.on_frame_tick(now, dt_secs);
+        // SAFETY: contexte GLES courant et UniformLocation issu du programme lié.
         unsafe {
             use glow::HasContext;
             gl.uniform_1_f32(quality_loc, self.quality.as_uniform());

@@ -7,7 +7,6 @@
 //!
 //! Stockage local, zéro allocation dynamique dans la boucle de rendu.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

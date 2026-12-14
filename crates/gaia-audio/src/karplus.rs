@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Synthèse Physique Karplus-Strong (Bambou / Corde 0-alloc)
 //! Sonification D-Pad accordée sur la gamme pentatonique selon l'heure solaire.
 
-#![allow(dead_code)]
 
 const MAX_DELAY: usize = 512;
 

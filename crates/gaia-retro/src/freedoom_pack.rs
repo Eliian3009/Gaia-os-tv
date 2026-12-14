@@ -1,7 +1,6 @@
 //! GAIA-TV OS — S7.3 Pack Freedoom Phase 1 & 2 (licence BSD libre)
 //! Fournit des WADs jouables immédiatement sans embarquer de données propriétaires dans Git.
 
-#![allow(dead_code)]
 
 use std::path::Path;
 

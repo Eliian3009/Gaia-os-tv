@@ -2,7 +2,6 @@
 //! Buffer statique de 64 entrées en RAM, sans allocation dynamique lors du push.
 //! Utilisé par le serveur de diagnostic HTTP (`:8080/api/logs`) et les modules temps réel.
 
-#![allow(dead_code)]
 
 use std::fmt::Write as _;
 use std::sync::Mutex;

@@ -5,7 +5,6 @@ use crate::astro::ephemeris::*;
 use glow::HasContext;
 use std::fs::File;
 use std::io::Read;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SOLAR_GLOBE_VERT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/solar_globe.vert.glsl"));
 
@@ -618,7 +617,7 @@ pub unsafe fn render_solar_hud<FText>(
     draw_text_fn(gps_buf.as_str(), card_x + 24.0 * sx, card_y + 138.0 * sy, 0.95, [0.70, 0.75, 0.85, 0.80]);
 
     // Heure locale estimée
-    let unix_secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let unix_secs = gaia_core::clock::unix_secs_now() as i64;
     let local_secs = unix_secs + (country.utc_offset_hours as i64 * 3600);
     let hour = ((local_secs / 3600) % 24).rem_euclid(24);
     let min = ((local_secs / 60) % 60).rem_euclid(60);

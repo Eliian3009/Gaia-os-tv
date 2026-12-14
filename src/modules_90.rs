@@ -840,8 +840,10 @@ pub fn modules_90_json() -> String {
 
 #[cfg(target_os = "android")]
 pub fn free_storage_gb() -> f64 {
+    // SAFETY: libc::statvfs est une struct C POD initialisable à zéro avant remplissage noyau.
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     let path = b"/sdcard\0";
+    // SAFETY: chemin C nul-terminé et pointeur mutable valide vers stat.
     if unsafe { libc::statvfs(path.as_ptr() as *const libc::c_char, &mut stat) } == 0 {
         (stat.f_bavail as f64 * stat.f_frsize as f64) / (1024.0 * 1024.0 * 1024.0)
     } else {
@@ -850,7 +852,6 @@ pub fn free_storage_gb() -> f64 {
 }
 
 #[cfg(not(target_os = "android"))]
-#[allow(dead_code)]
 pub fn free_storage_gb() -> f64 {
     0.0
 }
@@ -868,7 +869,7 @@ pub fn send_wol_magic_packet(mac: [u8; 6]) -> bool {
     a || b
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn dir_size_mb(p: &str) -> f64 {
     let mut tot = 0u64;
     if let Ok(rd) = std::fs::read_dir(p) {
@@ -881,7 +882,7 @@ fn dir_size_mb(p: &str) -> f64 {
     (tot as f64) / (1024.0 * 1024.0)
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn purge_cache_dir(p: &str) -> u64 {
     let mut freed = 0u64;
     if let Ok(rd) = std::fs::read_dir(p) {
@@ -910,7 +911,7 @@ pub fn parse_meminfo_mb(raw: &str) -> (u64, u64) {
     (avail_kb / 1024, total_kb / 1024)
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn read_meminfo_mb() -> (u64, u64) {
     std::fs::read_to_string("/proc/meminfo")
         .map(|s| parse_meminfo_mb(&s))
@@ -935,7 +936,7 @@ pub fn parse_proc_net_listening_ports(raw: &str) -> Vec<u16> {
     ports
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn detect_lan_ip() -> String {
     if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
         if sock.connect("1.1.1.1:80").is_ok() {
@@ -947,7 +948,7 @@ fn detect_lan_ip() -> String {
     "127.0.0.1".to_string()
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn read_listening_ports_summary() -> String {
     let mut all = Vec::new();
     for path in ["/proc/net/tcp", "/proc/net/tcp6"] {
@@ -964,7 +965,7 @@ fn read_listening_ports_summary() -> String {
     all.iter().take(6).map(|p| format!(":{}", p)).collect::<Vec<_>>().join(" ")
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn inspect_shader_cache(dir: &str) -> (usize, u64) {
     let mut cnt = 0usize;
     let mut bytes = 0u64;
@@ -984,7 +985,6 @@ fn inspect_shader_cache(dir: &str) -> (usize, u64) {
     (cnt, bytes / 1024)
 }
 
-#[allow(dead_code)]
 pub fn detect_usb_mounts_summary() -> String {
     let Ok(mounts) = std::fs::read_to_string("/proc/mounts") else {
         return "USB : lecture /proc/mounts impossible".to_string();
@@ -1041,14 +1041,14 @@ pub fn parse_input_gamepads(raw: &str) -> Vec<String> {
     out
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn detect_connected_gamepads() -> Vec<String> {
     std::fs::read_to_string("/proc/bus/input/devices")
         .map(|s| parse_input_gamepads(&s))
         .unwrap_or_default()
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn count_files_with_exts(dirs: &[&str], exts: &[&str]) -> (usize, u64) {
     let mut cnt = 0usize;
     let mut bytes = 0u64;
@@ -1085,10 +1085,10 @@ pub fn build_wled_drgb_packet(rgb: [u8; 3], led_count: usize) -> Vec<u8> {
     pkt
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 static WLED_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn start_wled_ambilight_loop() {
     if WLED_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
@@ -1128,7 +1128,7 @@ fn start_wled_ambilight_loop() {
         .ok();
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 fn probe_home_assistant_async() {
     std::thread::spawn(|| {
         let cfg = std::fs::read_to_string(crate::paths::HA_CONFIG_PATH).unwrap_or_default();

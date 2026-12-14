@@ -2,7 +2,6 @@
 //! Découverte SSDP multicast (239.255.255.250:1900) des serveurs média locaux
 //! (Plex, Jellyfin, Kodi, NAS, Freebox, Windows Media).
 
-#![allow(dead_code)]
 
 use std::net::{SocketAddr, UdpSocket};
 use std::time::Duration;

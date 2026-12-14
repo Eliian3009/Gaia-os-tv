@@ -143,19 +143,20 @@ use std::os::unix::net::UnixListener;
 #[cfg(unix)]
 pub struct RamOnlyIpc {
     listener: Option<UnixListener>,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
     buf: [u8; 256],
 }
 
 #[cfg(not(unix))]
 pub struct RamOnlyIpc {
-    #[allow(dead_code)]
+    #[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
     buf: [u8; 256],
 }
 
 impl RamOnlyIpc {
     #[cfg(unix)]
     pub fn bind_nonblocking() -> std::io::Result<Self> {
+        // SAFETY: socket Unix abstrait POSIX avec longueur sun_path bornée et descripteur vérifié >= 0.
         unsafe {
             let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_NONBLOCK, 0);
             if fd < 0 {

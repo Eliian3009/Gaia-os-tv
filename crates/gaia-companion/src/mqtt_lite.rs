@@ -2,7 +2,6 @@
 //! Encode les paquets CONNECT et PUBLISH directement sur la pile sans dépendance externe.
 //! Permet d'envoyer des commandes domotiques LAN (`gaia/tv/power`, `gaia/tv/scene`, etc.).
 
-#![allow(dead_code)]
 
 use std::io::Write;
 use std::net::TcpStream;

@@ -1,7 +1,6 @@
 //! GAIA-TV OS — S3.3 Save State Visualizer RetroArch
 //! Scanne les paires `.state` + `.state.png` (max 6 entrées) pour reprise rapide.
 
-#![allow(dead_code)]
 
 use std::path::Path;
 

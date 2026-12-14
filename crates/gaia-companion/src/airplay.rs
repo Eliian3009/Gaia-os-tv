@@ -3,7 +3,6 @@
 //! `/photo` (JPEG/PNG avec purge EXIF), `/scrub`, `/rate`, `/stop` et `/reverse`.
 //! 100% std Rust, 0 dépendance externe, pool de workers borné.
 
-#![allow(dead_code)]
 
 use std::collections::VecDeque;
 use std::io::{Read, Write};

@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Assistant de premier démarrage & Profils HDMI multi-marques
 //! Machine à états `Copy` sans allocation par frame.
 
-#![allow(dead_code)]
 
 use crate::i18n::{self, Lang, TextKey};
 use crate::profiles::UserProfile;

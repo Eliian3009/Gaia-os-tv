@@ -2,7 +2,7 @@
 //! - Lancement authentique sur Écran-Titre & Menus (doomgeneric_Create + doomgeneric_Tick)
 //! - Sauvegardes persistantes dans paths::ANDROID_DOOM_SAVES_DIR/
 //! - Extraction des vraies musiques .MUS depuis DOOM.WAD vers PureMusicSequencer
-#![allow(dead_code)]
+#![allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
 
 use glow::HasContext;
 use std::ffi::CString;
@@ -213,6 +213,7 @@ pub fn launch_wad(wad_path: &str) -> bool {
                 arg4.as_ptr(),
             ];
 
+            // SAFETY: appels FFI vers libdoom1993.so (argv nul-terminés / file de touches thread-safe).
             unsafe {
                 doomgeneric_Create(argv.len() as c_int, argv.as_ptr());
                 loop {
@@ -226,6 +227,7 @@ pub fn launch_wad(wad_path: &str) -> bool {
 }
 
 pub fn release_all_keys() {
+    // SAFETY: appels FFI vers libdoom1993.so (argv nul-terminés / file de touches thread-safe).
     unsafe {
         for &k in &[
             KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW,
@@ -237,9 +239,11 @@ pub fn release_all_keys() {
 }
 
 pub fn pulse_key(doom_key: u8) {
+    // SAFETY: appels FFI vers libdoom1993.so (argv nul-terminés / file de touches thread-safe).
     unsafe { dg_push_key(1, doom_key); }
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(120));
+        // SAFETY: appels FFI vers libdoom1993.so (argv nul-terminés / file de touches thread-safe).
         unsafe { dg_push_key(0, doom_key); }
     });
 }
@@ -313,6 +317,7 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
         return false;
     }
 
+    // SAFETY: appels FFI vers libdoom1993.so (argv nul-terminés / file de touches thread-safe).
     unsafe {
         match logical {
             Key::Named(NamedKey::ArrowUp)    => { dg_push_key(p, KEY_UPARROW); return false; }
@@ -501,7 +506,7 @@ pub struct DoomFpsRenderer {
     tex_w: i32,
     tex_h: i32,
     time_loc: Option<glow::UniformLocation>,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
     hd_atlas_loc: Option<glow::UniformLocation>,
     logged_first: bool,
 }

@@ -2,7 +2,6 @@
 //! Utilise l'heure système réelle, l'éphéméride solaire saisonnière et la couverture nuageuse Open-Meteo.
 //! Zéro simulation, zéro allocation dynamique par frame.
 
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DayPhase {
@@ -253,10 +252,7 @@ pub fn compute_diurnal_blend(hour_f: f32) -> (usize, usize, f32) {
 }
 
 pub fn compute_real_day_atmosphere(_utc_offset_hours: i64, cloud_cover_0_1: f32) -> DayAtmosphere {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+    let secs = gaia_core::clock::unix_secs_now() as i64;
     let off = crate::city_config::get().utc_offset_hours();
     compute_day_atmosphere_at(secs, off, cloud_cover_0_1)
 }

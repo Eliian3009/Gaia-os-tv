@@ -8,7 +8,6 @@
 //! - Conjonctions planétaires majeures (approximation orbites circulaires)
 //!   Zéro allocation dynamique. Éphémérides VSOP87-simplifiées.
 
-#![allow(dead_code)]
 
 use core::f32::consts::PI;
 
@@ -95,7 +94,7 @@ fn lunar_phase_at_doy(doy: u16, year_approx: u32) -> f32 {
 }
 
 /// Nom de la phase lunaire
-fn lunar_phase_name(phase: f32) -> &'static str {
+pub fn lunar_phase_name(phase: f32) -> &'static str {
     if phase < 0.03 || phase > 0.97 { "Nouvelle Lune" }
     else if (phase - 0.25).abs() < 0.03 { "Premier Quartier" }
     else if (phase - 0.5).abs() < 0.03 { "Pleine Lune" }

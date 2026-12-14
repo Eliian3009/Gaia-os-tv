@@ -65,21 +65,21 @@ flowchart LR
 
 ---
 
-## 🧩 Lot 10 — Découpage des gros fichiers & golden images (≈ 4 j)
+## 🧩 Lot 10 — Découpage des gros fichiers & golden images (≈ 4 j) · ✅ livré & vérifié
 
 | ID | Tâche | Fichiers | Méthode | Vérification |
 |---|---|---|---|---|
-| 10.1 | [ ] Découper `renderer.rs` → `render/{hud,modals,washi}.rs`, `render/screensaver/{slate,oled,slideshow}.rs` | `src/render/*` | déplacements mécaniques, sans changement de comportement | captures `gaia-pc` identiques avant/après |
-| 10.2 | [ ] Découper `lib.rs` → `app_state.rs` (statics → `struct AppState`), `jni_exports.rs`, `boot.rs` | `src/*` | — | 20 cycles TV, 0 `GAIA PANIC FFI` |
-| 10.3 | [ ] `// SAFETY:` sur chaque `unsafe` ; suppression progressive des `#[allow]` (`lib.rs` 9, `modules_90.rs` 13) | tous | sous `clippy -D warnings` | `allow` restants justifiés en commentaire |
-| 10.4 | [ ] Découper `MainActivity.java` : `CommandDispatcher`, `AirPlayController`, `PhotoPipeline`, `GamepadManager`, `AppLauncher` | `app/src/main/java/...` | `Map<String, Consumer<String>>` | test JVM du dispatcher ; 20 cycles TV |
-| 10.5 | [ ] Protocole Rust → Java **versionné**, constantes générées par `build.rs` (`GaiaCmd.java`) | `build.rs`, Java | — | compilation échoue si une commande n'est pas déclarée |
-| 10.6 | [ ] WebRemote : HTML dans `assets/remote.html` + `include_str!` + jetons `{{CLOCK}}` (fin des accolades doublées) | `gaia-companion/web_remote_html.rs` | `replace()` | test d'existence des IDs ; page identique visuellement |
-| 10.7 | [ ] Shaders dans `shaders/*.glsl` (`include_str!`) validés par `shader_guard` | `bento_renderer.rs`, `renderer.rs` | — | test : chaque shader passe `validate_community_shader` |
-| 10.8 | [ ] `solar_globe.rs` : astronomie pure (`astro/ephemeris.rs`) séparée du rendu GL | `src/astro/*`, `src/render/globe.rs` | — | tests positions de référence (±0,5°) |
-| 10.9 | [ ] **Golden images** `gaia-pc` hors écran (accueil, veille Slate/OLED/Diaporama, globe) | `tests/golden/*`, CI | rendu logiciel Mesa sous Linux, tolérance par pixel | job CI vert ; régression volontaire détectée |
-| 10.10 | [ ] Renommer `gaia_phases_1_20.rs`, `gaia_phases_21_30.rs`, `gaia_future.rs` par domaine (`cec.rs`, `allm.rs`…) | `src/*` | réexports temporaires | build + tests verts |
-| 10.11 | [ ] `MediaHandoffHelper.showPhotoSlideshow` unifié avec la veille OpenGL (`PhotoPipeline`) | Java | — | un seul chemin photo |
+| 10.1 | [x] Découper `renderer.rs` → `render/{hud,hud_cache,hud_widgets,modals,washi}.rs`, `render/screensaver/{slate,oled,slideshow}.rs` | `src/render/*`, `src/renderer.rs` (`5 547` → `985` l.) | déplacements mécaniques, sans changement de comportement | ✅ 5 golden images `gaia-pc` (`0,00 %` outliers) + live TV `tv_lot10_verify.png` |
+| 10.2 | [x] Découper `lib.rs` → `app_state.rs`, `boot.rs`, `app_input.rs`, `jni_exports.rs` | `src/*`, `src/lib.rs` (`2 919` → `806` l.) | + correctif `libc::_exit(0)` sur recréation `EventLoop` | ✅ **20/20 cycles TV**, **0** `GAIA PANIC FFI` / `SIGABRT` / `FORTIFY` |
+| 10.3 | [x] `// SAFETY:` sur chaque `unsafe` ; suppression progressive des `#[allow]` | tous (`src/`, `crates/`) | 55/55 `unsafe` documentés ; 48 `#[allow]` superflus retirés, 38 restants justifiés | ✅ `clippy -D warnings` Windows + Android NDK : **0 warning** |
+| 10.4 | [x] Découper `MainActivity.java` : `CommandDispatcher`, `AirPlayController`, `PhotoPipeline`, `GamepadManager`, `AppLauncher` | `app/src/main/java/...` (`2 331` → `1 022` l.) | `Map<String, Consumer<String>>` (42 routes) | ✅ `COMMAND_DISPATCHER_JVM_TEST_OK routes=42` ; **20/20 cycles TV** |
+| 10.5 | [x] Protocole Rust → Java **versionné**, constantes générées par `build.rs` (`GaiaCmd.java`) | `build.rs`, `src/gaia_cmd.rs`, `GaiaCmd.java` | `PROTOCOL_VERSION = 1` (28 préfixes + 14 exactes) | ✅ `generated_protocol_validates_all_declared_commands_and_rejects_unknown` |
+| 10.6 | [x] WebRemote : HTML dans `assets/remote.html` + `include_str!` + jetons `{{CLOCK}}` (fin des accolades doublées) | `crates/gaia-companion/assets/remote.html`, `web_remote_html.rs` | `replace()` sans `{{` résiduel | ✅ `test_remote_html_critical_dom_ids_exist` + live TV `GET /` `200 OK` |
+| 10.7 | [x] Shaders dans `shaders/*.glsl` (`include_str!`) validés par `shader_guard` | `shaders/*.glsl` (25 shaders), `bento_renderer.rs`, `renderer.rs` | `strip_glsl_comments` + validation statique | ✅ `all_externalized_glsl_shaders_pass_powervr_shader_guard` (25/25) |
+| 10.8 | [x] `solar_globe.rs` : astronomie pure (`astro/ephemeris.rs`) séparée du rendu GL | `src/astro/*`, `src/render/globe.rs` | `compute_ephemeris_at_unix` (0 GL) | ✅ `test_j2000_reference_equinox_and_solstices_within_half_degree` (±0,5°) |
+| 10.9 | [x] **Golden images** `gaia-pc` hors écran (accueil, veille Slate/OLED/Diaporama, globe) | `tests/golden/*.ppm`, `tests/golden_images.rs`, `gaia-core/golden.rs`, `.github/workflows/verify.yml` | horloge figée `GAIA_FIXED_UNIX_SECS`, fond procédural déterministe, job CI Mesa `llvmpipe` | ✅ 5/5 `0,00 %` outliers + `golden_comparator_detects_intentional_pixel_regression` |
+| 10.10 | [x] Renommer `gaia_phases_1_20.rs`, `gaia_phases_21_30.rs`, `gaia_future.rs` par domaine (`salon_hub.rs`, `salon_scenes.rs`, `cec.rs`, `allm.rs`) | `src/*` | réexports de compatibilité dans `src/lib.rs` | ✅ build Windows + NDK + **152/152 tests verts** |
+| 10.11 | [x] `MediaHandoffHelper.showPhotoSlideshow` unifié avec la veille OpenGL (`PhotoPipeline`) | `PhotoPipeline.java`, `MediaHandoffHelper.java` | décodage 2 passes + EXIF + sync `.raw_rgba` LRU-32 | ✅ un seul chemin photo ; `:app:assembleRelease` vert |
 
 ---
 

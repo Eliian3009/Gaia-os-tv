@@ -1,7 +1,6 @@
 //! GAIA-TV OS — S4.2 Navigation UPnP / DLNA (`ContentDirectory:Browse`)
 //! Client HTTP/SOAP LAN pur `std::net::TcpStream` et parseur XML DIDL-Lite.
 
-#![allow(dead_code)]
 
 use std::io::{Read, Write};
 use std::net::TcpStream;

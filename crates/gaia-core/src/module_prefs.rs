@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Préférences des modules Calendrier, Météo & Cycle Horaire
 //! Structure `Copy` sans allocation dynamique dans la boucle de rendu.
 
-#![allow(dead_code)]
 
 use std::sync::{Mutex, OnceLock};
 

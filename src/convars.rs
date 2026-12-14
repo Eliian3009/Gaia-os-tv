@@ -3,7 +3,6 @@
 //! pilotables depuis la télécommande Web `:8080` (`GET /convar?set=nom&val=...`)
 //! ou par raccourcis internes. Zéro allocation dans la boucle de rendu.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

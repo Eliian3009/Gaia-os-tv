@@ -5,7 +5,6 @@
 //! - Les impulsions de navigation D-Pad (souffle d'encre / brise à chaque changement de tuile)
 //! - La température SoC (braises subtiles si le SoC monte au-dessus de 60°C)
 
-#![allow(dead_code)]
 
 pub const MAX_SUMIE_PARTICLES: usize = 48;
 
@@ -155,6 +154,7 @@ impl SumieParticleField {
         let wy = self.wind_impulse_y;
 
         #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+        // SAFETY: intrinsèques NEON protégés par cfg(target_feature = "neon") sur tableau de taille fixe.
         unsafe {
             use core::arch::arm::*;
             let v_dt = vdupq_n_f32(dt);

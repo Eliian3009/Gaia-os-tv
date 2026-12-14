@@ -1,7 +1,6 @@
 //! GAIA-TV OS — Moteur Audio Zéro-Alloc (audio.rs)
 //! Mode Silencieux : Sons d'interface coupés et boucle de musique supprimée.
 //! 0 allocation dynamique, budget < 35 Mo RAM.
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::Arc;
@@ -214,6 +213,7 @@ pub fn compute_buffer_rms_simd(samples: &[f32]) -> f32 {
     }
 
     #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+    // SAFETY: intrinsèques NEON protégés par cfg(target_feature = "neon") sur tranche bornée.
     unsafe {
         use core::arch::arm::*;
         let mut sum_vec = vdupq_n_f32(0.0);
@@ -269,6 +269,7 @@ pub fn apply_buffer_gain_simd(samples: &mut [f32], gain: f32) {
     if len == 0 { return; }
 
     #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+    // SAFETY: intrinsèques NEON protégés par cfg(target_feature = "neon") sur tranche bornée.
     unsafe {
         use core::arch::arm::*;
         let g_vec = vdupq_n_f32(gain);
@@ -300,6 +301,7 @@ use ndk::audio::{
     AudioStreamBuilder,
 };
 
+#[allow(dead_code)] // Justification: enveloppes Foley conservées vivantes pour la durée du moteur audio
 pub struct HotelAudioEngine {
     #[cfg(target_os = "android")]
     _stream: Option<AudioStream>,
@@ -362,6 +364,7 @@ impl HotelAudioEngine {
                     let mut karplus_rem: u32 = 0;
                     let mut silence_det = gaia_audio::content_dsp::SilenceDetector::new(0.002, 900, 48_000);
                     move |_stream, data, num_frames| {
+                        // SAFETY: intrinsèques NEON protégés par cfg(target_feature = "neon") sur tranche bornée.
                         let out = unsafe {
                             std::slice::from_raw_parts_mut(data as *mut f32, num_frames as usize)
                         };

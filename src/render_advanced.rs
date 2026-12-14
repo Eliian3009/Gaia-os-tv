@@ -7,7 +7,6 @@
 //! - C3 : Parseur KTX2 sans allocation
 //! - G7 : Tri TBDR Front-to-Back (opaques) / Back-to-Front (verre)
 
-#![allow(dead_code)]
 
 use bytemuck::{Pod, Zeroable};
 
@@ -149,6 +148,7 @@ impl MappedAsset {
             if len == 0 {
                 return Some(Self::Owned(Vec::new()));
             }
+            // SAFETY: mmap PROT_READ sur descripteur ouvert ; retour vérifié != MAP_FAILED.
             let ptr = unsafe {
                 libc::mmap(
                     core::ptr::null_mut(),
@@ -172,6 +172,7 @@ impl MappedAsset {
     pub fn as_slice(&self) -> &[u8] {
         match self {
             #[cfg(unix)]
+            // SAFETY: ptr provient d'un mmap PROT_READ réussi et reste mappé jusqu'au Drop.
             Self::Mmap { ptr, len } => unsafe { core::slice::from_raw_parts(*ptr, *len) },
             Self::Owned(v) => v.as_slice(),
         }
@@ -182,6 +183,7 @@ impl Drop for MappedAsset {
     fn drop(&mut self) {
         #[cfg(unix)]
         if let Self::Mmap { ptr, len } = *self {
+            // SAFETY: munmap appelé exactement une fois dans Drop avec (ptr, len) issus de mmap.
             unsafe {
                 let _ = libc::munmap(ptr as *mut core::ffi::c_void, len);
             }

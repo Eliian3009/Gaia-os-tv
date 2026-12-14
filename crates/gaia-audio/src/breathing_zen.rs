@@ -4,7 +4,6 @@
 //! - Mode Sommeil 4-7-8 (Inspiration 4s, Rétention 7s, Expiration 8s)
 //! - Pilote un facteur de modulation douce (0.25 .. 1.0) partagé avec le halo visuel et l'audio.
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 

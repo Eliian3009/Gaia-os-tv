@@ -13,7 +13,6 @@
 //!
 //! Zéro allocation, 0 `discard` (HSR PowerVR préservé).
 
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 

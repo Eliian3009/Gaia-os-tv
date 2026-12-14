@@ -2,7 +2,6 @@
 //! Permet au téléphone et au PC de découvrir automatiquement `http://gaia-tv.local:8080`
 //! sans taper d'adresse IP. 100% std Rust, zéro dépendance externe, buffer fixe sur la pile.
 
-#![allow(dead_code)]
 
 use std::net::{Ipv4Addr, UdpSocket};
 

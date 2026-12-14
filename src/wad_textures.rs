@@ -89,6 +89,7 @@ impl DoomWadTextureManager {
             log::warn!("GAIA-WAD-TEX : Aucun fichier .WAD détecté, textures procédurales actives.");
         }
 
+        // SAFETY: contexte GLES 3.2 courant sur le thread rendu ; tampon RGBA exactement dimensionné.
         let gl_tex_array = unsafe {
             let tex = gl.create_texture().expect("Création GL_TEXTURE_2D_ARRAY échouée");
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex));

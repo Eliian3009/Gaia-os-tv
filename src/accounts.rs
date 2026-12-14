@@ -18,7 +18,7 @@ impl AccountKind {
             Self::EmailImap => "email",
         }
     }
-    #[allow(clippy::should_implement_trait)]
+    #[allow(clippy::should_implement_trait)] // Justification: méthode from_str dédiée retournant Self (API historique sans Err)
     pub fn from_str(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "ics" | "ics_feed" => Self::IcsFeed,
