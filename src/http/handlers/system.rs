@@ -877,6 +877,11 @@ pub fn handle_intent(req: &Request) -> Response {
             crate::ipc_ram::send_abstract_ipc(&format!("APP:{}", pkg));
             (true, format!("app:{}", pkg))
         }
+        gaia_companion::intent::LocalIntent::LaunchCloudGaming(prov) => {
+            crate::ipc_ram::send_abstract_ipc(&format!("CLOUD_GAME:{}", prov));
+            crate::notif_toast::push("[CLOUD] Xbox Game Pass", crate::notif_toast::NotifKind::Success);
+            (true, format!("cloud:{}", prov))
+        }
         gaia_companion::intent::LocalIntent::Unknown => (false, "unknown".to_string()),
     };
     Response::json_ok(format!("{{\"ok\":{},\"action\":\"{}\"}}", ok, action))

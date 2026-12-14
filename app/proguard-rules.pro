@@ -13,6 +13,7 @@
 # 3. Composants déclarés dans AndroidManifest.xml (NativeActivity, Services, Receiver)
 -keep class org.gaiatv.gaia.MainActivity { *; }
 -keep class org.gaiatv.gaia.RestartActivity { *; }
+-keep class org.gaiatv.gaia.CloudGamingActivity { *; }
 -keep class org.gaiatv.gaia.BootReceiver { *; }
 -keep class org.gaiatv.gaia.GaiaVpnService { *; }
 -keep class org.gaiatv.gaia.GaiaHomeInterceptorService { *; }

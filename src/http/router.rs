@@ -258,6 +258,7 @@ pub enum RouteId {
     ApiThemeValidate,
     ApiPipCamera,
     ApiVaultSeal,
+    ApiCloudGamepass,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -486,6 +487,7 @@ impl Router {
         add(Method::Post, "/api/theme/validate", RouteId::ApiThemeValidate, RouteMeta::mutating_post(64 * 1024));
         add(Method::Post, "/api/pip/camera", RouteId::ApiPipCamera, RouteMeta::mutating_post_kiosk(4096));
         add(Method::Post, "/api/vault/seal", RouteId::ApiVaultSeal, RouteMeta::mutating_post_kiosk(64 * 1024));
+        add(Method::Get, "/api/cloud/gamepass", RouteId::ApiCloudGamepass, mg);
 
         let prefixes = vec![
             PrefixEntry {
@@ -637,6 +639,10 @@ mod tests {
         let tele = router.resolve(Method::Get, "/api/telemetry").expect("telemetry route");
         assert_eq!(tele.id, RouteId::ApiTelemetry);
         assert!(!tele.meta.mutating);
+
+        let gp = router.resolve(Method::Get, "/api/cloud/gamepass").expect("gamepass route");
+        assert_eq!(gp.id, RouteId::ApiCloudGamepass);
+        assert!(gp.meta.mutating);
     }
 
     #[test]

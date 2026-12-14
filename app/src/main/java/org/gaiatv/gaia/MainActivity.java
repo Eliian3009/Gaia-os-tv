@@ -324,6 +324,11 @@ public class MainActivity extends NativeActivity implements CommandDispatcher.Ac
         appLauncher.launchRetroGame(id, system, core, romTag);
     }
 
+    @Override public void onCloudGame(String provider) {
+        gamepadManager.triggerHaptic(35);
+        appLauncher.launchCloudGaming(provider);
+    }
+
     @Override public void onHdmi(String sourceId) {
         gamepadManager.triggerHaptic(28);
         appLauncher.switchTvSource(sourceId);

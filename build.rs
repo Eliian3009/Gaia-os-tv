@@ -36,6 +36,7 @@ const PREFIX_COMMANDS: &[(&str, &str)] = &[
     ("KILL", "KILL:"),
     ("INFO", "INFO:"),
     ("RELOAD_WAD", "RELOAD_WAD:"),
+    ("CLOUD_GAME", "CLOUD_GAME:"),
 ];
 
 const EXACT_COMMANDS: &[(&str, &str)] = &[

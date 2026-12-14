@@ -64,6 +64,15 @@
             android:excludeFromRecents="true"
             android:exported="false" />
 
+        <activity
+            android:name=".CloudGamingActivity"
+            android:label="Xbox Game Pass · GAIA Cloud"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode"
+            android:exported="false" />
+
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"

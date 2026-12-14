@@ -194,6 +194,11 @@ impl GaiaPhasesController {
             return Some(item);
         }
 
+        if item.core == "cloud" || item.target.starts_with("CLOUD_GAME:") {
+            log::info!("GAIA-PHASES [LAUNCH-CLOUD] -> '{}' ({})", item.title, item.target);
+            return Some(item);
+        }
+
         if item.target == "gaia_chip8" {
             log::info!("GAIA-PHASES [LAUNCH-CHIP8] -> '{}'", item.title);
             return Some(item);

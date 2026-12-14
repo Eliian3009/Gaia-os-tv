@@ -214,6 +214,7 @@ pub fn dispatch(
         RouteId::ApiThemeValidate => files::handle_theme_validate(req),
         RouteId::ApiPipCamera => media::handle_pip_camera(req),
         RouteId::ApiVaultSeal => files::handle_vault_seal(req),
+        RouteId::ApiCloudGamepass => media::handle_cloud_gamepass(req),
     };
     DispatchOutcome::Respond(resp)
 }

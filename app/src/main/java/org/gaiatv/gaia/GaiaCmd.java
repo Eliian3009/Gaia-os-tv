@@ -35,6 +35,7 @@ public final class GaiaCmd {
     public static final String PREFIX_KILL = "KILL:";
     public static final String PREFIX_INFO = "INFO:";
     public static final String PREFIX_RELOAD_WAD = "RELOAD_WAD:";
+    public static final String PREFIX_CLOUD_GAME = "CLOUD_GAME:";
 
     public static final String CMD_AIRPLAY_STOP = "AIRPLAY_STOP";
     public static final String CMD_WX_REFRESH = "WX_REFRESH";

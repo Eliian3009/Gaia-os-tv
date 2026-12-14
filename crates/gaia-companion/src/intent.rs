@@ -13,6 +13,7 @@ pub enum LocalIntent {
     SwitchHdmi(u8),
     ResumeLast,
     LaunchApp(&'static str),
+    LaunchCloudGaming(&'static str),
     Unknown,
 }
 
@@ -48,6 +49,12 @@ pub fn parse_local_intent(raw: &str) -> LocalIntent {
     }
     if q.contains("gaming") || q.contains("jeu") {
         return LocalIntent::Ritual("gaming");
+    }
+    if q.contains("game pass") || q.contains("gamepass") || q.contains("xcloud") || q.contains("xbox") || q.contains("cloud gaming") {
+        return LocalIntent::LaunchCloudGaming("xbox");
+    }
+    if q.contains("geforce") {
+        return LocalIntent::LaunchCloudGaming("geforce");
     }
     if q.contains("doom") {
         return LocalIntent::LaunchDoom;
@@ -132,6 +139,8 @@ pub fn levenshtein_distance(a: &str, b: &str) -> usize {
 
 fn fuzzy_match_intent(q: &str) -> LocalIntent {
     const DICT: &[(&str, LocalIntent)] = &[
+        ("gamepass", LocalIntent::LaunchCloudGaming("xbox")),
+        ("xcloud", LocalIntent::LaunchCloudGaming("xbox")),
         ("netflix", LocalIntent::LaunchApp("com.netflix.ninja")),
         ("smarttube", LocalIntent::LaunchApp("org.smarttube.stable")),
         ("youtube", LocalIntent::LaunchApp("com.google.android.youtube.tv,org.smarttube.stable")),
@@ -219,6 +228,9 @@ mod tests {
         assert_eq!(levenshtein_distance("jelifin", "jellyfin"), 2);
         assert_eq!(parse_local_intent("netflx"), LocalIntent::LaunchApp("com.netflix.ninja"));
         assert_eq!(parse_local_intent("lance netflx"), LocalIntent::LaunchApp("com.netflix.ninja"));
+        assert_eq!(parse_local_intent("lance game pass"), LocalIntent::LaunchCloudGaming("xbox"));
+        assert_eq!(parse_local_intent("ouvre xcloud"), LocalIntent::LaunchCloudGaming("xbox"));
+        assert_eq!(parse_local_intent("gamepas"), LocalIntent::LaunchCloudGaming("xbox"));
         assert_eq!(parse_local_intent("ouvre smartub"), LocalIntent::LaunchApp("org.smarttube.stable"));
         assert_eq!(parse_local_intent("jelifin"), LocalIntent::LaunchApp("org.jellyfin.androidtv"));
         assert_eq!(parse_local_intent("mode cinma"), LocalIntent::Ritual("cinema"));

@@ -45,6 +45,12 @@ impl GaiaApp {
             return;
         }
 
+        if item.core == "cloud" || item.target.starts_with("CLOUD_GAME:") {
+            log::info!("GAIA-HUB -> Lancement Cloud Gaming ({} -> {})", item.title, item.target);
+            crate::ipc_ram::send_abstract_ipc(item.target);
+            return;
+        }
+
         if item.target == "gaia_chip8" {
             log::info!("GAIA-HUB -> Ouverture module CHIP-8 ({})", item.title);
             crate::ipc_ram::send_abstract_ipc("APP:gaia_chip8");
@@ -125,6 +131,7 @@ impl GaiaApp {
                 if idx < GAME_HUB_ITEMS.len() {
                     let g = &GAME_HUB_ITEMS[idx];
                     let short_name = match g.id {
+                        "gamepass" => "GAMEPASS",
                         "doom1" => "DOOM",
                         "doom2" => "DOOM2",
                         "plutonia" => "PLUTO",
@@ -412,6 +419,7 @@ impl GaiaApp {
                     self.shell.solar.active = false;
                 } else if let Some(sid) = act.strip_prefix("store_dl:") {
                     let spec = match sid {
+                        "betterxcloud" => Some(("betterxcloud", "https://github.com/redphx/better-xcloud-android/releases/latest/download/better-xcloud-android.apk", "BetterXCloud.apk", "0")),
                         "smarttube" => Some(("smarttube", "https://github.com/yuliskov/SmartTube/releases/latest/download/SmartTube_stable.apk", "SmartTube.apk", "0")),
                         "kodi"      => Some(("kodi",      "https://mirrors.kodi.tv/releases/android/arm/kodi-21.1-Omega-armeabi-v7a.apk", "Kodi-ARMv7.apk", "0")),
                         "vlc"       => Some(("vlc",       "https://get.videolan.org/vlc-android/3.5.4/VLC-Android-3.5.4-armeabi-v7a.apk", "VLC-ARMv7.apk", "0")),

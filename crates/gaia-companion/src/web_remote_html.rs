@@ -74,6 +74,7 @@ mod tests {
         assert!(html.contains("/api/telemetry"));
         assert!(html.contains("id='telechart'"));
         assert!(html.contains("id='mp-ss'"));
+        assert!(html.contains("/api/cloud/gamepass"));
     }
 
     #[test]

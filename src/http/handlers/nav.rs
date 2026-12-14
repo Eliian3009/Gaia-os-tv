@@ -12,7 +12,9 @@ pub fn handle_home_html(req: &Request, tv_ip: &str) -> Response {
 
     let mut game_buttons = String::with_capacity(4096);
     for (i, item) in crate::app_grid::GAME_HUB_ITEMS.iter().enumerate() {
-        let col = if item.category.contains("FPS") {
+        let col = if item.category.contains("CLOUD") {
+            "#107c10"
+        } else if item.category.contains("FPS") {
             "#ff4422"
         } else if item.category.contains("AVENTURE") || item.category.contains("PLATEFORME") {
             "#22cc66"

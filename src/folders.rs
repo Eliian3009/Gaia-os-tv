@@ -68,6 +68,7 @@ pub fn get_apps_and_store_items() -> Vec<AppOrStoreItem> {
     items.sort_by_key(|a| a.title.to_ascii_lowercase());
 
     let store_catalog = [
+        ("store_dl:betterxcloud", "Xbox Game Pass · Better xCloud", "Cloud Gaming 1080p60 Android TV", "betterxcloud"),
         ("store_dl:smarttube", "SmartTube (Store)",    "YouTube sans pub · Open Source", "smarttube"),
         ("store_dl:kodi",      "Kodi 21 (Store)",      "Media Center SMB/DLNA",          "xbmc.kodi"),
         ("store_dl:vlc",       "VLC Android (Store)",  "Lecteur vidéo 4K universel",     "videolan.vlc"),

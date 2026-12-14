@@ -49,6 +49,7 @@ public final class CommandDispatcher {
         void onSleepTv();
         void onTvSettings();
         void onReloadWad(String wadName);
+        void onCloudGame(String provider);
     }
 
     private final Map<String, Consumer<String>> exactRoutes = new HashMap<>();
@@ -146,6 +147,7 @@ public final class CommandDispatcher {
             if (!pkg.isEmpty()) actions.onAppInfo(pkg);
         });
         prefixRoutes.put(GaiaCmd.PREFIX_RELOAD_WAD, arg -> actions.onReloadWad(arg.trim()));
+        prefixRoutes.put(GaiaCmd.PREFIX_CLOUD_GAME, arg -> actions.onCloudGame(arg.trim()));
     }
 
     private static void parseAndRouteVpn(String region, String payload, Actions actions) {

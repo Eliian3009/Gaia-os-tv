@@ -163,7 +163,46 @@ public final class AppLauncher {
         }
     }
 
+    /** Lance Xbox Game Pass / Cloud Gaming : app native (Better xCloud / Game Pass) ou WebView plein écran embarquée. */
+    public void launchCloudGaming(String provider) {
+        String prov = (provider == null || provider.trim().isEmpty()) ? "xbox" : provider.trim().toLowerCase();
+        PackageManager pm = activity.getPackageManager();
+        if (prov.contains("xbox") || prov.contains("gamepass") || prov.contains("xcloud")) {
+            String[] nativePkgs = new String[] {
+                "com.redphx.betterxcloud",
+                "com.gamepass",
+                "com.gamepass.beta",
+                "com.microsoft.xboxone.smartglass"
+            };
+            for (String pkg : nativePkgs) {
+                Intent i = pm.getLeanbackLaunchIntentForPackage(pkg);
+                if (i == null) i = pm.getLaunchIntentForPackage(pkg);
+                if (i != null) {
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    Log.i(TAG, "GAIA-CLOUD-NATIVE -> " + pkg);
+                    activity.startActivity(i);
+                    return;
+                }
+            }
+        }
+        try {
+            Intent cloud = new Intent(activity, CloudGamingActivity.class);
+            cloud.putExtra(CloudGamingActivity.EXTRA_PROVIDER, prov);
+            cloud.putExtra(CloudGamingActivity.EXTRA_URL, CloudGamingActivity.resolveProviderUrl(prov));
+            cloud.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Log.i(TAG, "GAIA-CLOUD-WEBVIEW -> " + prov);
+            activity.startActivity(cloud);
+        } catch (Throwable e) {
+            Log.w(TAG, "GAIA-CLOUD-FALLBACK: " + e.getMessage());
+            openCastWithYoutubePreference(CloudGamingActivity.resolveProviderUrl(prov));
+        }
+    }
+
     public void launchRetroGame(String id, String system, String core, String romTag) {
+        if ("cloud".equalsIgnoreCase(core) || "CLOUD".equalsIgnoreCase(system) || "gamepass".equalsIgnoreCase(id)) {
+            launchCloudGaming(romTag);
+            return;
+        }
         Log.i(TAG, "GAIA-LAUNCH-RETRO-GAME -> id=" + id + ", sys=" + system + ", core=" + core + ", tag=" + romTag);
         String[] sysDirs = {
             "/sdcard/ROMs/" + system,

@@ -54,12 +54,13 @@ public final class CommandDispatcherJvmTest {
             @Override public void onSleepTv() { trace.add("SLEEP"); }
             @Override public void onTvSettings() { trace.add("TV_SET"); }
             @Override public void onReloadWad(String w) { trace.add("RELOAD:" + w); }
+            @Override public void onCloudGame(String p) { trace.add("CLOUD:" + p); }
         };
 
         CommandDispatcher d = new CommandDispatcher(rec);
         assert GaiaCmd.PROTOCOL_VERSION == 1 : "Expected PROTOCOL_VERSION 1";
         assert d.exactRouteCount() == 14 : "Expected 14 exact routes, got " + d.exactRouteCount();
-        assert d.prefixRouteCount() == 28 : "Expected 28 prefix routes, got " + d.prefixRouteCount();
+        assert d.prefixRouteCount() == 29 : "Expected 29 prefix routes, got " + d.prefixRouteCount();
 
         assert d.dispatch("APP:org.smarttube.stable");
         assert d.dispatch("GAME:smw:SNES:snes9x2010:mario");
@@ -71,6 +72,7 @@ public final class CommandDispatcherJvmTest {
         assert d.dispatch("AIRPLAY_STOP");
         assert d.dispatch("CAST_URL:https://example.com/v.mp4");
         assert d.dispatch("CAST:https://youtu.be/abc");
+        assert d.dispatch("CLOUD_GAME:xbox");
         assert !d.dispatch("");
         assert !d.dispatch("UNDECLARED_CMD:xyz");
 
@@ -84,6 +86,7 @@ public final class CommandDispatcherJvmTest {
         assert trace.contains("AP_STOP");
         assert trace.contains("CAST_URL:https://example.com/v.mp4");
         assert trace.contains("CAST:https://youtu.be/abc");
+        assert trace.contains("CLOUD:xbox");
 
         System.out.println("COMMAND_DISPATCHER_JVM_TEST_OK routes=" + (d.exactRouteCount() + d.prefixRouteCount()));
     }

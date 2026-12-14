@@ -342,3 +342,16 @@ pub fn handle_pip_camera(req: &Request) -> Response {
     crate::notif_toast::push("[CAM] Flux RTSP LAN PiP", crate::notif_toast::NotifKind::Info);
     Response::json_ok("{\"ok\":true,\"pip\":\"rtsp_lan\"}")
 }
+
+/// Lance Xbox Game Pass / Cloud Gaming (app native ou WebView plein écran embarquée).
+pub fn handle_cloud_gamepass(req: &Request) -> Response {
+    let provider = req.query_param("provider").unwrap_or("xbox");
+    let clean = match provider {
+        "geforce" | "gfn" => "geforce",
+        "luna" => "luna",
+        _ => "xbox",
+    };
+    crate::ipc_ram::send_abstract_ipc(&format!("CLOUD_GAME:{}", clean));
+    crate::notif_toast::push("[CLOUD] Xbox Game Pass", crate::notif_toast::NotifKind::Success);
+    Response::json_ok(format!("{{\"ok\":true,\"provider\":\"{}\"}}", clean))
+}

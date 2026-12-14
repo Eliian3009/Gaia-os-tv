@@ -288,6 +288,13 @@ pub fn handle_store_list() -> Response {
     let freedoom_ok = std::path::Path::new(crate::paths::WAD_FREEDOOM1).exists();
     let apps = [
         (
+            "betterxcloud",
+            "Better xCloud (Game Pass)",
+            "CLOUD GAMING · OPEN",
+            "Client Xbox Cloud Gaming 1080p60 Android TV",
+            installed_txt.contains("betterxcloud"),
+        ),
+        (
             "smarttube",
             "SmartTube",
             "VIDÉO · OPEN SOURCE",
@@ -361,6 +368,12 @@ pub fn handle_store_status() -> Response {
 pub fn handle_store_dl(req: &Request) -> Response {
     let id = req.query_param("id").unwrap_or("");
     let spec = match id {
+        "betterxcloud" => Some((
+            "betterxcloud",
+            "https://github.com/redphx/better-xcloud-android/releases/latest/download/better-xcloud-android.apk",
+            "BetterXCloud.apk",
+            "0",
+        )),
         "smarttube" => Some((
             "smarttube",
             "https://github.com/yuliskov/SmartTube/releases/latest/download/SmartTube_stable.apk",

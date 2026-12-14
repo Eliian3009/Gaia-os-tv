@@ -595,7 +595,9 @@ pub unsafe fn render_large_glass_folder_modal(
             let grid_y0 = py0 + 82.0 * sy;
 
             let get_game_accent = |g: &crate::app_grid::GameHubItem| -> [f32; 3] {
-                if g.is_wad {
+                if g.core == "cloud" || g.category.contains("CLOUD") {
+                    [0.06, 0.78, 0.36] // Vert Xbox Game Pass
+                } else if g.is_wad {
                     [0.92, 0.24, 0.16]
                 } else if g.id.starts_with("gta") {
                     [0.96, 0.68, 0.14]
@@ -672,7 +674,9 @@ pub unsafe fn render_large_glass_folder_modal(
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
                 let accent = get_game_accent(game);
 
-                let tag = if game.is_wad {
+                let tag = if game.core == "cloud" {
+                    "CLOUD"
+                } else if game.is_wad {
                     "WAD"
                 } else if game.id.starts_with("gta") {
                     "GTA"

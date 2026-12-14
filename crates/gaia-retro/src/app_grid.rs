@@ -37,7 +37,10 @@ pub struct GameHubItem {
     pub rom_tag: &'static str,
 }
 
-pub const GAME_HUB_ITEMS: [GameHubItem; 36] = [
+pub const GAME_HUB_ITEMS: [GameHubItem; 37] = [
+    // --- Cloud Gaming (Xbox Game Pass / xCloud embarqué) ---
+    GameHubItem { id: "gamepass",    title: "Xbox Game Pass (Cloud)",         category: "CLOUD GAMING", target: "CLOUD_GAME:xbox",                is_wad: false, system: "CLOUD", core: "cloud", rom_tag: "xbox" },
+
     // --- DOOM & WADs (6 titres principaux) ---
     GameHubItem { id: "doom1",       title: "DOOM (1993)",                    category: "FPS / WAD",    target: gaia_core::paths::WAD_DOOM1,    is_wad: true,  system: "WAD", core: "prboom", rom_tag: "DOOM.WAD" },
     GameHubItem { id: "doom2",       title: "DOOM II",                        category: "FPS / WAD",    target: gaia_core::paths::WAD_DOOM2,    is_wad: true,  system: "WAD", core: "prboom", rom_tag: "DOOM2.WAD" },
@@ -115,7 +118,7 @@ pub fn detected_compatible_games() -> &'static [usize] {
 
 #[cfg(target_os = "android")]
 fn is_game_detected_and_compatible(item: &GameHubItem) -> bool {
-    if item.core == "internal" {
+    if item.core == "internal" || item.core == "cloud" {
         return true;
     }
     if item.is_wad {

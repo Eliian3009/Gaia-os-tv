@@ -205,7 +205,7 @@ impl GaiaApp {
         }
 
         let web_launch = REMOTE_GAME_LAUNCH_IDX.swap(999, Ordering::Relaxed);
-        if web_launch < 36 {
+        if (web_launch as usize) < GAME_HUB_ITEMS.len() {
             self.game_hub.selected = web_launch as usize;
             self.launch_selected_game_hub_item();
         }
