@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK) · tests workspace : **170/170 passés** (`63 + 3 + 27 + 30 + 42 + 5`) + **42** routes JVM `CommandDispatcher` · plus gros fichier source : **1 298 lignes** (cible `< 1 500`) · Release APK multi-ABI R8 (**`2.3.0 / 20300`**) : `dist/app-release.apk`.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK) · tests workspace : **220/220 passés** (`90 + 3 + 27 + 42 + 52 + 6`) + **42** routes JVM `CommandDispatcher` · plus gros fichier source : **1 338 lignes** (cible `< 1 500`) · Release APK multi-ABI R8 (**`2.3.0 / 20300`**) : `dist/app-release.apk`.
 
 ---
 

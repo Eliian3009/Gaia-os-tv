@@ -870,20 +870,20 @@ pub(crate) unsafe fn render_qr_remote_modal(
         batcher.push_px_quad(mx, my, mw, mh, vp_w, vp_h, [0.05, 0.09, 0.16, 0.86]);
         batcher.flush_with_current_program(gl);
 
-        // Fond blanc pur (quiet-zone) + modules noirs 25x25 du QR Code (flush par ligne pour ne jamais saturer MAX_UI_VERTICES)
+        // Fond blanc pur (quiet-zone) + modules noirs 29x29 (QR v3-L avec jeton ?pair= usage unique, Lot 13.17)
         gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
         let q_box = 300.0 * sy;
         let qx0 = mx + (mw - q_box) * 0.5;
         let qy0 = my + 92.0 * sy;
-        let mod_sz = 10.0 * sy;
-        let qr_origin_x = qx0 + 25.0 * sy;
-        let qr_origin_y = qy0 + 25.0 * sy;
+        let mod_sz = 8.6 * sy;
+        let qr_origin_x = qx0 + (q_box - 29.0 * mod_sz) * 0.5;
+        let qr_origin_y = qy0 + (q_box - 29.0 * mod_sz) * 0.5;
         batcher.begin();
         batcher.push_px_quad(qx0, qy0, q_box, q_box, vp_w, vp_h, [0.99, 0.99, 1.0, 1.0]);
         batcher.flush(gl);
-        for (r, &row_bits) in shell.qr_matrix.iter().enumerate().take(25) {
+        for (r, &row_bits) in shell.qr_matrix.iter().enumerate().take(29) {
             batcher.begin();
-            for c in 0..25usize {
+            for c in 0..29usize {
                 if ((row_bits >> c) & 1) != 0 {
                     batcher.push_px_quad(
                         qr_origin_x + (c as f32) * mod_sz,

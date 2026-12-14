@@ -69,6 +69,39 @@ pub fn scrub_jpeg_exif(data: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Supprime les chunks de métadonnées PNG (`tEXt`, `iTXt`, `zTXt`, `eXIf`) en mémoire (Lot 13.15).
+/// Préserve intégralement la signature PNG et les chunks image (`IHDR`, `PLTE`, `tRNS`, `IDAT`, `IEND`…).
+pub fn scrub_png_metadata(data: &[u8]) -> Vec<u8> {
+    const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if data.len() < 8 || data[..8] != PNG_SIG {
+        return data.to_vec();
+    }
+    let mut out = Vec::with_capacity(data.len());
+    out.extend_from_slice(&PNG_SIG);
+    let mut i = 8usize;
+    while i + 12 <= data.len() {
+        let len = u32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as usize;
+        let chunk_type = &data[i + 4..i + 8];
+        let Some(total_end) = i.checked_add(12).and_then(|v| v.checked_add(len)) else {
+            out.extend_from_slice(&data[i..]);
+            break;
+        };
+        if total_end > data.len() {
+            out.extend_from_slice(&data[i..]);
+            break;
+        }
+        let strip = matches!(chunk_type, b"tEXt" | b"iTXt" | b"zTXt" | b"eXIf");
+        if !strip {
+            out.extend_from_slice(&data[i..total_end]);
+        }
+        i = total_end;
+        if chunk_type == b"IEND" {
+            break;
+        }
+    }
+    out
+}
+
 static CLIPBOARD: OnceLock<Mutex<String>> = OnceLock::new();
 
 fn clip_store() -> &'static Mutex<String> {
@@ -107,5 +140,52 @@ mod tests {
         ];
         let clean = scrub_jpeg_exif(&jpeg);
         assert_eq!(clean, vec![0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9]);
+    }
+
+    #[test]
+    fn png_metadata_scrubber_strips_text_itxt_ztxt_exif_and_keeps_image_chunks() {
+        fn chunk(ctype: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+            let mut v = Vec::new();
+            v.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+            v.extend_from_slice(ctype);
+            v.extend_from_slice(payload);
+            v.extend_from_slice(&[0u8; 4]); // CRC placeholder
+            v
+        }
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        let ihdr = chunk(b"IHDR", &[0; 13]);
+        let idat = chunk(b"IDAT", &[1, 2, 3, 4]);
+        let iend = chunk(b"IEND", &[]);
+        png.extend_from_slice(&ihdr);
+        png.extend_from_slice(&chunk(b"tEXt", b"Author\0Secret"));
+        png.extend_from_slice(&chunk(b"iTXt", b"GPS\046.8,-71.2"));
+        png.extend_from_slice(&chunk(b"zTXt", b"Raw\0compressed"));
+        png.extend_from_slice(&chunk(b"eXIf", b"Exif\0\0MM"));
+        png.extend_from_slice(&idat);
+        png.extend_from_slice(&iend);
+
+        let clean = scrub_png_metadata(&png);
+        assert!(!clean.windows(4).any(|w| matches!(w, b"tEXt" | b"iTXt" | b"zTXt" | b"eXIf")));
+        assert!(clean.windows(4).any(|w| w == b"IHDR"));
+        assert!(clean.windows(4).any(|w| w == b"IDAT"));
+        assert!(clean.windows(4).any(|w| w == b"IEND"));
+        let expected_len = 8 + ihdr.len() + idat.len() + iend.len();
+        assert_eq!(clean.len(), expected_len);
+    }
+
+    #[test]
+    fn scrubbers_return_non_matching_headers_unchanged() {
+        let raw = b"NOT_AN_IMAGE_PAYLOAD";
+        assert_eq!(scrub_jpeg_exif(raw), raw);
+        assert_eq!(scrub_png_metadata(raw), raw);
+    }
+
+    #[test]
+    fn lan_clipboard_strips_newlines_and_caps_length() {
+        set_lan_clipboard("hello\r\nworld");
+        assert_eq!(get_lan_clipboard(), "helloworld");
+        let long = "a".repeat(700);
+        set_lan_clipboard(&long);
+        assert_eq!(get_lan_clipboard().len(), 512);
     }
 }

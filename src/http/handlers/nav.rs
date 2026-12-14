@@ -5,7 +5,7 @@ use crate::http::response::Response;
 use crate::*;
 use std::sync::atomic::Ordering;
 
-pub fn handle_home_html(tv_ip: &str) -> Response {
+pub fn handle_home_html(req: &Request, tv_ip: &str) -> Response {
     let temp = read_realtek_soc_temp_celsius();
     let free_ram = read_real_free_ram_mb();
     let (h, m, _, _tide, sun_el) = get_quebec_hm_and_solar();
@@ -41,7 +41,21 @@ pub fn handle_home_html(tv_ip: &str) -> Response {
         tv_ip,
         &game_buttons,
     );
-    Response::html(body)
+    let resp = Response::html(body);
+    // Lot 13.17 : jeton d'appairage QR à usage unique (?pair=<token> -> cookie de session sans PIN)
+    if let Some(pair_tok) = req.query_param("pair") {
+        if let Some(session_tok) = gaia_core::auth_pin::consume_pairing_token(pair_tok) {
+            return resp.with_header(
+                "Set-Cookie",
+                format!(
+                    "gaia_session={}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}",
+                    session_tok,
+                    gaia_core::auth_pin::SESSION_MAX_AGE_SECS
+                ),
+            );
+        }
+    }
+    resp
 }
 
 pub fn handle_nav_cmd(code: u32) -> Response {

@@ -52,30 +52,56 @@ const KEY_ESCAPE: u8     = 27;
 const KEY_ENTER: u8      = 13;
 const KEY_TAB: u8        = 9;
 
-fn resolve_readable_wad(requested: &str) -> Option<String> {
+/// Résout un WAD valide avec repli automatique Freedoom + toast `[DOOM] WAD invalide` (Lot 13.3).
+pub fn resolve_readable_wad_checked(requested: &str) -> Result<String, crate::wad_textures::WadError> {
     let fname = Path::new(requested)
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("DOOM.WAD");
 
-    let candidates = [
+    let primary_candidates = [
         format!("/sdcard/Android/data/org.gaiatv.gaia/files/wads/{}", fname),
         format!("{}/wads/{}", crate::paths::files_dir(), fname),
         requested.to_string(),
         format!("wads/{}", fname),
         format!("C:\\GAIA-TV\\gaia-native\\wads\\{}", fname),
+    ];
+    let fallback_candidates = [
+        crate::paths::WAD_FREEDOOM1.to_string(),
+        crate::paths::wad_path("FREEDOOM2.WAD"),
+        "/sdcard/Android/data/org.gaiatv.gaia/files/wads/freedoom1.wad".to_string(),
         "/sdcard/Android/data/org.gaiatv.gaia/files/wads/DOOM.WAD".to_string(),
         crate::paths::wad_path("DOOM.WAD"),
+        "wads/freedoom1.wad".to_string(),
         "wads/DOOM.WAD".to_string(),
         "C:\\GAIA-TV\\gaia-native\\wads\\DOOM.WAD".to_string(),
     ];
 
-    for path in &candidates {
-        if std::fs::File::open(path).is_ok() {
-            return Some(path.clone());
+    let mut invalid_err: Option<crate::wad_textures::WadError> = None;
+    for path in &primary_candidates {
+        let p = Path::new(path);
+        if p.exists() {
+            match crate::wad_textures::validate_wad_file(p) {
+                Ok(_) => return Ok(path.clone()),
+                Err(e) => {
+                    log::warn!("GAIA-DOOM-FPS : WAD invalide '{}' ({:?}), tentative repli Freedoom", path, e);
+                    crate::notif_toast::push("[DOOM] WAD invalide -> repli Freedoom", crate::notif_toast::NotifKind::Warning);
+                    invalid_err = Some(e);
+                }
+            }
         }
     }
-    None
+    for path in &fallback_candidates {
+        let p = Path::new(path);
+        if p.exists() && crate::wad_textures::validate_wad_file(p).is_ok() {
+            return Ok(path.clone());
+        }
+    }
+    Err(invalid_err.unwrap_or_else(|| crate::wad_textures::WadError::Io("Aucun WAD valide trouvé".to_string())))
+}
+
+fn resolve_readable_wad(requested: &str) -> Option<String> {
+    resolve_readable_wad_checked(requested).ok()
 }
 
 /// Extrait un lump binaire (ex: D_E1M1) directement depuis le fichier IWAD
@@ -139,7 +165,7 @@ pub fn launch_wad(wad_path: &str) -> bool {
 
     // Vérifie si un DOOM est déjà en cours d'exécution
     {
-        let mut cur_guard = CURRENT_WAD_NAME.lock().unwrap();
+        let mut cur_guard = CURRENT_WAD_NAME.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref current) = *cur_guard {
             if current == &requested_name && DOOM_THREAD_STARTED.load(Ordering::SeqCst) {
                 log::info!("GAIA-DOOM-FPS : Reprise de la session '{}' en cours", current);
@@ -200,11 +226,11 @@ pub fn launch_wad(wad_path: &str) -> bool {
             // Place le répertoire courant dans doom_saves/ pour persister doomsav0..5.dsg
             let _ = std::env::set_current_dir(&save_dir_owned);
 
-            let arg0 = CString::new("doom").unwrap();
-            let arg1 = CString::new("-iwad").unwrap();
-            let arg2 = CString::new(real_path.as_str()).unwrap();
-            let arg3 = CString::new("-savedir").unwrap();
-            let arg4 = CString::new(format!("{}/", save_dir_owned)).unwrap();
+            let Ok(arg0) = CString::new("doom") else { return; };
+            let Ok(arg1) = CString::new("-iwad") else { return; };
+            let Ok(arg2) = CString::new(real_path.as_str()) else { return; };
+            let Ok(arg3) = CString::new("-savedir") else { return; };
+            let Ok(arg4) = CString::new(format!("{}/", save_dir_owned)) else { return; };
             let argv: [*const c_char; 5] = [
                 arg0.as_ptr(),
                 arg1.as_ptr(),
@@ -596,5 +622,53 @@ impl DoomFpsRenderer {
         }
 
         gl.enable(glow::DEPTH_TEST);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corrupt_wad_file_triggers_error_without_panic() {
+        let dir = std::env::temp_dir().join("gaia_test_corrupt_wad_13_3");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let bad_wad = dir.join("BROKEN_TEST.WAD");
+        let _ = std::fs::write(&bad_wad, b"IWAD\x99\x00\x00\x00\x0c\x00\x00\x00");
+        assert!(crate::wad_textures::validate_wad_file(&bad_wad).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn valid_minimal_wad_resolves_via_checked_resolver() {
+        let dir = std::env::temp_dir().join("gaia_test_valid_wad_13_3");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let good_wad = dir.join("UNIT_OK.WAD");
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"IWAD");
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&[1, 2, 3, 4]);
+        bytes.extend_from_slice(&12u32.to_le_bytes());
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        bytes.extend_from_slice(b"PLAYPAL\0");
+        let _ = std::fs::write(&good_wad, &bytes);
+
+        let resolved = resolve_readable_wad_checked(&good_wad.to_string_lossy()).expect("valid WAD resolves");
+        assert!(resolved.ends_with("UNIT_OK.WAD"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_wad_lump_handles_truncated_file_safely() {
+        let dir = std::env::temp_dir().join("gaia_test_lump_trunc_13_3");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let bad = dir.join("SHORT.WAD");
+        let _ = std::fs::write(&bad, b"IWAD");
+        assert!(extract_wad_lump(&bad.to_string_lossy(), "D_E1M1").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

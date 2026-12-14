@@ -127,4 +127,29 @@ impl UsbFileBrowser {
     pub fn close(&mut self) {
         self.open = false;
     }
+
+    /// Résout un enfant sûr sous `self.current_dir` via le résolveur anti-traversal commun (Lot 13.9).
+    pub fn resolve_safe_entry(
+        &self,
+        child_name: &str,
+    ) -> Result<PathBuf, gaia_retro::save_states::SaveStateError> {
+        gaia_retro::save_states::resolve_safe_child_path(&self.current_dir, child_name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_browser_rejects_path_traversal_entries() {
+        let browser = UsbFileBrowser {
+            current_dir: std::env::temp_dir(),
+            ..Default::default()
+        };
+        assert!(browser.resolve_safe_entry("../shadow").is_err());
+        assert!(browser.resolve_safe_entry("a/b.wad").is_err());
+        assert!(browser.resolve_safe_entry("a\\b.wad").is_err());
+        assert!(browser.resolve_safe_entry("movie.mp4").is_ok());
+    }
 }

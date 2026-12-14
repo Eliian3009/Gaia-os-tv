@@ -100,7 +100,70 @@ pub fn parse_local_intent(raw: &str) -> LocalIntent {
     if q.contains("retroarch") {
         return LocalIntent::LaunchApp("com.retroarch.aarch64,com.retroarch");
     }
-    LocalIntent::Unknown
+
+    // Repli tolérant aux fautes (distance de Levenshtein <= 2 sur mots >= 5 car., <= 1 sur 4 car., Lot 13.16)
+    fuzzy_match_intent(&q)
+}
+
+/// Distance d'édition de Levenshtein (ASCII / Unicode chars) sans allocation superflue.
+pub fn levenshtein_distance(a: &str, b: &str) -> usize {
+    let av: Vec<char> = a.chars().collect();
+    let bv: Vec<char> = b.chars().collect();
+    if av.is_empty() {
+        return bv.len();
+    }
+    if bv.is_empty() {
+        return av.len();
+    }
+    let mut prev: Vec<usize> = (0..=bv.len()).collect();
+    let mut curr = vec![0usize; bv.len() + 1];
+    for (i, &ca) in av.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, &cb) in bv.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1)
+                .min(curr[j] + 1)
+                .min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[bv.len()]
+}
+
+fn fuzzy_match_intent(q: &str) -> LocalIntent {
+    const DICT: &[(&str, LocalIntent)] = &[
+        ("netflix", LocalIntent::LaunchApp("com.netflix.ninja")),
+        ("smarttube", LocalIntent::LaunchApp("org.smarttube.stable")),
+        ("youtube", LocalIntent::LaunchApp("com.google.android.youtube.tv,org.smarttube.stable")),
+        ("jellyfin", LocalIntent::LaunchApp("org.jellyfin.androidtv")),
+        ("retroarch", LocalIntent::LaunchApp("com.retroarch.aarch64,com.retroarch")),
+        ("kodi", LocalIntent::LaunchApp("org.xbmc.kodi")),
+        ("plex", LocalIntent::LaunchApp("com.plexapp.android")),
+        ("prime", LocalIntent::LaunchApp("com.amazon.amazonvideo.livingroom")),
+        ("cinema", LocalIntent::Ritual("cinema")),
+        ("gaming", LocalIntent::Ritual("gaming")),
+        ("kiosque", LocalIntent::Kiosk(true)),
+        ("continuer", LocalIntent::ResumeLast),
+        ("reprendre", LocalIntent::ResumeLast),
+        ("dandadan", LocalIntent::SetTheme(1)),
+    ];
+
+    let mut best: Option<(usize, LocalIntent)> = None;
+    for raw_tok in q.split(|c: char| !c.is_alphanumeric()) {
+        if raw_tok.chars().count() < 4 {
+            continue;
+        }
+        let tok_len = raw_tok.chars().count();
+        for &(kw, intent) in DICT {
+            let kw_len = kw.chars().count();
+            let max_dist = if kw_len >= 6 && tok_len >= 5 { 2 } else { 1 };
+            let d = levenshtein_distance(raw_tok, kw);
+            if d <= max_dist && best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, intent));
+            }
+        }
+    }
+    best.map(|(_, intent)| intent).unwrap_or(LocalIntent::Unknown)
 }
 
 fn extract_first_u16(s: &str) -> Option<u16> {
@@ -148,5 +211,34 @@ mod tests {
         assert_eq!(parse_local_intent("lance netflix"), LocalIntent::LaunchApp("com.netflix.ninja"));
         assert_eq!(parse_local_intent("open kodi"), LocalIntent::LaunchApp("org.xbmc.kodi"));
         assert_eq!(parse_local_intent("lance youtube"), LocalIntent::LaunchApp("com.google.android.youtube.tv,org.smarttube.stable"));
+    }
+
+    #[test]
+    fn fuzzy_levenshtein_matches_typos_and_rejects_unrelated_words() {
+        assert_eq!(levenshtein_distance("netflx", "netflix"), 1);
+        assert_eq!(levenshtein_distance("jelifin", "jellyfin"), 2);
+        assert_eq!(parse_local_intent("netflx"), LocalIntent::LaunchApp("com.netflix.ninja"));
+        assert_eq!(parse_local_intent("lance netflx"), LocalIntent::LaunchApp("com.netflix.ninja"));
+        assert_eq!(parse_local_intent("ouvre smartub"), LocalIntent::LaunchApp("org.smarttube.stable"));
+        assert_eq!(parse_local_intent("jelifin"), LocalIntent::LaunchApp("org.jellyfin.androidtv"));
+        assert_eq!(parse_local_intent("mode cinma"), LocalIntent::Ritual("cinema"));
+        assert_eq!(parse_local_intent("bonjour tout le monde"), LocalIntent::Unknown);
+    }
+
+    #[test]
+    fn levenshtein_distance_edge_cases() {
+        assert_eq!(levenshtein_distance("", ""), 0);
+        assert_eq!(levenshtein_distance("abc", ""), 3);
+        assert_eq!(levenshtein_distance("", "xyz"), 3);
+        assert_eq!(levenshtein_distance("netflix", "netflix"), 0);
+        assert_eq!(levenshtein_distance("kodi", "kody"), 1);
+    }
+
+    #[test]
+    fn sleep_and_volume_clamp_extreme_values() {
+        assert_eq!(parse_local_intent("veille 999"), LocalIntent::SleepMinutes(240));
+        assert_eq!(parse_local_intent("veille stop"), LocalIntent::SleepMinutes(0));
+        assert_eq!(parse_local_intent("volume 150"), LocalIntent::VolumePct(100));
+        assert_eq!(parse_local_intent(""), LocalIntent::Unknown);
     }
 }

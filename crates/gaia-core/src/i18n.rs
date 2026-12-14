@@ -172,6 +172,115 @@ pub const fn tr(lang: Lang, key: TextKey) -> &'static str {
     }
 }
 
+/// Dictionnaire JSON complet (`data-i18n`) pour la télécommande WebRemote (`GET /api/i18n?lang=fr|en`, Lot 13.12).
+pub fn web_dictionary_json(lang: Lang) -> String {
+    let entries: &[(&str, &str)] = match lang {
+        Lang::Fr => &[
+            ("nav_remote", "Télécommande"),
+            ("nav_media", "Médias & Jeux"),
+            ("nav_system", "Système"),
+            ("sec_controls", "Contrôles rapides"),
+            ("sec_dpad", "Pavé directionnel"),
+            ("sec_volume", "Volume & Audio"),
+            ("sec_scenes", "Scènes & Ambiances"),
+            ("sec_theme", "Thème visuel & Veille"),
+            ("sec_apps", "Applications TV"),
+            ("sec_games", "Hub Jeux & Rétro"),
+            ("sec_airplay", "AirPlay, Calibration & Kiosque"),
+            ("sec_queue", "File de lecture LAN"),
+            ("sec_sleep", "Minuterie Veille"),
+            ("sec_vpn", "VPN WireGuard"),
+            ("sec_ha", "Home Assistant & Domotique"),
+            ("sec_telemetry", "Télémétrie (10 min)"),
+            ("btn_home", "Accueil"),
+            ("btn_back", "Retour"),
+            ("btn_ok", "OK"),
+            ("btn_refresh", "Actualiser"),
+            ("btn_stop_airplay", "Stop AirPlay"),
+            ("btn_export", "Exporter Config"),
+            ("btn_import", "Importer Config"),
+            ("btn_drop", "Déposer"),
+            ("btn_scan_dlna", "Scanner LAN DLNA"),
+            ("btn_clear", "Vider"),
+            ("tile_calendar", tr(Lang::Fr, TextKey::TileCalendar)),
+            ("tile_weather", tr(Lang::Fr, TextKey::TileWeather)),
+            ("tile_videos", tr(Lang::Fr, TextKey::TileVideos)),
+            ("tile_games", tr(Lang::Fr, TextKey::TileGames)),
+            ("tile_tv_inputs", tr(Lang::Fr, TextKey::TileTvInputs)),
+            ("tile_settings", tr(Lang::Fr, TextKey::TileSettings)),
+            ("tile_photos", tr(Lang::Fr, TextKey::TilePhotos)),
+            ("home_online", tr(Lang::Fr, TextKey::HomeOnline)),
+            ("home_offline", tr(Lang::Fr, TextKey::HomeOffline)),
+            ("settings_lang", tr(Lang::Fr, TextKey::SettingsLang)),
+            ("settings_hdmi", tr(Lang::Fr, TextKey::SettingsHdmiBrand)),
+        ],
+        Lang::En => &[
+            ("nav_remote", "Remote"),
+            ("nav_media", "Media & Games"),
+            ("nav_system", "System"),
+            ("sec_controls", "Quick Controls"),
+            ("sec_dpad", "D-Pad Navigation"),
+            ("sec_volume", "Volume & Audio"),
+            ("sec_scenes", "Scenes & Ambiance"),
+            ("sec_theme", "Visual Theme & Screensaver"),
+            ("sec_apps", "TV Applications"),
+            ("sec_games", "Games & Retro Hub"),
+            ("sec_airplay", "AirPlay, Calibration & Kiosk"),
+            ("sec_queue", "LAN Playback Queue"),
+            ("sec_sleep", "Sleep Timer"),
+            ("sec_vpn", "WireGuard VPN"),
+            ("sec_ha", "Home Assistant & Smart Home"),
+            ("sec_telemetry", "Telemetry (10 min)"),
+            ("btn_home", "Home"),
+            ("btn_back", "Back"),
+            ("btn_ok", "OK"),
+            ("btn_refresh", "Refresh"),
+            ("btn_stop_airplay", "Stop AirPlay"),
+            ("btn_export", "Export Config"),
+            ("btn_import", "Import Config"),
+            ("btn_drop", "Drop"),
+            ("btn_scan_dlna", "Scan LAN DLNA"),
+            ("btn_clear", "Clear"),
+            ("tile_calendar", tr(Lang::En, TextKey::TileCalendar)),
+            ("tile_weather", tr(Lang::En, TextKey::TileWeather)),
+            ("tile_videos", tr(Lang::En, TextKey::TileVideos)),
+            ("tile_games", tr(Lang::En, TextKey::TileGames)),
+            ("tile_tv_inputs", tr(Lang::En, TextKey::TileTvInputs)),
+            ("tile_settings", tr(Lang::En, TextKey::TileSettings)),
+            ("tile_photos", tr(Lang::En, TextKey::TilePhotos)),
+            ("home_online", tr(Lang::En, TextKey::HomeOnline)),
+            ("home_offline", tr(Lang::En, TextKey::HomeOffline)),
+            ("settings_lang", tr(Lang::En, TextKey::SettingsLang)),
+            ("settings_hdmi", tr(Lang::En, TextKey::SettingsHdmiBrand)),
+        ],
+    };
+
+    let mut out = String::with_capacity(1400);
+    out.push_str("{\"lang\":\"");
+    out.push_str(lang.code());
+    out.push_str("\",\"label\":\"");
+    out.push_str(lang.label());
+    out.push_str("\",\"keys\":{");
+    for (i, (k, v)) in entries.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push('"');
+        out.push_str(k);
+        out.push_str("\":\"");
+        for ch in v.chars() {
+            match ch {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                _ => out.push(ch),
+            }
+        }
+        out.push('"');
+    }
+    out.push_str("}}");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,5 +308,18 @@ mod tests {
         assert_eq!(tr(Lang::En, TextKey::HomeAppointments), "Events");
         assert_eq!(tr(Lang::Fr, TextKey::HomeOnline), "Connecté");
         assert_eq!(tr(Lang::En, TextKey::HomeOnline), "Online");
+    }
+
+    #[test]
+    fn web_dictionary_json_provides_complete_fr_and_en_keys() {
+        let fr = web_dictionary_json(Lang::Fr);
+        let en = web_dictionary_json(Lang::En);
+        assert!(fr.contains("\"lang\":\"fr\""));
+        assert!(en.contains("\"lang\":\"en\""));
+        assert!(fr.contains("\"sec_telemetry\":\"Télémétrie (10 min)\""));
+        assert!(en.contains("\"sec_telemetry\":\"Telemetry (10 min)\""));
+        assert!(en.contains("\"btn_home\":\"Home\""));
+        assert!(en.contains("\"tile_settings\":\"SETTINGS\""));
+        assert_ne!(fr, en);
     }
 }

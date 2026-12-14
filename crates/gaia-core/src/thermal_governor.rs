@@ -204,6 +204,126 @@ impl ThermalGovernor {
     }
 }
 
+/// Capacité de l'historique télémétrie glissant : 600 échantillons (10 min à 1 Hz, Lot 13.19).
+pub const TELEMETRY_HISTORY_CAP: usize = 600;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TelemetrySample {
+    /// Température SoC en dixièmes de °C (ex. 524 = 52.4 °C).
+    pub temp_c_x10: i16,
+    /// Temps de frame en dixièmes de ms (ex. 166 = 16.6 ms).
+    pub frame_ms_x10: u16,
+    /// Palier thermique (`0..=3`).
+    pub tier: u8,
+    /// Mode Eco-VRAM auto (`stutter_guard`).
+    pub eco_vram: bool,
+}
+
+/// Tampon circulaire fixe de 600 échantillons (10 min à 1 Hz) pour `/api/telemetry`.
+pub struct TelemetryHistory {
+    samples: [TelemetrySample; TELEMETRY_HISTORY_CAP],
+    head: usize,
+    len: usize,
+}
+
+impl Default for TelemetryHistory {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TelemetryHistory {
+    pub const fn new() -> Self {
+        Self {
+            samples: [TelemetrySample {
+                temp_c_x10: 0,
+                frame_ms_x10: 0,
+                tier: 0,
+                eco_vram: false,
+            }; TELEMETRY_HISTORY_CAP],
+            head: 0,
+            len: 0,
+        }
+    }
+
+    pub fn push(&mut self, temp_c: f32, frame_ms: f32, tier: ThermalTier, eco_vram: bool) {
+        let sample = TelemetrySample {
+            temp_c_x10: (temp_c.clamp(-50.0, 150.0) * 10.0).round() as i16,
+            frame_ms_x10: (frame_ms.clamp(0.0, 999.9) * 10.0).round() as u16,
+            tier: tier as u8,
+            eco_vram,
+        };
+        self.samples[self.head] = sample;
+        self.head = (self.head + 1) % TELEMETRY_HISTORY_CAP;
+        if self.len < TELEMETRY_HISTORY_CAP {
+            self.len += 1;
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Retourne les échantillons ordonnés du plus ancien au plus récent.
+    pub fn ordered_samples(&self) -> Vec<TelemetrySample> {
+        let mut out = Vec::with_capacity(self.len);
+        let start = if self.len == TELEMETRY_HISTORY_CAP { self.head } else { 0 };
+        for i in 0..self.len {
+            out.push(self.samples[(start + i) % TELEMETRY_HISTORY_CAP]);
+        }
+        out
+    }
+
+    /// Sérialise les `max_points` derniers échantillons en JSON compact pour `/api/telemetry`.
+    pub fn to_json(&self, max_points: usize) -> String {
+        let ordered = self.ordered_samples();
+        let take_n = max_points.clamp(1, TELEMETRY_HISTORY_CAP).min(ordered.len());
+        let slice = &ordered[ordered.len() - take_n..];
+        let mut out = String::with_capacity(slice.len() * 24 + 64);
+        out.push_str("{\"capacity\":");
+        out.push_str(&TELEMETRY_HISTORY_CAP.to_string());
+        out.push_str(",\"count\":");
+        out.push_str(&self.len.to_string());
+        out.push_str(",\"samples\":[");
+        for (i, s) in slice.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "[{:.1},{:.1},{},{}]",
+                s.temp_c_x10 as f32 / 10.0,
+                s.frame_ms_x10 as f32 / 10.0,
+                s.tier,
+                u8::from(s.eco_vram)
+            ));
+        }
+        out.push_str("]}");
+        out
+    }
+}
+
+static GLOBAL_TELEMETRY_HISTORY: std::sync::OnceLock<std::sync::Mutex<TelemetryHistory>> =
+    std::sync::OnceLock::new();
+
+fn global_history_lock() -> &'static std::sync::Mutex<TelemetryHistory> {
+    GLOBAL_TELEMETRY_HISTORY.get_or_init(|| std::sync::Mutex::new(TelemetryHistory::new()))
+}
+
+/// Enregistre un échantillon global (appelé à 1 Hz par la boucle de télémétrie/SSE).
+pub fn record_global_telemetry(temp_c: f32, frame_ms: f32, tier: ThermalTier, eco_vram: bool) {
+    let mut g = global_history_lock().lock().unwrap_or_else(|e| e.into_inner());
+    g.push(temp_c, frame_ms, tier, eco_vram);
+}
+
+pub fn global_telemetry_history_json(max_points: usize) -> String {
+    let g = global_history_lock().lock().unwrap_or_else(|e| e.into_inner());
+    g.to_json(max_points)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,5 +384,49 @@ mod tests {
             assert!(w[0].quality_factor() > w[1].quality_factor());
             assert!(w[0].fbm_octaves() >= w[1].fbm_octaves());
         }
+    }
+
+    #[test]
+    fn test_telemetry_history_600_ring_wraparound_and_json() {
+        let mut hist = TelemetryHistory::new();
+        assert!(hist.is_empty());
+        for i in 0..650usize {
+            let temp = 40.0 + (i % 30) as f32;
+            let frame_ms = 16.0 + (i % 5) as f32;
+            let tier = if temp >= 65.0 { ThermalTier::EcoMode } else { ThermalTier::HighQuality };
+            hist.push(temp, frame_ms, tier, i % 10 == 0);
+        }
+        assert_eq!(hist.len(), TELEMETRY_HISTORY_CAP);
+        let ordered = hist.ordered_samples();
+        assert_eq!(ordered.len(), 600);
+        // Premier élément conservé = i = 50 -> temp = 40 + 20 = 60.0°C (600)
+        assert_eq!(ordered[0].temp_c_x10, 600);
+        // Dernier élément = i = 649 -> 649 % 30 = 19 -> 59.0°C (590)
+        assert_eq!(ordered[599].temp_c_x10, 590);
+
+        let json = hist.to_json(120);
+        assert!(json.contains("\"capacity\":600"));
+        assert!(json.contains("\"count\":600"));
+        assert!(json.contains("[59.0,20.0,0,0]"));
+    }
+
+    #[test]
+    fn test_global_telemetry_history_record_and_export() {
+        record_global_telemetry(47.5, 16.6, ThermalTier::HighQuality, false);
+        let j = global_telemetry_history_json(10);
+        assert!(j.contains("\"capacity\":600"));
+        assert!(j.contains("47.5"));
+    }
+
+    #[test]
+    fn test_emergency_tier_triggers_alert_and_recovers_with_hysteresis() {
+        let mut gov = ThermalGovernor::default();
+        assert!(!ThermalTier::EcoMode.should_alert());
+        assert!(ThermalTier::Emergency.should_alert());
+        for i in 0..45u64 {
+            gov.update(76.0, i * 120);
+        }
+        assert_eq!(gov.current_tier, ThermalTier::Emergency);
+        assert_eq!(gov.current_tier.icon_char(), '!');
     }
 }

@@ -2,7 +2,14 @@
 //! Scanne les paires `.state` + `.state.png` (max 6 entrées) pour reprise rapide.
 
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveStateError {
+    InvalidFilename,
+    NotFound,
+    Io(String),
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SaveStateEntry {
@@ -11,11 +18,31 @@ pub struct SaveStateEntry {
     pub thumb_path: Option<String>,
 }
 
-pub fn scan_save_states_in_dir(dir: &Path) -> Vec<SaveStateEntry> {
+/// Résolveur anti-traversal réutilisable (Lot 13.9 / 13.20) : interdit `..`, `/`, `\`, `\0`
+/// et vérifie que le chemin canonique reste strictement sous `base_dir` si la cible existe.
+pub fn resolve_safe_child_path(base_dir: &Path, filename: &str) -> Result<PathBuf, SaveStateError> {
+    if filename.is_empty()
+        || filename.contains("..")
+        || filename.contains('/')
+        || filename.contains('\\')
+        || filename.contains('\0')
+    {
+        return Err(SaveStateError::InvalidFilename);
+    }
+    let cand = base_dir.join(filename);
+    if cand.exists() {
+        if let (Ok(canon_base), Ok(canon_cand)) = (base_dir.canonicalize(), cand.canonicalize()) {
+            if !canon_cand.starts_with(&canon_base) {
+                return Err(SaveStateError::InvalidFilename);
+            }
+        }
+    }
+    Ok(cand)
+}
+
+pub fn scan_save_states_checked(dir: &Path) -> Result<Vec<SaveStateEntry>, SaveStateError> {
+    let rd = std::fs::read_dir(dir).map_err(|e| SaveStateError::Io(e.to_string()))?;
     let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return out;
-    };
     for ent in rd.flatten() {
         let p = ent.path();
         if !p.is_file() {
@@ -26,7 +53,7 @@ pub fn scan_save_states_in_dir(dir: &Path) -> Vec<SaveStateEntry> {
             continue;
         }
         let is_state = name.ends_with(".state")
-            || name.contains(".state") && !name.ends_with(".bak");
+            || (name.contains(".state") && !name.ends_with(".bak"));
         if !is_state {
             continue;
         }
@@ -50,7 +77,11 @@ pub fn scan_save_states_in_dir(dir: &Path) -> Vec<SaveStateEntry> {
             break;
         }
     }
-    out
+    Ok(out)
+}
+
+pub fn scan_save_states_in_dir(dir: &Path) -> Vec<SaveStateEntry> {
+    scan_save_states_checked(dir).unwrap_or_default()
 }
 
 pub fn scan_default_retroarch_saves() -> Vec<SaveStateEntry> {
@@ -70,25 +101,23 @@ pub fn scan_default_retroarch_saves() -> Vec<SaveStateEntry> {
     all
 }
 
-pub fn resolve_save_thumbnail_in_dir(dir: &Path, filename: &str) -> Option<std::path::PathBuf> {
-    if filename.is_empty()
-        || filename.contains("..")
-        || filename.contains('/')
-        || filename.contains('\\')
-        || filename.contains('\0')
-        || !filename.to_ascii_lowercase().ends_with(".png")
-    {
-        return None;
+pub fn resolve_save_thumbnail_checked(dir: &Path, filename: &str) -> Result<PathBuf, SaveStateError> {
+    if !filename.to_ascii_lowercase().ends_with(".png") {
+        return Err(SaveStateError::InvalidFilename);
     }
-    let cand = dir.join(filename);
+    let cand = resolve_safe_child_path(dir, filename)?;
     if cand.is_file() {
-        Some(cand)
+        Ok(cand)
     } else {
-        None
+        Err(SaveStateError::NotFound)
     }
 }
 
-pub fn resolve_default_save_thumbnail(filename: &str) -> Option<std::path::PathBuf> {
+pub fn resolve_save_thumbnail_in_dir(dir: &Path, filename: &str) -> Option<PathBuf> {
+    resolve_save_thumbnail_checked(dir, filename).ok()
+}
+
+pub fn resolve_default_save_thumbnail(filename: &str) -> Option<PathBuf> {
     const DIRS: [&str; 3] = [
         "/sdcard/RetroArch/states",
         "/storage/emulated/0/RetroArch/states",
@@ -125,40 +154,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pairs_state_and_png_thumbnail() {
+    fn pairs_state_and_png_thumbnail() -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join("gaia_s3_3_states_test");
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("Super_Mario_World.state"), b"STATE").unwrap();
-        std::fs::write(dir.join("Super_Mario_World.state.png"), b"PNG").unwrap();
-        std::fs::write(dir.join("Doom_64.state1"), b"STATE1").unwrap();
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("Super_Mario_World.state"), b"STATE")?;
+        std::fs::write(dir.join("Super_Mario_World.state.png"), b"PNG")?;
+        std::fs::write(dir.join("Doom_64.state1"), b"STATE1")?;
 
-        let res = scan_save_states_in_dir(&dir);
+        let res = scan_save_states_checked(&dir).map_err(|e| format!("{e:?}"))?;
         assert_eq!(res.len(), 2);
-        let smw = res.iter().find(|x| x.title == "Super Mario World").unwrap();
+        let smw = res
+            .iter()
+            .find(|x| x.title == "Super Mario World")
+            .ok_or("Super Mario World missing")?;
         assert!(smw.thumb_path.is_some());
         let json = save_states_json(&res);
         assert!(json.contains("Super Mario World"));
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 
     #[test]
-    fn thumbnail_resolver_blocks_traversal_and_reads_png() {
+    fn thumbnail_resolver_blocks_traversal_and_reads_png() -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join("gaia_s3_3_thumb_resolver_test");
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("Super_Mario_World.state"), b"STATE").unwrap();
-        std::fs::write(dir.join("Super_Mario_World.state.png"), b"PNG").unwrap();
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("Super_Mario_World.state"), b"STATE")?;
+        std::fs::write(dir.join("Super_Mario_World.state.png"), b"PNG")?;
 
-        assert!(resolve_save_thumbnail_in_dir(&dir, "../secret.png").is_none());
-        assert!(resolve_save_thumbnail_in_dir(&dir, "a/b.png").is_none());
-        assert!(resolve_save_thumbnail_in_dir(&dir, "a\\b.png").is_none());
-        assert!(resolve_save_thumbnail_in_dir(&dir, "Super_Mario_World.state").is_none());
-        assert!(resolve_save_thumbnail_in_dir(&dir, "").is_none());
+        assert_eq!(
+            resolve_save_thumbnail_checked(&dir, "../secret.png"),
+            Err(SaveStateError::InvalidFilename)
+        );
+        assert_eq!(
+            resolve_save_thumbnail_checked(&dir, "a/b.png"),
+            Err(SaveStateError::InvalidFilename)
+        );
+        assert_eq!(
+            resolve_save_thumbnail_checked(&dir, "a\\b.png"),
+            Err(SaveStateError::InvalidFilename)
+        );
+        assert_eq!(
+            resolve_save_thumbnail_checked(&dir, "Super_Mario_World.state"),
+            Err(SaveStateError::InvalidFilename)
+        );
+        assert_eq!(
+            resolve_save_thumbnail_checked(&dir, "missing.png"),
+            Err(SaveStateError::NotFound)
+        );
 
-        let ok = resolve_save_thumbnail_in_dir(&dir, "Super_Mario_World.state.png");
-        assert_eq!(ok, Some(dir.join("Super_Mario_World.state.png")));
+        let ok = resolve_save_thumbnail_checked(&dir, "Super_Mario_World.state.png")
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(ok, dir.join("Super_Mario_World.state.png"));
 
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

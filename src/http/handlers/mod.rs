@@ -28,7 +28,7 @@ pub fn dispatch(
 ) -> DispatchOutcome {
     let resp = match route.id {
         // Pages HTML & PWA
-        RouteId::HomeHtml => nav::handle_home_html(tv_ip),
+        RouteId::HomeHtml => nav::handle_home_html(req, tv_ip),
         RouteId::ManifestWebmanifest => system::handle_manifest(),
         RouteId::GamepadHtml => system::handle_gamepad_html(),
         RouteId::DiagHtml => system::handle_diag_html(),
@@ -204,6 +204,7 @@ pub fn dispatch(
         RouteId::ApiSceneMacro => system::handle_scene_macro(req),
         RouteId::ApiModulePrefsGet => system::handle_module_prefs_get(),
         RouteId::ApiModulePrefsSet => system::handle_module_prefs_set(req),
+        RouteId::ApiI18n => system::handle_i18n(req),
     };
     DispatchOutcome::Respond(resp)
 }

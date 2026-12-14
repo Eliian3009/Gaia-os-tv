@@ -145,3 +145,33 @@ pub unsafe fn load_or_compile_cached_program(
 
     prog
 }
+
+/// Construit le nom de fichier de cache binaire déterministe pour `(cache_name, vs, fs, renderer, version)`.
+pub fn shader_cache_filename(
+    cache_name: &str,
+    vs_src: &str,
+    fs_src: &str,
+    gl_renderer: &str,
+    gl_version: &str,
+) -> String {
+    let hash = fnv1a_hash(vs_src, fs_src, gl_renderer, gl_version);
+    format!("{}_{:016x}.bin", cache_name, hash)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_cache_key_changes_with_driver_or_source_and_ram_lock_toggles() {
+        let a = shader_cache_filename("bento", "vs", "fs", "PowerVR Rogue GE8300", "OpenGL ES 3.2");
+        let b = shader_cache_filename("bento", "vs", "fs", "PowerVR BXE-4-32", "OpenGL ES 3.2");
+        assert_ne!(a, b);
+        assert!(a.starts_with("bento_") && a.ends_with(".bin"));
+
+        set_ram_only_lock(true);
+        assert!(is_ram_only_lock());
+        set_ram_only_lock(false);
+        assert!(!is_ram_only_lock());
+    }
+}

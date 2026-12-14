@@ -972,4 +972,163 @@ void main() {
 }
 "#;
 
+/// Liste blanche stricte d'hôtes RSS/Atom autorisés pour le flux optionnel (Lot 13.6).
+pub const RSS_ALLOWED_HOSTS: &[&str] = &[
+    "ici.radio-canada.ca",
+    "feeds.bbci.co.uk",
+    "www.lemonde.fr",
+    "www.nasa.gov",
+    "rss.cbc.ca",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RssHeadline {
+    pub title: String,
+    pub summary: String,
+}
+
+/// Vérifie qu'une URL RSS est en HTTPS et appartient à la liste blanche locale.
+pub fn is_allowed_rss_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let Some(rest) = trimmed.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    RSS_ALLOWED_HOSTS.iter().any(|&allowed| host == allowed)
+}
+
+fn strip_cdata_and_entities(raw: &str) -> String {
+    let inner = raw
+        .trim()
+        .strip_prefix("<![CDATA[")
+        .and_then(|s| s.strip_suffix("]]>"))
+        .unwrap_or(raw.trim());
+    inner
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .trim()
+        .to_string()
+}
+
+fn extract_xml_tag(block: &str, tag: &str) -> Option<String> {
+    let open_prefix = format!("<{}", tag);
+    let close = format!("</{}>", tag);
+    let start_tag = block.find(&open_prefix)?;
+    let gt = block[start_tag..].find('>')? + start_tag + 1;
+    let end_tag = block[gt..].find(&close)? + gt;
+    Some(strip_cdata_and_entities(&block[gt..end_tag]))
+}
+
+/// Parse un flux RSS 2.0 (`<item>`) ou Atom (`<entry>`) en mémoire ; 0 dépendance externe (Lot 13.6).
+pub fn parse_rss_or_atom(xml: &str, max_items: usize) -> Vec<RssHeadline> {
+    let cap = max_items.clamp(1, 32);
+    let mut out = Vec::new();
+    for (open, close, desc_tag) in [
+        ("<item", "</item>", "description"),
+        ("<entry", "</entry>", "summary"),
+    ] {
+        let mut rest = xml;
+        while let Some(pos) = rest.find(open) {
+            let Some(end_rel) = rest[pos..].find(close) else {
+                break;
+            };
+            let block = &rest[pos..pos + end_rel + close.len()];
+            if let Some(title) = extract_xml_tag(block, "title") {
+                if !title.is_empty() {
+                    let summary = extract_xml_tag(block, desc_tag).unwrap_or_default();
+                    out.push(RssHeadline { title, summary });
+                    if out.len() >= cap {
+                        return out;
+                    }
+                }
+            }
+            rest = &rest[pos + end_rel + close.len()..];
+        }
+        if !out.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+/// Retourne les titres RSS s'ils sont valides, sinon repli automatique vers le corpus local `CHALK_NEWS_45`.
+pub fn headlines_with_local_fallback(rss_xml: Option<&str>, max_items: usize) -> Vec<RssHeadline> {
+    if let Some(xml) = rss_xml {
+        let parsed = parse_rss_or_atom(xml, max_items);
+        if !parsed.is_empty() {
+            return parsed;
+        }
+    }
+    CHALK_NEWS_45
+        .iter()
+        .take(max_items.clamp(1, CHALK_NEWS_45.len()))
+        .map(|it| RssHeadline {
+            title: it.headline.to_string(),
+            summary: it.summary.to_string(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod rss_tests {
+    use super::*;
+
+    #[test]
+    fn rss_whitelist_and_parser_with_local_corpus_fallback() {
+        assert!(is_allowed_rss_url("https://ici.radio-canada.ca/rss/4159"));
+        assert!(is_allowed_rss_url("https://www.nasa.gov/rss/dyn/breaking_news.rss"));
+        assert!(!is_allowed_rss_url("http://ici.radio-canada.ca/rss/4159"));
+        assert!(!is_allowed_rss_url("https://evil.example.com/feed.xml"));
+
+        let rss = r#"<rss><channel>
+            <item><title><![CDATA[Québec & Science : Aurores boréales]]></title><description>Observation ce soir.</description></item>
+            <item><title>Mission Artemis</title><description>Préparation lunaire.</description></item>
+        </channel></rss>"#;
+        let items = headlines_with_local_fallback(Some(rss), 5);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].title, "Québec & Science : Aurores boréales");
+        assert_eq!(items[1].summary, "Préparation lunaire.");
+
+        // Repli corpus local si RSS absent ou vide
+        let fb = headlines_with_local_fallback(None, 3);
+        assert_eq!(fb.len(), 3);
+        assert_eq!(fb[0].title, CHALK_NEWS_45[0].headline);
+    }
+
+    #[test]
+    fn parses_atom_entries_and_unescapes_html_entities() {
+        let atom = r#"<feed><entry><title>Eau &amp; &quot;Énergie&quot;</title><summary>Détail &lt;ok&gt;</summary></entry></feed>"#;
+        let items = parse_rss_or_atom(atom, 4);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Eau & \"Énergie\"");
+        assert_eq!(items[0].summary, "Détail <ok>");
+    }
+
+    #[test]
+    fn chalkboard_screensaver_navigation_and_back_flow() {
+        let mut st = ChalkboardScreensaverState::default();
+        st.open();
+        assert!(st.active);
+        let first_continent = st.current_item().continent;
+        st.jump_continent(1);
+        assert_ne!(st.current_item().continent, first_continent);
+        st.toggle_detail();
+        assert!(st.detail_open);
+        assert!(st.sync_hud_lines());
+        assert!(st.top_line_cache.contains("[CRAIE-FICHE]"));
+        assert!(st.handle_back());
+        assert!(!st.detail_open && st.active);
+        assert!(st.handle_back());
+        assert!(!st.active);
+    }
+}
+
 

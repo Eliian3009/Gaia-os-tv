@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn test_binaural_silent_when_inactive() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut state = BinauralState::default();
         let mut buf = [0.0f32; 256];
 
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn test_binaural_produces_bounded_signal() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut state = BinauralState::default();
         let mut buf = [0.0f32; 4096];
 
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn test_all_modes_produce_different_patterns() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let modes = [BinauralMode::Alpha, BinauralMode::Theta, BinauralMode::Delta, BinauralMode::Focus];
         let mut rms_values = [0.0f32; 4];
 

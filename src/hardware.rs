@@ -140,3 +140,63 @@ pub fn get_storage_quota_summary() -> (u64, u64, bool) {
     let ok = used <= STORAGE_QUOTA_BYTES;
     (used, STORAGE_QUOTA_BYTES, ok)
 }
+
+/// Parse une lecture `/sys/class/thermal/thermal_zone*/temp` (millidegrés ou °C, Lot 13.7).
+pub fn parse_thermal_temp_str(raw: &str) -> Option<f32> {
+    let v = raw.trim().parse::<f32>().ok()?;
+    Some(if v > 200.0 { v * 0.001 } else { v })
+}
+
+/// Parse `MemAvailable:` (ou `MemFree:`) depuis le contenu texte de `/proc/meminfo` (en Mo, Lot 13.7).
+pub fn parse_meminfo_available_mb(meminfo: &str) -> Option<u32> {
+    for prefix in ["MemAvailable:", "MemFree:"] {
+        for line in meminfo.lines() {
+            if let Some(rest) = line.strip_prefix(prefix) {
+                if let Some(kb) = rest.split_whitespace().next().and_then(|v| v.parse::<u32>().ok()) {
+                    return Some(kb / 1024);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Parse `VmRSS:` (en Ko) depuis `/proc/self/status` (Lot 13.7).
+pub fn parse_proc_status_vmrss_kb(status_txt: &str) -> Option<u32> {
+    status_txt
+        .lines()
+        .find(|l| l.starts_with("VmRSS:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|v| v.parse::<u32>().ok())
+}
+
+#[cfg(test)]
+mod fixture_tests {
+    use super::*;
+
+    #[test]
+    fn parses_proc_and_sys_fixtures_accurately() {
+        let thermal = include_str!("../tests/fixtures/thermal_zone0_temp.txt");
+        assert!((parse_thermal_temp_str(thermal).expect("temp") - 48.5).abs() < 1e-3);
+        assert!((parse_thermal_temp_str("51.2\n").expect("degC") - 51.2).abs() < 1e-3);
+
+        let meminfo = include_str!("../tests/fixtures/proc_meminfo.txt");
+        assert_eq!(parse_meminfo_available_mb(meminfo), Some(794_624 / 1024));
+
+        let status = include_str!("../tests/fixtures/proc_self_status.txt");
+        assert_eq!(parse_proc_status_vmrss_kb(status), Some(104_128));
+    }
+
+    #[test]
+    fn diag_ring_buffer_wraps_cleanly_and_meminfo_falls_back_to_memfree() {
+        let mut ring = DiagnosticRingBuffer::new();
+        for i in 0..40 {
+            ring.push(&format!("event-{}", i));
+        }
+        assert_eq!(ring.count, DIAG_RING_CAPACITY);
+        assert_eq!(ring.head, 40 % DIAG_RING_CAPACITY);
+
+        assert_eq!(parse_meminfo_available_mb("MemTotal: 1024000 kB\nMemFree: 262144 kB\n"), Some(256));
+        assert_eq!(parse_thermal_temp_str("invalid"), None);
+    }
+}

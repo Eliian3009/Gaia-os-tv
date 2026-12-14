@@ -8,7 +8,99 @@ pub const TEX_WIDTH: usize = 128;
 pub const TEX_HEIGHT: usize = 128;
 pub const MAX_TEX_LAYERS: usize = 64;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WadError {
+    Io(String),
+    TruncatedHeader,
+    BadMagic,
+    InvalidLumpCount(usize),
+    DirectoryOutOfBounds,
+    LumpOutOfBounds(String),
+}
+
+fn read_u32_le(slice: &[u8], offset: usize) -> Option<u32> {
+    let b = slice.get(offset..offset + 4)?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Valide intégralement l'en-tête IWAD/PWAD et la table des lumps en mémoire (0 `unwrap`, Lot 13.3).
+pub fn validate_wad_bytes(data: &[u8]) -> Result<Vec<LumpEntry>, WadError> {
+    if data.len() < 12 {
+        return Err(WadError::TruncatedHeader);
+    }
+    if &data[0..4] != b"IWAD" && &data[0..4] != b"PWAD" {
+        return Err(WadError::BadMagic);
+    }
+    let num_lumps = read_u32_le(data, 4).ok_or(WadError::TruncatedHeader)? as usize;
+    let dir_offset = read_u32_le(data, 8).ok_or(WadError::TruncatedHeader)? as usize;
+    if num_lumps == 0 || num_lumps > 16384 {
+        return Err(WadError::InvalidLumpCount(num_lumps));
+    }
+    let dir_len = num_lumps.checked_mul(16).ok_or(WadError::DirectoryOutOfBounds)?;
+    let dir_end = dir_offset.checked_add(dir_len).ok_or(WadError::DirectoryOutOfBounds)?;
+    if dir_end > data.len() {
+        return Err(WadError::DirectoryOutOfBounds);
+    }
+    let mut entries = Vec::with_capacity(num_lumps);
+    for i in 0..num_lumps {
+        let base = dir_offset + i * 16;
+        let offset = read_u32_le(data, base).ok_or(WadError::DirectoryOutOfBounds)? as usize;
+        let size = read_u32_le(data, base + 4).ok_or(WadError::DirectoryOutOfBounds)? as usize;
+        let name_slice = &data[base + 8..base + 16];
+        let end = name_slice.iter().position(|&b| b == 0).unwrap_or(8);
+        let name = String::from_utf8_lossy(&name_slice[..end]).to_uppercase();
+        let lump_end = offset.checked_add(size).ok_or_else(|| WadError::LumpOutOfBounds(name.clone()))?;
+        if size > 0 && lump_end > data.len() {
+            return Err(WadError::LumpOutOfBounds(name));
+        }
+        entries.push(LumpEntry {
+            name,
+            offset: offset as u64,
+            size,
+        });
+    }
+    Ok(entries)
+}
+
+/// Valide un fichier WAD sur disque sans charger tout son contenu en RAM (en-tête + répertoire).
+pub fn validate_wad_file(path: &Path) -> Result<usize, WadError> {
+    let meta = std::fs::metadata(path).map_err(|e| WadError::Io(e.to_string()))?;
+    let file_len = meta.len();
+    if file_len < 12 {
+        return Err(WadError::TruncatedHeader);
+    }
+    let mut file = File::open(path).map_err(|e| WadError::Io(e.to_string()))?;
+    let mut header = [0u8; 12];
+    file.read_exact(&mut header).map_err(|_| WadError::TruncatedHeader)?;
+    if &header[0..4] != b"IWAD" && &header[0..4] != b"PWAD" {
+        return Err(WadError::BadMagic);
+    }
+    let num_lumps = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+    let dir_offset = u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as u64;
+    if num_lumps == 0 || num_lumps > 16384 {
+        return Err(WadError::InvalidLumpCount(num_lumps));
+    }
+    let dir_bytes_len = (num_lumps as u64).checked_mul(16).ok_or(WadError::DirectoryOutOfBounds)?;
+    let dir_end = dir_offset.checked_add(dir_bytes_len).ok_or(WadError::DirectoryOutOfBounds)?;
+    if dir_end > file_len {
+        return Err(WadError::DirectoryOutOfBounds);
+    }
+    file.seek(SeekFrom::Start(dir_offset)).map_err(|e| WadError::Io(e.to_string()))?;
+    let mut dir_buf = vec![0u8; dir_bytes_len as usize];
+    file.read_exact(&mut dir_buf).map_err(|_| WadError::DirectoryOutOfBounds)?;
+    for chunk in dir_buf.as_chunks::<16>().0 {
+        let off = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as u64;
+        let sz = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]) as u64;
+        if sz > 0 && off.saturating_add(sz) > file_len {
+            let end = chunk[8..16].iter().position(|&b| b == 0).unwrap_or(8);
+            let name = String::from_utf8_lossy(&chunk[8..8 + end]).to_uppercase();
+            return Err(WadError::LumpOutOfBounds(name));
+        }
+    }
+    Ok(num_lumps)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LumpEntry {
     pub name: String,
     pub offset: u64,
@@ -163,8 +255,8 @@ impl DoomWadTextureManager {
             return false;
         }
 
-        let num_lumps = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
-        let dir_offset = u32::from_le_bytes(header[8..12].try_into().unwrap()) as u64;
+        let num_lumps = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        let dir_offset = u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as u64;
         if num_lumps == 0 || num_lumps > 16384 {
             return false;
         }
@@ -181,8 +273,8 @@ impl DoomWadTextureManager {
         let mut lump_map: HashMap<String, usize> = HashMap::with_capacity(num_lumps);
 
         for (idx, chunk) in dir_bytes.as_chunks::<16>().0.iter().enumerate() {
-            let offset = u32::from_le_bytes(chunk[0..4].try_into().unwrap()) as u64;
-            let size = u32::from_le_bytes(chunk[4..8].try_into().unwrap()) as usize;
+            let offset = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as u64;
+            let size = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]) as usize;
             let end = chunk[8..16].iter().position(|&b| b == 0).unwrap_or(8);
             let name = String::from_utf8_lossy(&chunk[8..8 + end]).to_uppercase();
             lump_map.insert(name.clone(), idx);
@@ -249,7 +341,7 @@ impl DoomWadTextureManager {
         if pnames_bytes.len() < 4 {
             return Vec::new();
         }
-        let num_names = u32::from_le_bytes(pnames_bytes[0..4].try_into().unwrap()) as usize;
+        let num_names = u32::from_le_bytes([pnames_bytes[0], pnames_bytes[1], pnames_bytes[2], pnames_bytes[3]]) as usize;
         let mut names = Vec::with_capacity(num_names.min(4096));
 
         for i in 0..num_names {
@@ -268,7 +360,7 @@ impl DoomWadTextureManager {
         if tex_bytes.len() < 4 {
             return Vec::new();
         }
-        let num_textures = u32::from_le_bytes(tex_bytes[0..4].try_into().unwrap()) as usize;
+        let num_textures = u32::from_le_bytes([tex_bytes[0], tex_bytes[1], tex_bytes[2], tex_bytes[3]]) as usize;
         let mut textures = Vec::with_capacity(num_textures.min(2048));
 
         for i in 0..num_textures {
@@ -276,7 +368,12 @@ impl DoomWadTextureManager {
             if off_pos + 4 > tex_bytes.len() {
                 break;
             }
-            let tex_offset = u32::from_le_bytes(tex_bytes[off_pos..off_pos + 4].try_into().unwrap()) as usize;
+            let tex_offset = u32::from_le_bytes([
+                tex_bytes[off_pos],
+                tex_bytes[off_pos + 1],
+                tex_bytes[off_pos + 2],
+                tex_bytes[off_pos + 3],
+            ]) as usize;
             if tex_offset + 22 > tex_bytes.len() {
                 continue;
             }
@@ -387,7 +484,12 @@ impl DoomWadTextureManager {
                 continue;
             }
             let off_pos = 8 + col * 4;
-            let mut post_ofs = u32::from_le_bytes(patch[off_pos..off_pos + 4].try_into().unwrap()) as usize;
+            let mut post_ofs = u32::from_le_bytes([
+                patch[off_pos],
+                patch[off_pos + 1],
+                patch[off_pos + 2],
+                patch[off_pos + 3],
+            ]) as usize;
 
             while post_ofs < patch.len() {
                 let topdelta = patch[post_ofs];
@@ -505,5 +607,74 @@ impl DoomWadTextureManager {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncated_or_corrupt_wad_returns_error_without_panic() {
+        assert_eq!(validate_wad_bytes(b"IWAD"), Err(WadError::TruncatedHeader));
+        assert_eq!(validate_wad_bytes(b"NOPE01234567"), Err(WadError::BadMagic));
+
+        // En-tête IWAD annonçant 2 lumps hors limites (tronqué)
+        let mut trunc = Vec::new();
+        trunc.extend_from_slice(b"IWAD");
+        trunc.extend_from_slice(&2u32.to_le_bytes());
+        trunc.extend_from_slice(&12u32.to_le_bytes());
+        trunc.extend_from_slice(&[0u8; 8]); // < 32 octets attendus
+        assert_eq!(validate_wad_bytes(&trunc), Err(WadError::DirectoryOutOfBounds));
+
+        // WAD valide minimal (1 lump PLAYPAL de 4 octets)
+        let mut good = Vec::new();
+        good.extend_from_slice(b"IWAD");
+        good.extend_from_slice(&1u32.to_le_bytes());
+        good.extend_from_slice(&16u32.to_le_bytes());
+        good.extend_from_slice(&[1, 2, 3, 4]); // lump @ 12..16
+        good.extend_from_slice(&12u32.to_le_bytes());
+        good.extend_from_slice(&4u32.to_le_bytes());
+        good.extend_from_slice(b"PLAYPAL\0");
+        let lumps = validate_wad_bytes(&good).expect("valid minimal WAD");
+        assert_eq!(lumps.len(), 1);
+        assert_eq!(lumps[0].name, "PLAYPAL");
+    }
+
+    #[test]
+    fn validate_wad_file_detects_truncation_bad_magic_and_valid_iwad() {
+        let dir = std::env::temp_dir().join("gaia_test_wad_file_13_3");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+
+        let p_trunc = dir.join("trunc.wad");
+        std::fs::write(&p_trunc, b"IWAD\x01").expect("write trunc");
+        assert_eq!(validate_wad_file(&p_trunc), Err(WadError::TruncatedHeader));
+
+        let p_magic = dir.join("badmagic.wad");
+        std::fs::write(&p_magic, b"XXXX\x01\x00\x00\x00\x0c\x00\x00\x00").expect("write magic");
+        assert_eq!(validate_wad_file(&p_magic), Err(WadError::BadMagic));
+
+        let p_ok = dir.join("ok.wad");
+        let mut good = Vec::new();
+        good.extend_from_slice(b"IWAD");
+        good.extend_from_slice(&1u32.to_le_bytes());
+        good.extend_from_slice(&16u32.to_le_bytes());
+        good.extend_from_slice(&[9, 8, 7, 6]);
+        good.extend_from_slice(&12u32.to_le_bytes());
+        good.extend_from_slice(&4u32.to_le_bytes());
+        good.extend_from_slice(b"PLAYPAL\0");
+        std::fs::write(&p_ok, &good).expect("write ok");
+        assert_eq!(validate_wad_file(&p_ok), Ok(1));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_pnames_and_texture_defs_handle_short_buffers_without_panic() {
+        assert!(DoomWadTextureManager::parse_pnames(&[]).is_empty());
+        assert!(DoomWadTextureManager::parse_pnames(&[10, 0, 0, 0]).is_empty());
+        assert!(DoomWadTextureManager::parse_texture_definitions(&[]).is_empty());
+        assert!(DoomWadTextureManager::parse_texture_definitions(&[5, 0, 0, 0]).is_empty());
     }
 }

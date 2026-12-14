@@ -6,6 +6,113 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+/// Descripteur déclaratif d'une ConVar bornée (Lot 13.1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConvarSpec {
+    pub name: &'static str,
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+}
+
+macro_rules! define_convars {
+    ($( $variant:ident => ($name:literal, $min:expr, $max:expr, $default:expr) ),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Convar {
+            $( $variant, )+
+        }
+
+        impl Convar {
+            pub const ALL: &'static [Convar] = &[ $( Convar::$variant, )+ ];
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                match name.trim() {
+                    $( $name => Some(Convar::$variant), )+
+                    "ambilight" => Some(Convar::Ambilight),
+                    _ => None,
+                }
+            }
+
+            pub const fn spec(self) -> ConvarSpec {
+                match self {
+                    $( Convar::$variant => ConvarSpec { name: $name, min: $min, max: $max, default: $default }, )+
+                }
+            }
+
+            #[inline]
+            pub const fn name(self) -> &'static str {
+                self.spec().name
+            }
+
+            #[inline]
+            pub fn clamp(self, value: f32) -> f32 {
+                let s = self.spec();
+                if value.is_nan() { s.default } else { value.clamp(s.min, s.max) }
+            }
+
+            pub fn parse_bounded(self, raw: &str) -> Result<f32, &'static str> {
+                let t = raw.trim();
+                if t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("on") {
+                    return Ok(self.clamp(1.0));
+                }
+                if t.eq_ignore_ascii_case("false") || t.eq_ignore_ascii_case("off") {
+                    return Ok(self.clamp(0.0));
+                }
+                t.parse::<f32>()
+                    .map(|v| self.clamp(v))
+                    .map_err(|_| "valeur numérique ou booléenne invalide")
+            }
+        }
+    };
+}
+
+define_convars! {
+    Exposure      => ("gaia_exposure",     0.4,   1.6,   1.0),
+    HalfLambert   => ("gaia_halflambert",  0.0,   1.0,   0.45),
+    TargetFps     => ("gaia_target_fps",  30.0,  60.0,  60.0),
+    Music         => ("gaia_music",        0.0,   1.0,   0.0),
+    Binaural      => ("gaia_binaural",     0.0,   1.0,   0.0),
+    Drc           => ("gaia_drc",          0.0,   1.0,   0.0),
+    Eq            => ("gaia_eq",           0.0,   4.0,   0.0),
+    Breath        => ("gaia_breath",       0.0,   1.0,   0.0),
+    BreathMode    => ("gaia_breath_mode",  0.0,   1.0,   0.0),
+    Pomo          => ("gaia_pomo",         0.0,   1.0,   0.0),
+    ColorBlind    => ("gaia_colorblind",   0.0,   3.0,   0.0),
+    VirtualBass   => ("gaia_virtual_bass", 0.0,   1.0,   0.0),
+    Ducking       => ("gaia_ducking",      0.0,   1.0,   0.0),
+    ModTracker    => ("gaia_mod",          0.0,   1.0,   0.0),
+    Profile       => ("gaia_profile",      0.0,   2.0,   0.0),
+    Hdr10         => ("gaia_hdr10",        0.0,   1.0,   0.0),
+    Zen           => ("gaia_zen",          0.0,   1.0,   0.0),
+    Crt           => ("gaia_crt",          0.0,   1.0,   0.0),
+    Mire          => ("gaia_mire",         0.0,   1.0,   0.0),
+    Ambilight     => ("gaia_ambilight",    0.0,   1.0,   0.0),
+    Links         => ("gaia_links",        0.0,   1.0,   1.0),
+    AutoRules     => ("gaia_auto_rules",   0.0,   1.0,   1.0),
+    WeatherFx     => ("gaia_weather_fx",   0.0,   5.0,   0.0),
+    Blackout      => ("gaia_blackout",     0.0,   1.0,   0.0),
+    NightMode     => ("night_mode",        0.0,   1.0,   0.0),
+    AutoNight     => ("gaia_auto_night",   0.0,   1.0,   1.0),
+    Theme         => ("gaia_theme",        0.0,   2.0,   2.0),
+}
+
+/// Exporte le schéma déclaratif de toutes les ConVars (nom, min, max, défaut) en JSON.
+pub fn convar_schema_json() -> String {
+    let mut out = String::from("[");
+    for (i, c) in Convar::ALL.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let s = c.spec();
+        out.push_str(&format!(
+            "{{\"name\":\"{}\",\"min\":{},\"max\":{},\"default\":{}}}",
+            s.name, s.min, s.max, s.default
+        ));
+    }
+    out.push(']');
+    out
+}
+
 /// Exposition globale du renderer en millièmes (1000 = 1.00)
 pub static CVAR_EXPOSURE_MILLI: AtomicU32 = AtomicU32::new(1000);
 /// Intensité Half-Lambert sur le Globe 3D en millièmes (450 = 0.45)
@@ -614,5 +721,45 @@ mod tests {
         assert!(!is_kiosk_mode());
 
         set_display_calibration(Some(0.0), Some(1.18));
+    }
+
+    #[test]
+    fn test_declarative_convar_enum_bounds_and_schema_json() {
+        assert_eq!(Convar::from_name("gaia_exposure"), Some(Convar::Exposure));
+        assert_eq!(Convar::from_name("ambilight"), Some(Convar::Ambilight));
+        assert_eq!(Convar::from_name("inconnue"), None);
+
+        assert_eq!(Convar::Exposure.parse_bounded("9.9"), Ok(1.6));
+        assert_eq!(Convar::Exposure.parse_bounded("0.1"), Ok(0.4));
+        assert_eq!(Convar::Drc.parse_bounded("on"), Ok(1.0));
+        assert_eq!(Convar::Drc.parse_bounded("false"), Ok(0.0));
+        assert!(Convar::Exposure.parse_bounded("abc").is_err());
+        assert_eq!(Convar::HalfLambert.clamp(f32::NAN), 0.45);
+
+        let schema = convar_schema_json();
+        assert!(schema.contains("\"name\":\"gaia_exposure\",\"min\":0.4,\"max\":1.6"));
+        assert!(schema.contains("\"name\":\"gaia_theme\",\"min\":0,\"max\":2"));
+    }
+
+    #[test]
+    fn test_all_declared_convars_roundtrip_name_and_default_in_bounds() {
+        for &cv in Convar::ALL {
+            assert_eq!(Convar::from_name(cv.name()), Some(cv));
+            let spec = cv.spec();
+            assert!(spec.min <= spec.default && spec.default <= spec.max);
+            assert!((cv.clamp(spec.min - 100.0) - spec.min).abs() < 1e-5);
+            assert!((cv.clamp(spec.max + 100.0) - spec.max).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn test_video_preset_and_target_fps_convars() {
+        assert_eq!(apply_convar("video_preset", "cinema"), "video_preset=cinema (0.85x)");
+        assert!((get_exposure_scale() - 0.85).abs() < 0.01);
+        assert_eq!(apply_convar("video_preset", "standard"), "video_preset=standard (1.00x)");
+        assert_eq!(apply_convar("gaia_target_fps", "30"), "gaia_target_fps mis a jour");
+        assert_eq!(CVAR_TARGET_FPS.load(Ordering::Relaxed), 30);
+        assert_eq!(apply_convar("gaia_target_fps", "60"), "gaia_target_fps mis a jour");
+        assert_eq!(CVAR_TARGET_FPS.load(Ordering::Relaxed), 60);
     }
 }

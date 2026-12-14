@@ -350,7 +350,7 @@ pub struct AppShellState {
     pub context_menu_open: bool,
     pub context_menu_idx: usize,
     pub qr_url: String,
-    pub qr_matrix: [u32; 25],
+    pub qr_matrix: [u32; 29],
     pub modules90: crate::modules_90::Modules90State,
     pub washi_screensaver: bool,
     pub header_focus: Option<usize>,
@@ -405,7 +405,7 @@ impl Default for AppShellState {
             context_menu_open: false,
             context_menu_idx: 0,
             qr_url: String::new(),
-            qr_matrix: [0u32; 25],
+            qr_matrix: [0u32; 29],
             modules90: crate::modules_90::Modules90State::default(),
             washi_screensaver: true,
             header_focus: None,
@@ -436,11 +436,12 @@ impl Default for AppShellState {
 impl AppShellState {
     pub fn toggle_qr_modal(&mut self) {
         self.qr_modal_open = !self.qr_modal_open;
-        if self.qr_modal_open && self.qr_url.is_empty() {
+        if self.qr_modal_open {
             let ip = crate::qr_remote::detect_lan_ip();
-            let url = format!("http://{}:8080", ip);
-            self.qr_matrix = crate::qr_remote::encode_qr_v2_l(&url);
-            self.qr_url = url;
+            let pair_tok = gaia_core::auth_pin::issue_pairing_token();
+            let pair_url = crate::qr_remote::build_pairing_url(&ip, 8080, &pair_tok);
+            self.qr_matrix = crate::qr_remote::encode_qr_v3_l(&pair_url);
+            self.qr_url = format!("http://{}:8080", ip);
         }
     }
     pub fn trigger_solar_tour(&mut self) {
@@ -948,6 +949,10 @@ impl AppShellState {
             return;
         }
         self.last_back_press = now;
+        self.on_back_immediate();
+    }
+
+    fn on_back_immediate(&mut self) {
         self.notify_activity();
 
         if self.qr_modal_open {
@@ -969,7 +974,9 @@ impl AppShellState {
             self.focus_energy = 1.0;
             return;
         }
-        if self.folders.is_open() {
+        if self.folders.active_folder != crate::folders::ActiveFolderKind::None
+            && self.folders.transition.target > 0.5
+        {
             self.folders.close();
             self.focus_energy = 1.0;
             return;
@@ -1003,6 +1010,50 @@ impl AppShellState {
         [r.cx() / 1920.0, r.cy() / 1080.0]
         }
     }
+
+    /// Vue unifiée de l'écran actif (machine à états unique + pile retour cohérente, Lot 13.8).
+    pub fn active_screen(&self) -> Screen {
+        if self.context_menu_open {
+            Screen::ContextMenu
+        } else if self.qr_modal_open {
+            Screen::QrModal
+        } else if self.modules90.open {
+            Screen::Modules90
+        } else if self.solar.active {
+            Screen::SolarGlobe
+        } else if self.folders.active_folder != crate::folders::ActiveFolderKind::None
+            && self.folders.transition.target > 0.5
+        {
+            Screen::Folder(self.folders.active_folder)
+        } else if self.view_mode == ViewMode::ChalkboardScreensaver {
+            if self.detail_view.open {
+                Screen::Detail
+            } else {
+                Screen::Screensaver
+            }
+        } else {
+            Screen::Home
+        }
+    }
+
+    /// Dépile l'écran courant d'un niveau vers son parent logique et retourne le nouvel écran actif.
+    pub fn pop_screen(&mut self) -> Screen {
+        self.on_back_immediate();
+        self.active_screen()
+    }
+}
+
+/// Machine à états unifiée des écrans de GAIA-TV OS (Lot 13.8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Home,
+    Folder(crate::folders::ActiveFolderKind),
+    QrModal,
+    Modules90,
+    ContextMenu,
+    Screensaver,
+    Detail,
+    SolarGlobe,
 }
 
 #[cfg(test)]
@@ -1050,5 +1101,36 @@ mod tests {
         crate::generative_music::GENERATIVE_MUSIC_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::procedural_art::PROCEDURAL_ART_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::room_acoustics::DUCKING_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[test]
+    fn test_unified_screen_state_machine_dpad_sequence() {
+        let mut shell = AppShellState::default();
+        assert_eq!(shell.active_screen(), Screen::Home);
+
+        // 1. Modale QR -> Retour -> Home
+        shell.toggle_qr_modal();
+        assert_eq!(shell.active_screen(), Screen::QrModal);
+        assert_eq!(shell.pop_screen(), Screen::Home);
+
+        // 2. Modules 90 -> Retour -> Home
+        shell.modules90.open = true;
+        assert_eq!(shell.active_screen(), Screen::Modules90);
+        assert_eq!(shell.pop_screen(), Screen::Home);
+
+        // 3. Dossier Vidéos -> Retour -> Home
+        shell.folders.open(crate::folders::ActiveFolderKind::Video);
+        assert_eq!(
+            shell.active_screen(),
+            Screen::Folder(crate::folders::ActiveFolderKind::Video)
+        );
+        assert_eq!(shell.pop_screen(), Screen::Home);
+
+        // 4. Veille -> Fiche détail -> Retour -> Veille -> Retour -> Home
+        shell.view_mode = ViewMode::ChalkboardScreensaver;
+        shell.detail_view.open = true;
+        assert_eq!(shell.active_screen(), Screen::Detail);
+        assert_eq!(shell.pop_screen(), Screen::Screensaver);
+        assert_eq!(shell.pop_screen(), Screen::Home);
     }
 }

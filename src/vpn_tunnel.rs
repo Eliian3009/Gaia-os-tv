@@ -131,12 +131,97 @@ pub fn conf_path(region: VpnRegion) -> &'static str {
     }
 }
 
+/// Préfixe d'enveloppe chiffrée pour les fichiers WireGuard `.conf` sur disque (Lot 13.4).
+pub const WG_ENC_PREFIX: &str = "GAIAWG1:";
+
+pub fn is_encrypted_wg_conf(raw: &str) -> bool {
+    raw.trim_start().starts_with(WG_ENC_PREFIX)
+}
+
+fn device_wg_key_material() -> [u8; 32] {
+    let seed = std::fs::read_to_string(crate::paths::host_or_android_file("airplay_device_id.txt"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "gaia-tv-wg-local-key-v1".to_string());
+    gaia_core::auth_pin::sha256(format!("gaia-wg-keystore-v1:{}", seed).as_bytes())
+}
+
+/// Chiffre une configuration WireGuard en mémoire (flux SHA-256 CTR + tag MAC 16 o, non lisible en clair).
+pub fn seal_wg_conf_with_key(plaintext: &str, key: &[u8; 32]) -> String {
+    let nonce = gaia_core::auth_pin::random_128_bytes();
+    let plain = plaintext.as_bytes();
+    let mut ct = Vec::with_capacity(plain.len());
+    for (blk_idx, chunk) in plain.chunks(32).enumerate() {
+        let mut ks_in = Vec::with_capacity(32 + 16 + 4);
+        ks_in.extend_from_slice(key);
+        ks_in.extend_from_slice(&nonce);
+        ks_in.extend_from_slice(&(blk_idx as u32).to_be_bytes());
+        let ks = gaia_core::auth_pin::sha256(&ks_in);
+        for (i, &b) in chunk.iter().enumerate() {
+            ct.push(b ^ ks[i]);
+        }
+    }
+    let mut mac_in = Vec::with_capacity(32 + 16 + ct.len());
+    mac_in.extend_from_slice(key);
+    mac_in.extend_from_slice(&nonce);
+    mac_in.extend_from_slice(&ct);
+    let mac = gaia_core::auth_pin::sha256(&mac_in);
+
+    let mut env = Vec::with_capacity(16 + 16 + ct.len());
+    env.extend_from_slice(&nonce);
+    env.extend_from_slice(&mac[..16]);
+    env.extend_from_slice(&ct);
+    format!(
+        "{}{}",
+        WG_ENC_PREFIX,
+        base64::engine::general_purpose::STANDARD.encode(&env)
+    )
+}
+
+/// Déchiffre une enveloppe `GAIAWG1:` et vérifie le tag d'intégrité en temps constant.
+pub fn unseal_wg_conf_with_key(sealed: &str, key: &[u8; 32]) -> Result<String, &'static str> {
+    let trimmed = sealed.trim();
+    let Some(b64) = trimmed.strip_prefix(WG_ENC_PREFIX) else {
+        return Ok(trimmed.to_string());
+    };
+    let env = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|_| "Enveloppe VPN base64 invalide")?;
+    if env.len() < 32 {
+        return Err("Enveloppe VPN tronquée");
+    }
+    let nonce = &env[0..16];
+    let expected_mac = &env[16..32];
+    let ct = &env[32..];
+
+    let mut mac_in = Vec::with_capacity(32 + 16 + ct.len());
+    mac_in.extend_from_slice(key);
+    mac_in.extend_from_slice(nonce);
+    mac_in.extend_from_slice(ct);
+    let actual_mac = gaia_core::auth_pin::sha256(&mac_in);
+    if !gaia_core::auth_pin::ct_eq(&actual_mac[..16], expected_mac) {
+        return Err("Tag intégrité VPN invalide");
+    }
+
+    let mut plain = Vec::with_capacity(ct.len());
+    for (blk_idx, chunk) in ct.chunks(32).enumerate() {
+        let mut ks_in = Vec::with_capacity(32 + 16 + 4);
+        ks_in.extend_from_slice(key);
+        ks_in.extend_from_slice(nonce);
+        ks_in.extend_from_slice(&(blk_idx as u32).to_be_bytes());
+        let ks = gaia_core::auth_pin::sha256(&ks_in);
+        for (i, &b) in chunk.iter().enumerate() {
+            plain.push(b ^ ks[i]);
+        }
+    }
+    String::from_utf8(plain).map_err(|_| "Config VPN UTF-8 invalide")
+}
+
 pub fn has_config(region: VpnRegion) -> bool {
     let p = conf_path(region);
     if p.is_empty() { return true; }
-    std::fs::read_to_string(p)
-        .map(|raw| parse_wg_conf(&raw).is_ok())
-        .unwrap_or(false)
+    load_config(region).is_ok()
 }
 
 pub fn save_config(region: VpnRegion, raw: &str) -> Result<(), &'static str> {
@@ -144,7 +229,8 @@ pub fn save_config(region: VpnRegion, raw: &str) -> Result<(), &'static str> {
         return Err("Région invalide");
     }
     parse_wg_conf(raw)?;
-    std::fs::write(conf_path(region), raw.trim())
+    let sealed = seal_wg_conf_with_key(raw.trim(), &device_wg_key_material());
+    std::fs::write(conf_path(region), sealed)
         .map_err(|_| "Erreur écriture fichier")?;
     Ok(())
 }
@@ -221,7 +307,8 @@ pub fn load_config(region: VpnRegion) -> Result<WgConfig, &'static str> {
     let p = conf_path(region);
     if p.is_empty() { return Err("Région Off"); }
     let raw = std::fs::read_to_string(p).map_err(|_| "Config absente")?;
-    parse_wg_conf(&raw)
+    let plain = unseal_wg_conf_with_key(&raw, &device_wg_key_material())?;
+    parse_wg_conf(&plain)
 }
 
 pub fn get_status() -> VpnStatus {
@@ -512,5 +599,22 @@ PersistentKeepalive = 25
         assert_eq!(VpnRegion::from_code("qc"), VpnRegion::Qc);
         assert_eq!(VpnRegion::from_code("fr"), VpnRegion::Fr);
         assert_eq!(VpnRegion::from_code("off"), VpnRegion::Off);
+    }
+
+    #[test]
+    fn test_wg_conf_sealed_envelope_hides_private_key_and_verifies_mac() {
+        let sample = "[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\nEndpoint = 198.51.100.10:51820\n";
+        let key = gaia_core::auth_pin::sha256(b"test-keystore-key");
+        let sealed = seal_wg_conf_with_key(sample, &key);
+        assert!(is_encrypted_wg_conf(&sealed));
+        assert!(!sealed.contains("PrivateKey"));
+        assert!(!sealed.contains("AQEBAQEBAQEBAQE"));
+
+        let restored = unseal_wg_conf_with_key(&sealed, &key).expect("unseal ok");
+        let cfg = parse_wg_conf(&restored).expect("valid wg conf after unseal");
+        assert_eq!(cfg.endpoint, "198.51.100.10:51820");
+
+        let wrong_key = gaia_core::auth_pin::sha256(b"wrong-key");
+        assert!(unseal_wg_conf_with_key(&sealed, &wrong_key).is_err());
     }
 }

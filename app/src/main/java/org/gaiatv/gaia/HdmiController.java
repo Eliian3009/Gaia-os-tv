@@ -20,7 +20,7 @@ import java.util.List;
  * Contrôleur HDMI multi-marques Android TV (TvInputManager passthrough + profils constructeur).
  */
 public final class HdmiController {
-    private static final String TAG = "GAIA";
+    private static final String TAG = "GAIA-HDMI";
 
     private HdmiController() {}
 
@@ -72,9 +72,13 @@ public final class HdmiController {
                 }
                 if (portIdx < hdmiInputs.size()) {
                     TvInputInfo info = hdmiInputs.get(portIdx);
+                    CharSequence lb = info.loadLabel(act);
                     Uri passthrough = TvContract.buildChannelUriForPassthroughInput(info.getId());
                     act.startActivity(new Intent(Intent.ACTION_VIEW, passthrough).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    Log.i(TAG, "GAIA-HDMI-OK [IndexFallback] -> " + port + " (" + info.getId() + ")");
+                    Log.i(TAG, "GAIA-HDMI-OK [TvInputManager.IndexFallback] -> port=" + port
+                        + " selectedId=" + info.getId()
+                        + " label=" + (lb != null ? lb.toString() : "n/a")
+                        + " index=" + portIdx + "/" + hdmiInputs.size());
                     return;
                 }
             }
@@ -92,9 +96,11 @@ public final class HdmiController {
             } catch (Throwable ignored) {}
         }
         if (fallbackApp != null) {
+            Log.i(TAG, "GAIA-HDMI-FALLBACK [CustomApp] -> port=" + port + " brand=" + brand);
             fallbackApp.run();
         } else {
             try {
+                Log.i(TAG, "GAIA-HDMI-FALLBACK [TvContract.Channels] -> port=" + port + " brand=" + brand);
                 act.startActivity(new Intent(Intent.ACTION_VIEW, TvContract.Channels.CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Throwable ignored) {}
         }

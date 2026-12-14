@@ -101,6 +101,9 @@ pub fn scan_media_storage(entries: &mut [UsbCatalogEntry]) -> usize {
 
             let path_str = path.to_string_lossy();
             let name_str = path.file_name().unwrap_or_default().to_string_lossy();
+            if !is_safe_usb_filename(&name_str) {
+                continue;
+            }
 
             let mut ent = UsbCatalogEntry::empty();
             ent.kind = kind;
@@ -120,4 +123,22 @@ pub fn scan_media_storage(entries: &mut [UsbCatalogEntry]) -> usize {
         }
     }
     count
+}
+
+/// Vérifie qu'un nom de fichier USB passe le résolveur anti-traversal commun (Lot 13.9).
+pub fn is_safe_usb_filename(name: &str) -> bool {
+    gaia_retro::save_states::resolve_safe_child_path(std::path::Path::new("."), name).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usb_scanner_rejects_traversal_filenames() {
+        assert!(!is_safe_usb_filename("../DOOM.WAD"));
+        assert!(!is_safe_usb_filename("dir/DOOM.WAD"));
+        assert!(!is_safe_usb_filename("dir\\DOOM.WAD"));
+        assert!(is_safe_usb_filename("DOOM.WAD"));
+    }
 }

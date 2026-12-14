@@ -118,7 +118,7 @@ pub fn set_artwork(mime: &str, bytes: &[u8]) -> bool {
     let (norm_mime, clean) = if low.contains("image/jpeg") || low.contains("image/jpg") {
         ("image/jpeg", crate::local_drop::scrub_jpeg_exif(bytes))
     } else if low.contains("image/png") {
-        ("image/png", bytes.to_vec())
+        ("image/png", crate::local_drop::scrub_png_metadata(bytes))
     } else {
         return false;
     };

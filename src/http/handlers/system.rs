@@ -104,39 +104,57 @@ pub fn handle_websocket_upgrade(req: &Request, mut s: TcpStream) {
     if s.write_all(hs.as_bytes()).is_err() {
         return;
     }
-    let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = s.set_read_timeout(Some(Duration::from_secs(
+        gaia_companion::ws_rfc6455::WS_IDLE_TIMEOUT_SECS,
+    )));
     let mut buf = [0u8; 1024];
     loop {
         match s.read(&mut buf) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(_) => {
+                // Timeout d'inactivité (30 s) ou erreur socket -> fermeture propre RFC 6455
+                let close = gaia_companion::ws_rfc6455::encode_close_frame(1000, "idle_timeout");
+                let _ = s.write_all(&close);
+                break;
+            }
             Ok(n) => {
-                if let Some((op, payload)) = gaia_companion::ws_rfc6455::decode_client_frame(&buf[..n]) {
-                    if op == 8 {
-                        break;
-                    } else if op == 9 {
-                        let _ = s.write_all(&[0x8A, 0x00]);
-                    } else if op == 1 {
-                        let txt = String::from_utf8_lossy(&payload);
-                        let code_str = txt.trim().strip_prefix("c:").unwrap_or(txt.trim());
-                        if let Ok(code) = code_str.parse::<u32>() {
-                            let mapped = match code {
-                                19 => 3,
-                                20 => 4,
-                                21 => 1,
-                                22 => 2,
-                                23 | 96 | 99 => 5,
-                                97 | 4 => 9,
-                                100 => 24,
-                                x if x <= 33 => x,
-                                _ => 0,
-                            };
-                            if mapped > 0 {
-                                REMOTE_PENDING_CMD.store(mapped, Ordering::Relaxed);
+                if let Some(frame) = gaia_companion::ws_rfc6455::classify_client_frame(&buf[..n]) {
+                    match frame {
+                        gaia_companion::ws_rfc6455::WsClientFrame::Close(code) => {
+                            let close = gaia_companion::ws_rfc6455::encode_close_frame(code, "bye");
+                            let _ = s.write_all(&close);
+                            break;
+                        }
+                        gaia_companion::ws_rfc6455::WsClientFrame::Ping(payload) => {
+                            let pong = gaia_companion::ws_rfc6455::encode_pong_frame(&payload);
+                            if s.write_all(&pong).is_err() {
+                                break;
                             }
                         }
-                        let ack = gaia_companion::ws_rfc6455::encode_text_frame("{\"ok\":true}");
-                        if s.write_all(&ack).is_err() {
-                            break;
+                        gaia_companion::ws_rfc6455::WsClientFrame::Pong(_)
+                        | gaia_companion::ws_rfc6455::WsClientFrame::Other(_, _) => {}
+                        gaia_companion::ws_rfc6455::WsClientFrame::Text(txt) => {
+                            let code_str = txt.trim().strip_prefix("c:").unwrap_or(txt.trim());
+                            if let Ok(code) = code_str.parse::<u32>() {
+                                let mapped = match code {
+                                    19 => 3,
+                                    20 => 4,
+                                    21 => 1,
+                                    22 => 2,
+                                    23 | 96 | 99 => 5,
+                                    97 | 4 => 9,
+                                    100 => 24,
+                                    x if x <= 33 => x,
+                                    _ => 0,
+                                };
+                                if mapped > 0 {
+                                    REMOTE_PENDING_CMD.store(mapped, Ordering::Relaxed);
+                                }
+                            }
+                            let ack = gaia_companion::ws_rfc6455::encode_text_frame("{\"ok\":true}");
+                            if s.write_all(&ack).is_err() {
+                                break;
+                            }
                         }
                     }
                 }
@@ -231,8 +249,21 @@ pub fn handle_telemetry() -> Response {
         .unwrap_or(0);
     let (fps, p99_ms) = crate::convars::read_frame_telemetry();
     let target_fps = crate::convars::CVAR_TARGET_FPS.load(Ordering::Relaxed);
+    let frame_ms = gaia_core::stutter_guard::LAST_FRAME_MS_X10.load(Ordering::Relaxed) as f32 / 10.0;
+    let eco = gaia_core::stutter_guard::ECO_VRAM_AUTO.load(Ordering::Relaxed);
+    let tier = if temp_c >= 72.0 {
+        gaia_core::thermal_governor::ThermalTier::Emergency
+    } else if temp_c >= 65.0 {
+        gaia_core::thermal_governor::ThermalTier::EcoMode
+    } else if temp_c >= 55.0 {
+        gaia_core::thermal_governor::ThermalTier::Balanced
+    } else {
+        gaia_core::thermal_governor::ThermalTier::HighQuality
+    };
+    gaia_core::thermal_governor::record_global_telemetry(temp_c, frame_ms, tier, eco);
+    let history = gaia_core::thermal_governor::global_telemetry_history_json(120);
     Response::json_public_ro(format!(
-        "{{\"ok\":true,\"temp_c\":{:.1},\"free_ram_mb\":{},\"vmrss_kb\":{},\"fps\":{:.1},\"target_fps\":{},\"p99_ms\":{:.1},\"blackout\":{},\"wled_ip\":\"{}\"}}",
+        "{{\"ok\":true,\"temp_c\":{:.1},\"free_ram_mb\":{},\"vmrss_kb\":{},\"fps\":{:.1},\"target_fps\":{},\"p99_ms\":{:.1},\"blackout\":{},\"wled_ip\":\"{}\",\"history\":{}}}",
         temp_c,
         free_ram_mb,
         vmrss_kb,
@@ -240,7 +271,8 @@ pub fn handle_telemetry() -> Response {
         target_fps,
         p99_ms,
         crate::convars::is_audio_blackout(),
-        crate::convars::get_wled_ip_str()
+        crate::convars::get_wled_ip_str(),
+        history
     ))
 }
 
@@ -911,7 +943,12 @@ pub fn handle_patina(
 
 pub fn handle_shader_validate(req: &Request) -> Response {
     let body = req.body_str_lossy();
-    match gaia_core::shader_guard::validate_community_shader(&body) {
+    let stage = if req.query_param("stage") == Some("vertex") {
+        gaia_core::shader_guard::ShaderStage::Vertex
+    } else {
+        gaia_core::shader_guard::ShaderStage::Fragment
+    };
+    match gaia_core::shader_guard::validate_shader_for_stage(&body, stage) {
         Ok(()) => Response::json_ok("{\"ok\":true}"),
         Err(reason) => Response::json(
             "400 Bad Request",
@@ -1290,4 +1327,12 @@ pub fn handle_scene_macro(req: &Request) -> Response {
     let msg = crate::automation_links::apply_scene_macro(sname);
     crate::notif_toast::push(msg, crate::notif_toast::NotifKind::Success);
     Response::json_ok(format!("{{\"ok\":true,\"msg\":\"{}\"}}", msg))
+}
+
+pub fn handle_i18n(req: &Request) -> Response {
+    let lang = req
+        .query_param("lang")
+        .map(gaia_core::i18n::Lang::from_code)
+        .unwrap_or_else(gaia_core::i18n::get_lang);
+    Response::json_public_ro(gaia_core::i18n::web_dictionary_json(lang))
 }

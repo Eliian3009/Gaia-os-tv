@@ -4,6 +4,22 @@
 
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
+/// Timeout d'inactivité serveur sur une connexion WebSocket `/ws` (Lot 13.13).
+pub const WS_IDLE_TIMEOUT_SECS: u64 = 30;
+pub const WS_OPCODE_TEXT: u8 = 0x01;
+pub const WS_OPCODE_CLOSE: u8 = 0x08;
+pub const WS_OPCODE_PING: u8 = 0x09;
+pub const WS_OPCODE_PONG: u8 = 0x0A;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WsClientFrame {
+    Text(String),
+    Ping(Vec<u8>),
+    Pong(Vec<u8>),
+    Close(u16),
+    Other(u8, Vec<u8>),
+}
+
 pub(crate) fn sha1_digest(input: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
     let mut msg = input.to_vec();
@@ -138,6 +154,50 @@ pub fn decode_client_frame(raw: &[u8]) -> Option<(u8, Vec<u8>)> {
     Some((opcode, payload))
 }
 
+pub fn encode_control_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
+    let capped = payload.len().min(125);
+    let mut frame = Vec::with_capacity(2 + capped);
+    frame.push(0x80 | (opcode & 0x0F));
+    frame.push(capped as u8);
+    frame.extend_from_slice(&payload[..capped]);
+    frame
+}
+
+pub fn encode_ping_frame(payload: &[u8]) -> Vec<u8> {
+    encode_control_frame(WS_OPCODE_PING, payload)
+}
+
+pub fn encode_pong_frame(payload: &[u8]) -> Vec<u8> {
+    encode_control_frame(WS_OPCODE_PONG, payload)
+}
+
+/// Construit une trame de fermeture RFC 6455 (`0x88`) avec code statut (ex. `1000` Normal Closure).
+pub fn encode_close_frame(status_code: u16, reason: &str) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(2 + reason.len().min(123));
+    payload.extend_from_slice(&status_code.to_be_bytes());
+    let reason_bytes = reason.as_bytes();
+    payload.extend_from_slice(&reason_bytes[..reason_bytes.len().min(123)]);
+    encode_control_frame(WS_OPCODE_CLOSE, &payload)
+}
+
+pub fn classify_client_frame(raw: &[u8]) -> Option<WsClientFrame> {
+    let (op, payload) = decode_client_frame(raw)?;
+    match op {
+        WS_OPCODE_TEXT => Some(WsClientFrame::Text(String::from_utf8_lossy(&payload).into_owned())),
+        WS_OPCODE_PING => Some(WsClientFrame::Ping(payload)),
+        WS_OPCODE_PONG => Some(WsClientFrame::Pong(payload)),
+        WS_OPCODE_CLOSE => {
+            let code = if payload.len() >= 2 {
+                u16::from_be_bytes([payload[0], payload[1]])
+            } else {
+                1000
+            };
+            Some(WsClientFrame::Close(code))
+        }
+        other => Some(WsClientFrame::Other(other, payload)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +218,43 @@ mod tests {
         let (op, data) = decode_client_frame(&masked).unwrap();
         assert_eq!(op, 1);
         assert_eq!(data, b"OK");
+    }
+
+    #[test]
+    fn ping_pong_and_close_frames_conform_to_rfc6455() {
+        assert_eq!(WS_IDLE_TIMEOUT_SECS, 30);
+        let ping = encode_ping_frame(b"hb");
+        assert_eq!(ping, vec![0x89, 0x02, b'h', b'b']);
+        let pong = encode_pong_frame(b"hb");
+        assert_eq!(pong, vec![0x8A, 0x02, b'h', b'b']);
+
+        // Client masked Ping -> classified as Ping with payload echoed by Pong
+        let mask = [0xAA, 0x55, 0x0F, 0xF0];
+        let client_ping = vec![
+            0x89, 0x82, mask[0], mask[1], mask[2], mask[3],
+            b'h' ^ mask[0], b'i' ^ mask[1],
+        ];
+        assert_eq!(
+            classify_client_frame(&client_ping),
+            Some(WsClientFrame::Ping(b"hi".to_vec()))
+        );
+
+        // Clean Close frame with 1000 Normal Closure
+        let close = encode_close_frame(1000, "idle");
+        assert_eq!(&close[..4], &[0x88, 0x06, 0x03, 0xE8]);
+        assert_eq!(&close[4..], b"idle");
+        assert_eq!(classify_client_frame(&close), Some(WsClientFrame::Close(1000)));
+    }
+
+    #[test]
+    fn truncated_frames_return_none_and_control_payload_is_capped() {
+        assert!(decode_client_frame(&[]).is_none());
+        assert!(decode_client_frame(&[0x81]).is_none());
+        assert!(decode_client_frame(&[0x81, 0x85, 1, 2, 3, 4, 5]).is_none());
+        let big = vec![b'x'; 200];
+        let pong = encode_pong_frame(&big);
+        assert_eq!(pong[0], 0x8A);
+        assert_eq!(pong[1], 125);
+        assert_eq!(pong.len(), 127);
     }
 }

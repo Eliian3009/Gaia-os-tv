@@ -103,3 +103,22 @@ unsafe fn try_compile_and_link(
 
     Some(program)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fallback_shaders_pass_strict_powervr_sgx_guard() {
+        assert!(gaia_core::shader_guard::validate_shader_for_stage(
+            FALLBACK_VS_SRC,
+            gaia_core::shader_guard::ShaderStage::Vertex
+        )
+        .is_ok());
+        assert!(gaia_core::shader_guard::validate_shader_for_stage(
+            FALLBACK_FS_SRC,
+            gaia_core::shader_guard::ShaderStage::Fragment
+        )
+        .is_ok());
+    }
+}

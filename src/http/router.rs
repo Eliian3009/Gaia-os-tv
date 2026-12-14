@@ -248,6 +248,7 @@ pub enum RouteId {
     ApiSceneMacro,
     ApiModulePrefsGet,
     ApiModulePrefsSet,
+    ApiI18n,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -466,6 +467,7 @@ impl Router {
         add(Method::Get, "/api/scene", RouteId::ApiSceneMacro, mg);
         add(Method::Get, "/api/module_prefs", RouteId::ApiModulePrefsGet, ro);
         add(Method::Get, "/api/module_prefs/set", RouteId::ApiModulePrefsSet, mg);
+        add(Method::Get, "/api/i18n", RouteId::ApiI18n, ro);
 
         let prefixes = vec![
             PrefixEntry {
@@ -605,5 +607,25 @@ mod tests {
         assert_eq!(pin_get.id, RouteId::ApiPinGetNotAllowed);
 
         assert!(router.resolve(Method::Get, "/unknown/route").is_none());
+    }
+
+    #[test]
+    fn resolves_lot13_i18n_and_telemetry_routes_as_public_readonly() {
+        let router = global_router();
+        let i18n = router.resolve(Method::Get, "/api/i18n").expect("i18n route");
+        assert_eq!(i18n.id, RouteId::ApiI18n);
+        assert!(!i18n.meta.mutating);
+
+        let tele = router.resolve(Method::Get, "/api/telemetry").expect("telemetry route");
+        assert_eq!(tele.id, RouteId::ApiTelemetry);
+        assert!(!tele.meta.mutating);
+    }
+
+    #[test]
+    fn enforces_http_method_separation_for_mutating_endpoints() {
+        let router = global_router();
+        assert_eq!(router.resolve(Method::Post, "/api/pin").map(|r| r.id), Some(RouteId::ApiPinSet));
+        assert!(router.resolve(Method::Get, "/api/drop").is_none());
+        assert_eq!(router.resolve(Method::Post, "/api/shader/validate").map(|r| r.id), Some(RouteId::ApiShaderValidate));
     }
 }

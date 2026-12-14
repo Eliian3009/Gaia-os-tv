@@ -1149,3 +1149,45 @@ fn probe_home_assistant_async() {
         }
     });
 }
+
+/// Lit l'état global observable d'un module `1..=90` synchronisé dans `MODULES90_BITS` (Lot 13.2).
+pub fn is_module_globally_enabled(id: u8) -> bool {
+    let idx = id as usize;
+    if idx == 0 || idx > 90 {
+        return false;
+    }
+    if idx < 64 {
+        (MODULES90_BITS[0].load(std::sync::atomic::Ordering::Relaxed) & (1u64 << idx)) != 0
+    } else {
+        (MODULES90_BITS[1].load(std::sync::atomic::Ordering::Relaxed) & (1u64 << (idx - 64))) != 0
+    }
+}
+
+#[cfg(test)]
+mod toggle_parity_tests {
+    use super::*;
+
+    #[test]
+    fn every_toggle_module_flips_observable_state_bit() {
+        let mut st = Modules90State::default();
+        st.sync_global_bits();
+        let mut checked = 0usize;
+        for fam in ModuleFamily::ALL {
+            for spec in family_modules(fam as usize) {
+                if spec.kind == ModuleKind::Toggle {
+                    let before_local = st.is_active(spec.id);
+                    let before_global = is_module_globally_enabled(spec.id);
+                    assert_eq!(before_local, before_global, "module #{} ({}) initial sync mismatch", spec.id, spec.name);
+
+                    let _ = st.execute_module(spec.id);
+                    let after_local = st.is_active(spec.id);
+                    let after_global = is_module_globally_enabled(spec.id);
+                    assert_eq!(after_local, after_global, "module #{} ({}) post-toggle global sync mismatch", spec.id, spec.name);
+                    assert_ne!(before_local, after_local, "Toggle module #{} ({}) did not flip state", spec.id, spec.name);
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 40, "expected >= 40 Toggle modules, checked {}", checked);
+    }
+}

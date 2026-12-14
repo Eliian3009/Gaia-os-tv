@@ -2,7 +2,7 @@
 
 **Profil :** environnement TV natif (Rust + OpenGL ES + Android JNI) pour Google TV / Android TV.
 **Cible vérifiée :** TCL Smart TV, Android 14 (`G10-user 14 UTT2.250416.001`), `rtd6748`, ARMv7, PowerVR SGX (GLES 3.2).
-**APK Release multi-ABI R8 (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.3.0`, `versionCode 20300`, `11 864 191` octets, SHA-256 `3b41b24f0c31779965f721c63693d9efe7b3885aa82493445b6a9bfa1dbf4a6b`).
+**APK Release multi-ABI R8 (`armeabi-v7a` + `arm64-v8a`) :** [`dist/app-release.apk`](dist/app-release.apk) (`versionName 2.3.0`, `versionCode 20300`, `11 965 735` octets, SHA-256 `6ec30e27ecea70fbb60db52e1c14d2c1cf0b0578c62f2cd7bd6232795b67fcfb`).
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### Stabilité & vérification
 - `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK).
-- `cargo test --workspace -- --test-threads=1` : **170/170 tests passés** (`63` + `3 golden` + `27` + `30` + `42` + `5`) + test JVM `CommandDispatcher` (42 routes).
+- `cargo test --workspace -- --test-threads=1` : **220/220 tests passés** (`90` + `3 golden` + `27` + `42` + `52` + `6`) + test JVM `CommandDispatcher` (42 routes).
 - `cargo ndk -t armeabi-v7a -t arm64-v8a` + `sign_release.ps1` (R8) : **0 erreur** (`versionName 2.3.0 / versionCode 20300`).
 - Qualification TV TCL ([`docs/PROTOCOLE_TV_2.2.0.md`](docs/PROTOCOLE_TV_2.2.0.md)) : **20/20 cycles** de redémarrage sans crash/ANR, PSS stabilisé à **114,9 / 114,7 Mo** en contexte propre (pic initial KTX 137,1 Mo).
 
@@ -97,7 +97,11 @@
 ### ✨ Ajouts `v2.3.0` — Lot 12 (Release `2.3.0 / 20300`, R8, Persistance TLV v2, `cargo-deny` & `scripts/release.ps1`)
 - **Version `2.3.0 / 20300` & Minification R8** (`Cargo.toml`, `app/build.gradle`, `app/proguard-rules.pro`) : `minifyEnabled true` + `shrinkResources true` avec règles `-keep` JNI (`NativeBridge`, `GaiaCmd`, `MainActivity`, services, `native <methods>`) ; APK réduit de `11 877 135` → **`11 864 191` octets** (`-12,9 Ko`), qualifié **20/20 cycles** sur la TV TCL (**0** erreur JNI/crash).
 - **Persistance binaire versionnée v2 TLV & migration v1→v2** (`src/gaia_persist.rs`, `crates/gaia-core/src/module_prefs.rs`) : format `[magic "GAIA"][version=2][TLV…][FNV-1a]` avec compatibilité ascendante (tags inconnus ignorés) et migration transparente des fichiers v1 existants sur disque (config `Dan Da Dan V2` préservée sur la TV).
-- **Outillage Release & CI** (`scripts/release.ps1`, `scripts/tv_smoke.ps1`, `scripts/check_memory_gate.sh`, `sign_release.ps1`, `deny.toml`, `.github/workflows/verify.yml`) : pipeline unique `release.ps1` (Clippy → 170 tests + JVM → NDK → R8 signé → TV smoke `-FullMetrics` → capture), médiane sur **3 relevés PSS (`103 596` Ko)** + latence D-Pad (**`11,6 ms`**), sortie UTF-8 propre dans `sign_release.ps1`, audit `cargo-deny` en CI et archivage des 5 dossiers `.bak` hors du dépôt (`C:\GAIA-TV\_archives\`).
+- **Outillage Release & CI** (`scripts/release.ps1`, `scripts/tv_smoke.ps1`, `scripts/check_memory_gate.sh`, `sign_release.ps1`, `deny.toml`, `.github/workflows/verify.yml`) : pipeline unique `release.ps1` (Clippy → 220 tests + JVM → NDK → R8 signé → TV smoke `-FullMetrics` → capture), médiane sur **3 relevés PSS (`103 115` Ko)** + latence D-Pad (**`11,8 ms`**), sortie UTF-8 propre dans `sign_release.ps1`, audit `cargo-deny` en CI et archivage des 5 dossiers `.bak` hors du dépôt (`C:\GAIA-TV\_archives\`).
+
+### ✨ Ajouts `v2.3.0` — Lot 13 (`13.1`–`13.21` : Backlog complet modules, 220 tests Rust & durcissement)
+- **Cœur natif (`src/` & Java)** : ConVars déclaratives `enum Convar` (`define_convars!` + `convar_schema_json`), parité observable de tous les modules `Toggle` (`modules_90.rs`), validation WAD sans `unwrap` + repli Freedoom & toast `[DOOM] WAD invalide` (`wad_textures.rs`, `doom_fps.rs`), chiffrement WireGuard **Android Keystore AES-256-GCM** (`GaiaVpnService.java`) + enveloppe disque authentifiée (`vpn_tunnel.rs`), caches disque hors-ligne avec TTL + ancienneté FR (`"il y a 2 h"`) pour météo & agenda, parseur RSS/Atom sur liste blanche HTTPS avec repli local (`chalkboard_news.rs`), fixtures `/proc` & `/sys` (`tests/fixtures/`), machine à états `enum Screen` + `pop_screen` (`app_shell.rs`, corrigeant un bug `on_back` sur dossier en fermeture), résolveur anti-traversal partagé (`backup_usb.rs`, `usb_scanner.rs`, `file_browser.rs`), et logs `GAIA-HDMI` dans `HdmiController.java`.
+- **Crates & WebRemote `:8080`** : 0 `unwrap` dans `binaural_engine.rs` et `save_states.rs`, dictionnaire `GET /api/i18n?lang=` (`data-i18n` FR/EN complet), WebSocket `/ws` RFC 6455 avec Ping/Pong/Close & timeout 30 s, pagination DLNA `Browse` (`StartingIndex`, jusqu'à 200 items), purge métadonnées PNG (`tEXt`/`iTXt`/`zTXt`/`eXIf`) dans `/api/drop` & RAOP artwork, tolérance aux fautes Levenshtein dans `/api/intent` (`"netflx"` → Netflix), appairage QR v3-L (`29×29`) à jeton unique `?pair=` ouvrant un cookie de session sans PIN, règles `shader_guard` PowerVR SGX (`for > 64`, `highp` fragment, `> 8` samplers), historique télémétrie 10 min (`600` points) dans `/api/telemetry` + graphique `<canvas id='telechart'>`, et validation ABI Libretro (`RETRO_API_VERSION = 1` + symboles requis).
 
 ---
 

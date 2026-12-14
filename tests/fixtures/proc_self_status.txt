@@ -1,0 +1,7 @@
+Name:	org.gaiatv.gaia
+State:	S (sleeping)
+Pid:	12480
+VmPeak:	 1620412 kB
+VmSize:	 1589120 kB
+VmRSS:	  104128 kB
+Threads:	51

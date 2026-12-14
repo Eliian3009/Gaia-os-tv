@@ -121,16 +121,15 @@ pub unsafe fn load_or_build_program(
     load_or_build_program_hashed(gl, dir, name, vert_src, frag_src)
 }
 
-/// Lecture 0-alloc de la température SoC Realtek (°C) et de la RAM libre (Mo)
-pub fn read_tv_vitals() -> (f32, u32) {
-    let temp_c = fs::read_to_string("/sys/class/thermal/thermal_zone0/temp")
-        .ok()
+/// Parse `(temp_c, free_ram_mb)` depuis des chaînes `/sys/.../temp` et `/proc/meminfo` (testable sur fixtures, Lot 13.7).
+pub fn parse_tv_vitals_from_str(thermal_txt: Option<&str>, meminfo_txt: Option<&str>) -> (f32, u32) {
+    let temp_c = thermal_txt
         .and_then(|s| s.trim().parse::<f32>().ok())
         .map(|v| if v > 1000.0 { v / 1000.0 } else { v })
         .unwrap_or(44.0);
 
     let mut avail_kb = 450_000u32;
-    if let Ok(mem) = fs::read_to_string("/proc/meminfo") {
+    if let Some(mem) = meminfo_txt {
         for line in mem.lines() {
             if let Some(rest) = line.strip_prefix("MemAvailable:") {
                 if let Some(num) = rest.split_whitespace().next().and_then(|n| n.parse::<u32>().ok()) {
@@ -141,4 +140,30 @@ pub fn read_tv_vitals() -> (f32, u32) {
         }
     }
     (temp_c, avail_kb / 1024)
+}
+
+/// Lecture 0-alloc de la température SoC Realtek (°C) et de la RAM libre (Mo)
+pub fn read_tv_vitals() -> (f32, u32) {
+    let thermal = fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").ok();
+    let mem = fs::read_to_string("/proc/meminfo").ok();
+    parse_tv_vitals_from_str(thermal.as_deref(), mem.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fnv1a_and_tv_vitals_parse_from_fixtures() {
+        let h1 = fnv1a_64("void main(){}", "out vec4 c;");
+        let h2 = fnv1a_64("void main(){}", "out vec4 d;");
+        assert_ne!(h1, h2);
+        assert_eq!(h1, fnv1a_64("void main(){}", "out vec4 c;"));
+
+        let thermal = include_str!("../tests/fixtures/thermal_zone0_temp.txt");
+        let mem = include_str!("../tests/fixtures/proc_meminfo.txt");
+        let (temp_c, free_mb) = parse_tv_vitals_from_str(Some(thermal), Some(mem));
+        assert!((temp_c - 48.5).abs() < 1e-3);
+        assert_eq!(free_mb, 776);
+    }
 }

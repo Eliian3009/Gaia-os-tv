@@ -1,6 +1,6 @@
 # 🗺️ Roadmap GAIA-TV OS — 2026-12-12 → 2026-12-14 (v2.3.0 → v3.0)
 
-**Base initiale :** `main @ 053e233` (Lot 7) · **État courant :** **Lots 8, 9, 10 complets · Lot 11 (7/8) · Lot 12 (9/11, `v2.3.0 / 20300` R8 signé)** — **46 / 70 tâches** cochées.
+**Base initiale :** `main @ 053e233` (Lot 7) · **État courant :** **Lots 8, 9, 10, 13 complets · Lot 11 (7/8) · Lot 12 (9/11, `v2.3.0 / 20300` R8 signé)** — **67 / 70 tâches** cochées.
 **TV de référence :** TCL `rtd6748` (ARMv7, PowerVR SGX, Android 14).
 
 > Règle inchangée : une tâche n'est cochée que si sa **vérification** a été observée (commande, test, capture TV ou logcat).
@@ -11,14 +11,14 @@
 
 | Indicateur | Départ (2026-12-12) | Actuel (2026-12-14, `v2.3.0`) | Cible fin de roadmap |
 |---|---|---|---|
-| Plus gros fichiers | `renderer.rs` 6 644 l. · `http_server.rs` 3 135 · `lib.rs` 2 903 · `MainActivity.java` 2 251 | ✅ **max 1 298 l.** (`bento_renderer.rs`) · `renderer.rs` 985 · `lib.rs` 806 · `MainActivity.java` 1 022 | aucun fichier > 1 500 l. |
-| Routes `:8080` | 176 branches `contains/find` dans un seul `if/else` | ✅ **0 `contains`** ; table typée (`154` routes, `35/35` smoke+métriques TV) | 0 `contains` ; table de routage typée |
+| Plus gros fichiers | `renderer.rs` 6 644 l. · `http_server.rs` 3 135 · `lib.rs` 2 903 · `MainActivity.java` 2 251 | ✅ **max 1 338 l.** (`http/handlers/system.rs`) · `bento_renderer.rs` 1 298 · `renderer.rs` 985 · `MainActivity.java` 1 022 | aucun fichier > 1 500 l. |
+| Routes `:8080` | 176 branches `contains/find` dans un seul `if/else` | ✅ **0 `contains`** ; table typée (`155` routes, `35/35` smoke+métriques TV) | 0 `contains` ; table de routage typée |
 | Commandes Rust → Java | 39 préfixes texte | ✅ **42 routes** `CommandDispatcher` + `GaiaCmd.java` généré (`PROTOCOL_VERSION=1`) | dispatcher typé, constantes générées |
 | Chemins `/data/data/org.gaiatv.gaia` en dur | 149 | ✅ **1 seul module** (`paths.rs`) | 1 seul module `paths.rs` |
 | `thread::spawn` non bornés | 15 | ✅ **pools bornés** (`gaia-http-0..5`, `gaia-airplay-0..3`, `gaia-sse` unique) | pool borné + arrêt propre |
-| Tests & golden images | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | 🔄 **170 Rust + 42 routes JVM + 5 golden images PPM** (+ job CI Mesa + `cargo-deny`) | ≥ 220 + golden images |
+| Tests & golden images | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | ✅ **220 Rust + 42 routes JVM + 5 golden images PPM** (+ job CI Mesa + `cargo-deny`) | ≥ 220 + golden images |
 | R8 / minification | non activée | ✅ **activée** (`minifyEnabled true`, `shrinkResources true`, `20/20` cycles TV sans erreur JNI) | activée |
-| Version APK | `2.2.0 / 20200` | ✅ **`2.3.0 / 20300`** (`11 864 191` o signé, PSS médian `103 596` Ko) | `2.3.0 / 20300` puis `3.0.0` |
+| Version APK | `2.2.0 / 20200` | ✅ **`2.3.0 / 20300`** (`11 965 735` o signé, PSS médian `103 115` Ko, D-Pad `11,8 ms`) | `2.3.0 / 20300` puis `3.0.0` |
 | AirPlay audio iPhone réel | non supporté (L16 en clair seulement) | 🔄 **ALAC bit-exact + RSA-2048 OAEP + AES-128-CBC + gigue 2 s + NTP + MAC `ANDROID_ID`** vérifiés live TV (reste essai iPhone `11.8`) | ALAC + AES, 10 min sans coupure |
 
 ```mermaid
@@ -27,7 +27,7 @@ flowchart LR
     L9 --> L10["✅ Lot 10 : Découpage et golden images (11/11)"]
     L10 --> L11["🔄 Lot 11 : RAOP réel ALAC + AES (7/8)"]
     L11 --> L12["🔄 Lot 12 : Release 2.3.0 signée et CI (9/11)"]
-    L12 --> L13["⏳ Lot 13 : Backlog modules (0/21)"]
+    L12 --> L13["✅ Lot 13 : Backlog modules (21/21)"]
 ```
 
 ---
@@ -118,38 +118,38 @@ flowchart LR
 
 ---
 
-## 📦 Lot 13 — Backlog par module (au fil de l'eau)
+## 📦 Lot 13 — Backlog par module · ✅ 21/21 livrés & vérifiés (`220` tests Rust + live TV)
 
 ### Cœur natif (`src/`)
 
 | ID | Module | Tâche | Méthode / vérification |
 |---|---|---|---|
-| 13.1 | [ ] `convars.rs` | `enum Convar` + bornes déclaratives (macro `convar!`) | tests parsing/bornes/JSON |
-| 13.2 | [ ] `modules_90.rs` | chaque module `Toggle` relié à un état observable | test par module |
-| 13.3 | [ ] `doom_fps.rs`, `wad_textures.rs` | `unwrap` → `Result`, repli Freedoom + toast `[DOOM] WAD invalide` | WAD tronqué → pas de crash |
-| 13.4 | [ ] `vpn_tunnel.rs` + `GaiaVpnService.java` | clés WireGuard chiffrées via **Android Keystore** (AES-GCM) | fichier `.conf` illisible en clair |
-| 13.5 | [ ] `live_weather.rs`, `live_calendar.rs` | cache disque avec TTL + affichage « il y a 2 h » hors ligne | mode avion : données affichées |
-| 13.6 | [ ] `chalkboard_news.rs` | flux RSS optionnel (liste blanche), corpus en repli | test parseur RSS |
-| 13.7 | [ ] `hardware.rs`, `powervr_cache.rs`, `shader_cache.rs`, `fallback_shader.rs` | tests sur fixtures `/proc` et `/sys` | `tests/fixtures/` |
-| 13.8 | [ ] `app_shell.rs`, `folders.rs`, `folder_*`, `panel_details.rs`, `radial_ui.rs`, `spatial_os.rs` *(à confirmer)* | machine à états de navigation unique (`enum Screen` + pile retour) | test D-Pad séquentiel |
-| 13.9 | [ ] `backup_usb.rs`, `usb_scanner.rs`, `file_browser.rs` *(à confirmer)* | anti-traversal commun (résolveur de `save_states.rs`) | tests `../` refusés |
-| 13.10 | [ ] `HdmiController.java` | journaliser l'entrée choisie par le repli `TvInputManager` | logs `GAIA-HDMI` |
+| 13.1 | [x] `convars.rs` | `enum Convar` + bornes déclaratives (`define_convars!`) + `convar_schema_json` | ✅ `test_declarative_convar_enum_bounds_and_schema_json` + `test_all_declared_convars_roundtrip_name_and_default_in_bounds` |
+| 13.2 | [x] `modules_90.rs` | chaque module `Toggle` relié à un bit global observable (`is_module_globally_enabled`) | ✅ `every_toggle_module_flips_observable_state_bit` (tous les modules `Toggle` des 6 familles) |
+| 13.3 | [x] `doom_fps.rs`, `wad_textures.rs` | `unwrap` → `Result<_, WadError>`, validation header/lumps + repli Freedoom + toast `[DOOM] WAD invalide` | ✅ `truncated_or_corrupt_wad_returns_error_without_panic`, `validate_wad_file_detects_truncation_bad_magic_and_valid_iwad`, `corrupt_wad_file_triggers_error_without_panic` |
+| 13.4 | [x] `vpn_tunnel.rs` + `GaiaVpnService.java` | chiffrement **Android Keystore AES-256-GCM** (`GAIAKS1:`) + enveloppe authentifiée disque (`GAIAWG1:`) | ✅ `test_wg_conf_sealed_envelope_hides_private_key_and_verifies_mac` (`!contains("PrivateKey")`) + `:app:assembleRelease` R8 vert |
+| 13.5 | [x] `live_weather.rs`, `live_calendar.rs` | cache disque horodaté avec TTL + `format_cache_age_fr` (« il y a 2 h » hors ligne) | ✅ `offline_weather_disk_cache_displays_age_and_respects_ttl` + `offline_calendar_disk_cache_displays_age_and_respects_ttl` |
+| 13.6 | [x] `chalkboard_news.rs` | flux RSS/Atom optionnel sur liste blanche HTTPS (`RSS_ALLOWED_HOSTS`) + repli corpus `CHALK_NEWS_45` | ✅ `rss_whitelist_and_parser_with_local_corpus_fallback` + `parses_atom_entries_and_unescapes_html_entities` |
+| 13.7 | [x] `hardware.rs`, `powervr_cache.rs`, `shader_cache.rs`, `fallback_shader.rs` | parseurs purs testés sur fixtures `/proc` et `/sys` (`tests/fixtures/{proc_meminfo,thermal_zone0_temp,proc_self_status}.txt`) | ✅ 4 suites fixture tests (`parses_proc_and_sys_fixtures_accurately`, `fnv1a_and_tv_vitals_parse_from_fixtures`, `shader_cache_key_*`, `fallback_shaders_pass_strict_powervr_sgx_guard`) |
+| 13.8 | [x] `app_shell.rs` | machine à états de navigation unique (`enum Screen` + `active_screen`/`pop_screen`) + correctif `on_back` sur dossier en fermeture | ✅ `test_unified_screen_state_machine_dpad_sequence` |
+| 13.9 | [x] `backup_usb.rs`, `usb_scanner.rs`, `file_browser.rs` | résolveur anti-traversal commun `gaia_retro::save_states::resolve_safe_child_path` | ✅ `backup_resolver_rejects_traversal_paths`, `usb_scanner_rejects_traversal_filenames`, `file_browser_rejects_path_traversal_entries` |
+| 13.10 | [x] `HdmiController.java` | journalisation `Log.i("GAIA-HDMI", ...)` sur `TvInputManager` (match, `IndexFallback`, `CustomApp`, `TvContract.Channels`) | ✅ compilé & packagé dans APK R8 `2.3.0 / 20300` |
 
 ### Crates
 
 | ID | Crate / module | Tâche | Méthode / vérification |
 |---|---|---|---|
-| 13.11 | [ ] `gaia-audio/binaural_engine.rs` | 3 `unwrap` → valeurs par défaut | tests existants verts |
-| 13.12 | [ ] `gaia-companion` i18n WebRemote | dictionnaire complet `data-i18n` alimenté par `/api/i18n?lang=` (clés de `gaia-core::i18n`) | page entièrement en EN |
-| 13.13 | [ ] `ws_rfc6455.rs` | ping/pong + fermeture propre, timeout 30 s | client inactif déconnecté |
-| 13.14 | [ ] `dlna_browse.rs`, `upnp_dlna.rs` | pagination `Browse` (`StartingIndex`) | > 20 éléments affichés |
-| 13.15 | [ ] `local_drop.rs` | purge des chunks PNG `tEXt`, `iTXt`, `zTXt`, `eXIf` | test unitaire |
-| 13.16 | [ ] `intent.rs` | tolérance aux fautes (distance de Levenshtein) | « netflx » → Netflix |
-| 13.17 | [ ] `qr_remote.rs` | jeton d'appairage à usage unique dans le QR (`?pair=<token>` → cookie de session) | scan QR → session ouverte sans PIN |
-| 13.18 | [ ] `gaia-core/shader_guard.rs` | règles : boucles `for` > 64, `highp` en fragment sur SGX, nombre de samplers | test par règle |
-| 13.19 | [ ] `thermal_governor.rs`, `stutter_guard.rs` | historique 10 min (600 échantillons) dans `/api/telemetry` | graphique WebRemote |
-| 13.20 | [ ] `gaia-retro/save_states.rs` | 8 `unwrap` → `Result` | tests verts |
-| 13.21 | [ ] `gaia-retro/libretro_bridge.rs` | vérification de l'ABI au chargement d'un core | core incompatible refusé proprement |
+| 13.11 | [x] `gaia-audio/binaural_engine.rs` | 3 `.lock().unwrap()` → `.unwrap_or_else(\|e\| e.into_inner())` | ✅ 4/4 tests `binaural_engine` verts, 0 `unwrap` dans le fichier |
+| 13.12 | [x] `gaia-companion` i18n WebRemote | `web_dictionary_json(Lang)` + `GET /api/i18n?lang=` + attributs `data-i18n` dans `remote.html` | ✅ test unitaire + live TV `GET /api/i18n?lang=en` (`sec_telemetry="Telemetry (10 min)"`, `btn_home="Home"`) |
+| 13.13 | [x] `ws_rfc6455.rs` | `WS_IDLE_TIMEOUT_SECS=30`, `encode_ping/pong/close_frame`, `classify_client_frame` câblés dans `/ws` | ✅ `ping_pong_and_close_frames_conform_to_rfc6455` + `truncated_frames_return_none_and_control_payload_is_capped` |
+| 13.14 | [x] `dlna_browse.rs`, `upnp_dlna.rs` | pagination SOAP `Browse` (`StartingIndex` / `NumberReturned` / `TotalMatches`, plafond 200) | ✅ `browse_paginated_fetches_more_than_20_items_via_starting_index` (`35` items sur 3 pages) |
+| 13.15 | [x] `local_drop.rs` | `scrub_png_metadata` (purge `tEXt`, `iTXt`, `zTXt`, `eXIf`) câblé dans `/api/drop` et `raop::set_artwork` | ✅ `png_metadata_scrubber_strips_text_itxt_ztxt_exif_and_keeps_image_chunks` |
+| 13.16 | [x] `intent.rs` | tolérance aux fautes par distance de Levenshtein (`fuzzy_match_intent`) | ✅ `fuzzy_levenshtein_matches_typos_and_rejects_unrelated_words` + live TV `GET /api/intent?q=netflx` → `app:com.netflix.ninja` |
+| 13.17 | [x] `qr_remote.rs` + `auth_pin.rs` | QR v3-L (`29×29`, 53 o) + jeton usage unique `?pair=<12hex>` ouvrant cookie `gaia_session` 128 bits sans PIN | ✅ `pairing_token_is_single_use_and_mints_valid_session` + `rs_generator_matches_known_degree_10_and_encodes_v3_pairing_url` |
+| 13.18 | [x] `gaia-core/shader_guard.rs` | règles `ExcessiveForLoop` (`> 64`), `FragmentHighpOnSgx` (`ShaderStage::Fragment`), `TooManySamplers` (`> 8`) | ✅ 5 tests unitaires + 25/25 shaders internes verts + live TV `POST /api/shader/validate` rejette `highp` et accepte `mediump` |
+| 13.19 | [x] `thermal_governor.rs`, `stutter_guard.rs` | historique circulaire 10 min (`600` échantillons) exposé dans `/api/telemetry` (`history`) + graphique `<canvas id='telechart'>` WebRemote | ✅ `test_telemetry_history_600_ring_wraparound_and_json` + live TV `GET /api/telemetry` (`capacity: 600`) |
+| 13.20 | [x] `gaia-retro/save_states.rs` | `SaveStateError` + `scan_save_states_checked` / `resolve_save_thumbnail_checked` / `resolve_safe_child_path` (0 `unwrap`) | ✅ `pairs_state_and_png_thumbnail` + `thumbnail_resolver_blocks_traversal_and_reads_png` |
+| 13.21 | [x] `gaia-retro/libretro_bridge.rs` | validation ABI stricte (`RETRO_API_VERSION = 1` + symboles requis + `dlclose` sur échec) | ✅ `incompatible_core_abi_is_rejected_cleanly` |
 
 ---
 

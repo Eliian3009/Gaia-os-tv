@@ -298,6 +298,56 @@ pub fn clear_all_sessions() {
     map.clear();
 }
 
+// --- Jetons d'appairage QR à usage unique (`?pair=<token>` -> cookie session, Lot 13.17) ---
+
+pub const PAIRING_TOKEN_TTL: Duration = Duration::from_secs(300);
+const MAX_ACTIVE_PAIRING_TOKENS: usize = 8;
+
+static PAIRING_TOKENS: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+
+fn pairing_lock() -> &'static Mutex<HashMap<String, Instant>> {
+    PAIRING_TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Émet un jeton d'appairage à usage unique (12 caractères hex = 48 bits, TTL 5 min) pour le QR TV.
+pub fn issue_pairing_token() -> String {
+    let full = random_128_hex();
+    let token = full[..12].to_string();
+    let now = Instant::now();
+    let expiry = now + PAIRING_TOKEN_TTL;
+    let mut map = pairing_lock().lock().unwrap_or_else(|e| e.into_inner());
+    map.retain(|_, exp| *exp > now);
+    if map.len() >= MAX_ACTIVE_PAIRING_TOKENS {
+        if let Some(oldest) = map.iter().min_by_key(|(_, exp)| **exp).map(|(k, _)| k.clone()) {
+            map.remove(&oldest);
+        }
+    }
+    map.insert(token.clone(), expiry);
+    token
+}
+
+/// Consomme un jeton d'appairage à usage unique et ouvre directement une session 128 bits sans PIN.
+/// Retourne `None` si le jeton est inconnu, expiré ou déjà consommé.
+pub fn consume_pairing_token(candidate: &str) -> Option<String> {
+    let tok = candidate.trim();
+    if tok.len() != 12 || !tok.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let now = Instant::now();
+    let mut map = pairing_lock().lock().unwrap_or_else(|e| e.into_inner());
+    map.retain(|_, exp| *exp > now);
+    let matched_key = map
+        .keys()
+        .find(|k| ct_eq(k.as_bytes(), tok.as_bytes()))
+        .cloned();
+    if let Some(k) = matched_key {
+        map.remove(&k);
+        drop(map);
+        return Some(create_session());
+    }
+    None
+}
+
 // --- Limitation des essais d'authentification (5 / minute / IP) ---
 
 #[derive(Default)]
@@ -436,5 +486,18 @@ mod tests {
         assert!(rl.is_limited_at(ip, t0 + Duration::from_secs(10)));
         // Après 61s -> fenêtre expirée
         assert!(!rl.is_limited_at(ip, t0 + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn pairing_token_is_single_use_and_mints_valid_session() {
+        let pair = issue_pairing_token();
+        assert_eq!(pair.len(), 12);
+        let session = consume_pairing_token(&pair).expect("first use must mint session");
+        assert_eq!(session.len(), 32);
+        assert!(validate_session(&session));
+        // Second use must fail (single-use)
+        assert!(consume_pairing_token(&pair).is_none());
+        assert!(consume_pairing_token("invalid").is_none());
+        revoke_session(&session);
     }
 }

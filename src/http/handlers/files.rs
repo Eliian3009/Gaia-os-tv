@@ -13,10 +13,15 @@ pub fn handle_drop(req: &Request) -> Response {
             if kind != gaia_companion::local_drop::DropKind::Unsupported && !req.body.is_empty() =>
         {
             let lower = clean_name.to_ascii_lowercase();
-            let exif_scrubbed = kind == gaia_companion::local_drop::DropKind::Image
+            let is_jpeg = kind == gaia_companion::local_drop::DropKind::Image
                 && (lower.ends_with(".jpg") || lower.ends_with(".jpeg"));
-            let final_bytes = if exif_scrubbed {
+            let is_png = kind == gaia_companion::local_drop::DropKind::Image
+                && lower.ends_with(".png");
+            let exif_scrubbed = is_jpeg || is_png;
+            let final_bytes = if is_jpeg {
                 gaia_companion::local_drop::scrub_jpeg_exif(&req.body)
+            } else if is_png {
+                gaia_companion::local_drop::scrub_png_metadata(&req.body)
             } else {
                 req.body.clone()
             };

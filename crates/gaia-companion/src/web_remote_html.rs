@@ -69,6 +69,10 @@ mod tests {
         assert!(html.contains("/api/raop/status"));
         assert!(html.contains("/api/raop/artwork"));
         assert!(html.contains("applyUiLang"));
+        assert!(html.contains("/api/i18n?lang="));
+        assert!(html.contains("data-i18n='sec_telemetry'"));
+        assert!(html.contains("/api/telemetry"));
+        assert!(html.contains("id='telechart'"));
         assert!(html.contains("id='mp-ss'"));
     }
 
