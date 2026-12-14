@@ -1,6 +1,7 @@
 //! Dispatch exhaustif des routes typées `RouteId` vers les handlers par domaine.
 
 pub mod auth;
+pub mod doom;
 pub mod files;
 pub mod media;
 pub mod nav;
@@ -215,6 +216,14 @@ pub fn dispatch(
         RouteId::ApiPipCamera => media::handle_pip_camera(req),
         RouteId::ApiVaultSeal => files::handle_vault_seal(req),
         RouteId::ApiCloudGamepass => media::handle_cloud_gamepass(req),
+        RouteId::ApiDoomStatus => doom::handle_doom_status(),
+        RouteId::ApiDoomConfig => doom::handle_doom_config(req),
+        RouteId::ApiDoomMods => doom::handle_doom_mods(),
+        RouteId::ApiDoomModsToggle => doom::handle_doom_mods_toggle(req),
+        RouteId::ApiDoomMap => doom::handle_doom_map(req),
+        RouteId::ApiDoomQuicksave => doom::handle_doom_quicksave(),
+        RouteId::ApiDoomQuickload => doom::handle_doom_quickload(),
+        RouteId::ApiDoomExternal => doom::handle_doom_external_route(req),
     };
     DispatchOutcome::Respond(resp)
 }

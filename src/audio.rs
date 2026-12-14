@@ -75,11 +75,14 @@ pub fn fill_all_audio_samples(
     let raop_active = gaia_audio::raop_pcm::is_raop_audio_active();
     if master_vol <= 0.0001 {
         out.fill(0.0);
-        if raop_active && !is_audio_muted() {
-            let got = gaia_audio::raop_pcm::pop_raop_samples_add(out, 0.85);
-            if raop_primed && got < out.len() {
-                gaia_audio::raop_pcm::record_raop_underrun();
+        if !is_audio_muted() {
+            if raop_active {
+                let got = gaia_audio::raop_pcm::pop_raop_samples_add(out, 0.85);
+                if raop_primed && got < out.len() {
+                    gaia_audio::raop_pcm::record_raop_underrun();
+                }
             }
+            crate::doom_sfx::mix_doom_sfx_into(out);
             crate::audio_spectrum::push_audio_spectrum_samples(out);
         }
         return;
@@ -128,6 +131,10 @@ pub fn fill_all_audio_samples(
         if raop_primed && got < out.len() {
             gaia_audio::raop_pcm::record_raop_underrun();
         }
+    }
+
+    if !is_audio_muted() {
+        crate::doom_sfx::mix_doom_sfx_into(out);
     }
 
     crate::room_acoustics::process_audio_dsp_inplace(out, dsp_state);

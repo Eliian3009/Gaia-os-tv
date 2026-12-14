@@ -514,7 +514,7 @@ impl GaiaApp {
                 gl: gl.clone(),
                 egl, egl_display, egl_surface: surface, egl_context: context,
                 current_swap_interval: 1,
-                program, vao, vbo, vertex_count, hd_tex, wad_tex, doom_fps: doom_fps::DoomFpsRenderer::new(&gl),
+                program, vao, vbo, vertex_count, hd_tex, wad_tex, doom_fps: doom_fps::DoomFpsRenderer::new(&gl, wad_mgr.name_to_layer, wad_mgr.active_wad_path),
                 ui_tex,
                 tex_salon_loc: gl.get_uniform_location(program, "u_tex_salon"),
                 tex_zen_loc:   gl.get_uniform_location(program, "u_tex_zen"),

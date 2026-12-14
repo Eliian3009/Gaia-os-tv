@@ -75,6 +75,8 @@ mod tests {
         assert!(html.contains("id='telechart'"));
         assert!(html.contains("id='mp-ss'"));
         assert!(html.contains("/api/cloud/gamepass"));
+        assert!(html.contains("/api/doom/status"));
+        assert!(html.contains("/api/doom/mods"));
     }
 
     #[test]

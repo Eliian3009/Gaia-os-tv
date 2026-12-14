@@ -1,0 +1,434 @@
+//! GAIA-TV OS — Renderer 3D Hardware OpenGL ES 3.0 Natif (`src/doom_3d.rs`, Étape 2 GAIA-GZDoom).
+//! Affiche les vraies cartes WAD (`E1M1`..`MAP32`) en 1080p60 3D natif sur le PowerVR SGX :
+//! - Géométrie triangulée (murs, sols, plafonds) texturée depuis `DoomWadTextureManager`
+//! - Vrai Freelook vertical 3D (±65° sans Y-shearing), FOV réglable 65..115°
+//! - 8 lumières dynamiques temps réel (torches, barils, flash de tir joueur)
+//! - Brouillard sectoriel, ciel 360°, caustiques liquides, ACES tonemapping
+//! - Collision glissante contre les linedefs + contrôle manette/D-Pad fluide 60 FPS
+
+use gaia_retro::doom_config;
+use gaia_retro::wad_map::{self, Doom3dMap, VERTEX_STRIDE_FLOATS};
+use glow::HasContext;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const WORLD_VS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_3d_world.vert.glsl"));
+const WORLD_FS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_3d_world.frag.glsl"));
+
+/// État d'entrée temps réel partagé pour le mode 3D Hardware (bitmask D-Pad/manette + flash tir).
+static INPUT_BITS: AtomicU32 = AtomicU32::new(0);
+static MUZZLE_FLASH_TICKS: AtomicU32 = AtomicU32::new(0);
+
+pub const BIT_FWD: u32 = 1 << 0;
+pub const BIT_BACK: u32 = 1 << 1;
+pub const BIT_TURN_L: u32 = 1 << 2;
+pub const BIT_TURN_R: u32 = 1 << 3;
+pub const BIT_STRAFE_L: u32 = 1 << 4;
+pub const BIT_STRAFE_R: u32 = 1 << 5;
+pub const BIT_LOOK_UP: u32 = 1 << 6;
+pub const BIT_LOOK_DOWN: u32 = 1 << 7;
+pub const BIT_SPRINT: u32 = 1 << 8;
+
+pub fn set_input_bit(bit: u32, pressed: bool) {
+    if pressed {
+        INPUT_BITS.fetch_or(bit, Ordering::Relaxed);
+    } else {
+        INPUT_BITS.fetch_and(!bit, Ordering::Relaxed);
+    }
+}
+
+pub fn clear_inputs() {
+    INPUT_BITS.store(0, Ordering::Relaxed);
+}
+
+pub fn trigger_muzzle_flash() {
+    MUZZLE_FLASH_TICKS.store(12, Ordering::Relaxed);
+}
+
+fn mat4_perspective(fov_y_rad: f32, aspect: f32, z_near: f32, z_far: f32) -> [f32; 16] {
+    let f = 1.0 / (fov_y_rad * 0.5).tan();
+    let nf = 1.0 / (z_near - z_far);
+    [
+        f / aspect, 0.0, 0.0, 0.0,
+        0.0, f, 0.0, 0.0,
+        0.0, 0.0, (z_far + z_near) * nf, -1.0,
+        0.0, 0.0, 2.0 * z_far * z_near * nf, 0.0,
+    ]
+}
+
+fn mat4_look_dir(eye: [f32; 3], yaw: f32, pitch: f32) -> [f32; 16] {
+    let cp = pitch.cos();
+    let fx = yaw.cos() * cp;
+    let fy = pitch.sin();
+    let fz = yaw.sin() * cp;
+    let f_len = (fx * fx + fy * fy + fz * fz).sqrt().max(1e-6);
+    let f = [fx / f_len, fy / f_len, fz / f_len];
+
+    // right = normalize(cross(f, up))
+    let rx = -f[2];
+    let ry = 0.0;
+    let rz = f[0];
+    let r_len = (rx * rx + rz * rz).sqrt().max(1e-6);
+    let r = [rx / r_len, ry, rz / r_len];
+
+    // up = cross(r, f)
+    let u = [
+        r[1] * f[2] - r[2] * f[1],
+        r[2] * f[0] - r[0] * f[2],
+        r[0] * f[1] - r[1] * f[0],
+    ];
+
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    [
+        r[0], u[0], -f[0], 0.0,
+        r[1], u[1], -f[1], 0.0,
+        r[2], u[2], -f[2], 0.0,
+        -dot(r, eye), -dot(u, eye), dot(f, eye), 1.0,
+    ]
+}
+
+fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
+    let mut out = [0.0f32; 16];
+    for col in 0..4 {
+        for row in 0..4 {
+            out[col * 4 + row] = a[row] * b[col * 4]
+                + a[4 + row] * b[col * 4 + 1]
+                + a[8 + row] * b[col * 4 + 2]
+                + a[12 + row] * b[col * 4 + 3];
+        }
+    }
+    out
+}
+
+pub struct Doom3dRenderer {
+    program: glow::Program,
+    vao: glow::VertexArray,
+    vbo: glow::Buffer,
+    u_view_proj: Option<glow::UniformLocation>,
+    u_cam_pos: Option<glow::UniformLocation>,
+    u_time: Option<glow::UniformLocation>,
+    u_render_opts: Option<glow::UniformLocation>,
+    u_light_pos: [Option<glow::UniformLocation>; 8],
+    u_light_col: [Option<glow::UniformLocation>; 8],
+    map: Doom3dMap,
+    loaded_wad: Option<String>,
+    cam_pos: [f32; 3],
+    cam_yaw: f32,
+    cam_pitch: f32,
+    last_time: f32,
+    gpu_uploaded: bool,
+}
+
+impl Doom3dRenderer {
+    /// Initialise le pipeline GLES 3.0 3D natif.
+    ///
+    /// # Safety
+    /// Le contexte OpenGL ES 3.0 `gl` doit être courant sur le thread appelant.
+    pub unsafe fn new(gl: &glow::Context) -> Self {
+        let vs = gl.create_shader(glow::VERTEX_SHADER).expect("doom3d vs");
+        gl.shader_source(vs, WORLD_VS);
+        gl.compile_shader(vs);
+        let fs = gl.create_shader(glow::FRAGMENT_SHADER).expect("doom3d fs");
+        gl.shader_source(fs, WORLD_FS);
+        gl.compile_shader(fs);
+        let program = gl.create_program().expect("doom3d prog");
+        gl.attach_shader(program, vs);
+        gl.attach_shader(program, fs);
+        gl.link_program(program);
+        gl.delete_shader(vs);
+        gl.delete_shader(fs);
+
+        gl.use_program(Some(program));
+        if let Some(loc) = gl.get_uniform_location(program, "u_wad_atlas") {
+            gl.uniform_1_i32(Some(&loc), 0);
+        }
+        let u_view_proj = gl.get_uniform_location(program, "u_view_proj");
+        let u_cam_pos = gl.get_uniform_location(program, "u_cam_pos");
+        let u_time = gl.get_uniform_location(program, "u_time");
+        let u_render_opts = gl.get_uniform_location(program, "u_render_opts");
+        let u_light_pos = std::array::from_fn(|i| {
+            gl.get_uniform_location(program, &format!("u_light_pos_rad[{}]", i))
+        });
+        let u_light_col = std::array::from_fn(|i| {
+            gl.get_uniform_location(program, &format!("u_light_col[{}]", i))
+        });
+
+        let vao = gl.create_vertex_array().expect("doom3d vao");
+        let vbo = gl.create_buffer().expect("doom3d vbo");
+        gl.bind_vertex_array(Some(vao));
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+        let stride = (VERTEX_STRIDE_FLOATS * std::mem::size_of::<f32>()) as i32;
+        gl.enable_vertex_attrib_array(0);
+        gl.vertex_attrib_pointer_f32(0, 3, glow::FLOAT, false, stride, 0);
+        gl.enable_vertex_attrib_array(1);
+        gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, stride, 3 * 4);
+        gl.enable_vertex_attrib_array(2);
+        gl.vertex_attrib_pointer_f32(2, 4, glow::FLOAT, false, stride, 5 * 4);
+        gl.bind_vertex_array(None);
+
+        let map = wad_map::build_procedural_hangar_map();
+        let cam_pos = map.spawn_pos;
+        let cam_yaw = map.spawn_yaw;
+
+        Self {
+            program,
+            vao,
+            vbo,
+            u_view_proj,
+            u_cam_pos,
+            u_time,
+            u_render_opts,
+            u_light_pos,
+            u_light_col,
+            map,
+            loaded_wad: None,
+            cam_pos,
+            cam_yaw,
+            cam_pitch: 0.0,
+            last_time: 0.0,
+            gpu_uploaded: false,
+        }
+    }
+
+    /// Charge une carte WAD (ou bascule vers une nouvelle map demandée) et téléverse son VBO GPU.
+    ///
+    /// # Safety
+    /// Le contexte OpenGL ES 3.0 `gl` doit être courant.
+    pub unsafe fn ensure_map_loaded(
+        &mut self,
+        gl: &glow::Context,
+        wad_path: Option<&str>,
+        name_to_layer: &HashMap<String, u8>,
+    ) {
+        let pending_map = doom_config::take_pending_3d_map();
+        let wad_changed = wad_path.is_some() && self.loaded_wad.as_deref() != wad_path;
+
+        if pending_map.is_some() || wad_changed || !self.gpu_uploaded {
+            if let Some(wp) = wad_path {
+                match wad_map::load_wad_3d_map(Path::new(wp), pending_map.as_deref(), name_to_layer) {
+                    Ok(loaded) => {
+                        log::info!(
+                            "GAIA-DOOM-3D : Carte '{}' chargée ({} sommets, {} secteurs, {} lumières dynamiques)",
+                            loaded.map_name,
+                            loaded.vertex_count,
+                            loaded.sector_count,
+                            loaded.lights.len()
+                        );
+                        doom_config::set_active_map_label(&loaded.map_name);
+                        self.cam_pos = loaded.spawn_pos;
+                        self.cam_yaw = loaded.spawn_yaw;
+                        self.cam_pitch = 0.0;
+                        self.map = loaded;
+                        self.loaded_wad = Some(wp.to_string());
+                    }
+                    Err(e) => {
+                        log::warn!("GAIA-DOOM-3D : Repli arène Hangar 3D ({})", e);
+                        if !self.gpu_uploaded {
+                            self.map = wad_map::build_procedural_hangar_map();
+                            self.cam_pos = self.map.spawn_pos;
+                            self.cam_yaw = self.map.spawn_yaw;
+                        }
+                    }
+                }
+            }
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
+            let byte_slice = std::slice::from_raw_parts(
+                self.map.vertices.as_ptr() as *const u8,
+                self.map.vertices.len() * std::mem::size_of::<f32>(),
+            );
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, byte_slice, glow::STATIC_DRAW);
+            self.gpu_uploaded = true;
+        }
+    }
+
+    fn step_camera(&mut self, dt: f32) {
+        let bits = INPUT_BITS.load(Ordering::Relaxed);
+        let speed = if (bits & BIT_SPRINT) != 0 { 9.5 } else { 5.8 };
+        let turn_speed = 2.25;
+
+        if (bits & BIT_TURN_L) != 0 {
+            self.cam_yaw -= turn_speed * dt;
+        }
+        if (bits & BIT_TURN_R) != 0 {
+            self.cam_yaw += turn_speed * dt;
+        }
+        if doom_config::is_freelook() {
+            if (bits & BIT_LOOK_UP) != 0 {
+                self.cam_pitch = (self.cam_pitch + 1.65 * dt).clamp(-1.12, 1.12);
+            }
+            if (bits & BIT_LOOK_DOWN) != 0 {
+                self.cam_pitch = (self.cam_pitch - 1.65 * dt).clamp(-1.12, 1.12);
+            }
+        } else {
+            self.cam_pitch *= 0.85;
+        }
+
+        let fx = self.cam_yaw.cos();
+        let fz = self.cam_yaw.sin();
+        let rx = -fz;
+        let rz = fx;
+        let mut mx = 0.0f32;
+        let mut mz = 0.0f32;
+        if (bits & BIT_FWD) != 0 {
+            mx += fx;
+            mz += fz;
+        }
+        if (bits & BIT_BACK) != 0 {
+            mx -= fx;
+            mz -= fz;
+        }
+        if (bits & BIT_STRAFE_R) != 0 {
+            mx += rx;
+            mz += rz;
+        }
+        if (bits & BIT_STRAFE_L) != 0 {
+            mx -= rx;
+            mz -= rz;
+        }
+        let len = (mx * mx + mz * mz).sqrt();
+        if len > 0.01 {
+            let nx = self.cam_pos[0] + (mx / len) * speed * dt;
+            let nz = self.cam_pos[2] + (mz / len) * speed * dt;
+            if !self.collides(nx, self.cam_pos[2]) {
+                self.cam_pos[0] = nx;
+            }
+            if !self.collides(self.cam_pos[0], nz) {
+                self.cam_pos[2] = nz;
+            }
+        }
+    }
+
+    fn collides(&self, x: f32, z: f32) -> bool {
+        let r2 = 0.48 * 0.48;
+        for w in &self.map.walls {
+            if !w.blocking {
+                continue;
+            }
+            let vx = w.x2 - w.x1;
+            let vz = w.z2 - w.z1;
+            let l2 = vx * vx + vz * vz;
+            if l2 < 1e-6 {
+                continue;
+            }
+            let t = (((x - w.x1) * vx + (z - w.z1) * vz) / l2).clamp(0.0, 1.0);
+            let px = w.x1 + t * vx;
+            let pz = w.z1 + t * vz;
+            let dx = x - px;
+            let dz = z - pz;
+            if dx * dx + dz * dz < r2 {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Rend la scène 3D complète en 1920×1080 OpenGL ES 3.0.
+    ///
+    /// # Safety
+    /// Le contexte OpenGL ES 3.0 `gl` doit être courant.
+    pub unsafe fn draw_3d_frame(
+        &mut self,
+        gl: &glow::Context,
+        time: f32,
+        wad_tex_array: glow::Texture,
+        wad_path: Option<&str>,
+        name_to_layer: &HashMap<String, u8>,
+    ) {
+        self.ensure_map_loaded(gl, wad_path, name_to_layer);
+
+        let dt = if self.last_time > 0.0 {
+            (time - self.last_time).clamp(0.001, 0.05)
+        } else {
+            1.0 / 60.0
+        };
+        self.last_time = time;
+        self.step_camera(dt);
+
+        let cfg = doom_config::snapshot();
+        let fov_rad = (cfg.fov_deg as f32).to_radians();
+        let aspect = if cfg.widescreen { 16.0 / 9.0 } else { 4.0 / 3.0 };
+        let proj = mat4_perspective(fov_rad, aspect, 0.12, 180.0);
+        let view = mat4_look_dir(self.cam_pos, self.cam_yaw, self.cam_pitch);
+        let vp = mat4_mul(&proj, &view);
+
+        gl.viewport(0, 0, 1920, 1080);
+        gl.enable(glow::DEPTH_TEST);
+        gl.depth_func(glow::LESS);
+        gl.clear_color(0.03, 0.035, 0.05, 1.0);
+        gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+
+        gl.use_program(Some(self.program));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(wad_tex_array));
+
+        if let Some(loc) = &self.u_view_proj {
+            gl.uniform_matrix_4_f32_slice(Some(loc), false, &vp);
+        }
+        if let Some(loc) = &self.u_cam_pos {
+            gl.uniform_3_f32(Some(loc), self.cam_pos[0], self.cam_pos[1], self.cam_pos[2]);
+        }
+        if let Some(loc) = &self.u_time {
+            gl.uniform_1_f32(Some(loc), time);
+        }
+        if let Some(loc) = &self.u_render_opts {
+            gl.uniform_4_f32(
+                Some(loc),
+                cfg.bloom_pct as f32 / 100.0,
+                cfg.gamma_pct as f32 / 100.0,
+                if cfg.dyn_lights { 1.0 } else { 0.0 },
+                if cfg.fog { 1.0 } else { 0.0 },
+            );
+        }
+
+        // Sélectionne jusqu'à 7 lumières proches du joueur + slot 7 réservé au flash de tir dynamique.
+        let mut sorted: Vec<(f32, usize)> = self
+            .map
+            .lights
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let dx = l.pos[0] - self.cam_pos[0];
+                let dz = l.pos[2] - self.cam_pos[2];
+                (dx * dx + dz * dz, i)
+            })
+            .collect();
+        sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+        for slot in 0..7 {
+            if let Some(&(_, idx)) = sorted.get(slot) {
+                let l = &self.map.lights[idx];
+                let flicker = 0.86 + 0.14 * (time * 8.5 + l.flicker_phase).sin();
+                if let Some(loc) = &self.u_light_pos[slot] {
+                    gl.uniform_4_f32(Some(loc), l.pos[0], l.pos[1], l.pos[2], l.radius);
+                }
+                if let Some(loc) = &self.u_light_col[slot] {
+                    gl.uniform_4_f32(Some(loc), l.color[0], l.color[1], l.color[2], flicker);
+                }
+            } else if let Some(loc) = &self.u_light_pos[slot] {
+                gl.uniform_4_f32(Some(loc), 0.0, 0.0, 0.0, 0.0);
+            }
+        }
+
+        // Slot 7 : flash dynamique de l'arme du joueur
+        let flash = MUZZLE_FLASH_TICKS.load(Ordering::Relaxed);
+        if flash > 0 {
+            MUZZLE_FLASH_TICKS.store(flash - 1, Ordering::Relaxed);
+            let intensity = (flash as f32 / 12.0) * 1.4;
+            let fx = self.cam_pos[0] + self.cam_yaw.cos() * 0.8;
+            let fz = self.cam_pos[2] + self.cam_yaw.sin() * 0.8;
+            if let Some(loc) = &self.u_light_pos[7] {
+                gl.uniform_4_f32(Some(loc), fx, self.cam_pos[1] - 0.15, fz, 9.5);
+            }
+            if let Some(loc) = &self.u_light_col[7] {
+                gl.uniform_4_f32(Some(loc), 1.0, 0.72, 0.28, intensity);
+            }
+        } else if let Some(loc) = &self.u_light_pos[7] {
+            gl.uniform_4_f32(Some(loc), 0.0, 0.0, 0.0, 0.0);
+        }
+
+        gl.bind_vertex_array(Some(self.vao));
+        gl.draw_arrays(glow::TRIANGLES, 0, self.map.vertex_count as i32);
+        gl.bind_vertex_array(None);
+    }
+}

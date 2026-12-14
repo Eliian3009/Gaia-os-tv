@@ -259,6 +259,14 @@ pub enum RouteId {
     ApiPipCamera,
     ApiVaultSeal,
     ApiCloudGamepass,
+    ApiDoomStatus,
+    ApiDoomConfig,
+    ApiDoomMods,
+    ApiDoomModsToggle,
+    ApiDoomMap,
+    ApiDoomQuicksave,
+    ApiDoomQuickload,
+    ApiDoomExternal,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -488,6 +496,14 @@ impl Router {
         add(Method::Post, "/api/pip/camera", RouteId::ApiPipCamera, RouteMeta::mutating_post_kiosk(4096));
         add(Method::Post, "/api/vault/seal", RouteId::ApiVaultSeal, RouteMeta::mutating_post_kiosk(64 * 1024));
         add(Method::Get, "/api/cloud/gamepass", RouteId::ApiCloudGamepass, mg);
+        add(Method::Get, "/api/doom/status", RouteId::ApiDoomStatus, ro);
+        add(Method::Get, "/api/doom/config", RouteId::ApiDoomConfig, mg);
+        add(Method::Get, "/api/doom/mods", RouteId::ApiDoomMods, ro);
+        add(Method::Get, "/api/doom/mods/toggle", RouteId::ApiDoomModsToggle, mg);
+        add(Method::Get, "/api/doom/map", RouteId::ApiDoomMap, mg);
+        add(Method::Get, "/api/doom/quicksave", RouteId::ApiDoomQuicksave, mg);
+        add(Method::Get, "/api/doom/quickload", RouteId::ApiDoomQuickload, mg);
+        add(Method::Get, "/api/doom/external", RouteId::ApiDoomExternal, mg);
 
         let prefixes = vec![
             PrefixEntry {
@@ -643,6 +659,18 @@ mod tests {
         let gp = router.resolve(Method::Get, "/api/cloud/gamepass").expect("gamepass route");
         assert_eq!(gp.id, RouteId::ApiCloudGamepass);
         assert!(gp.meta.mutating);
+
+        let ds = router.resolve(Method::Get, "/api/doom/status").expect("doom status");
+        assert_eq!(ds.id, RouteId::ApiDoomStatus);
+        assert!(!ds.meta.mutating);
+
+        let dc = router.resolve(Method::Get, "/api/doom/config").expect("doom config");
+        assert_eq!(dc.id, RouteId::ApiDoomConfig);
+        assert!(dc.meta.mutating);
+
+        let dm = router.resolve(Method::Get, "/api/doom/mods").expect("doom mods");
+        assert_eq!(dm.id, RouteId::ApiDoomMods);
+        assert!(!dm.meta.mutating);
     }
 
     #[test]

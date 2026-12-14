@@ -31,6 +31,8 @@ pub mod city_config;
 mod recent_targets;
 pub mod prefs;
 pub mod audio;
+pub mod doom_3d;
+pub mod doom_sfx;
 #[cfg(target_os = "android")]
 pub mod audio_music;
 #[cfg(target_os = "android")]
@@ -513,11 +515,18 @@ impl GaiaApp {
             }
         }
 
+        if doom_fps::take_pending_enter_3d() {
+            gaia_retro::doom_config::set_render_mode(gaia_retro::doom_config::RENDER_MODE_3D_HARDWARE);
+            self.in_doom_fps = true;
+            self.audio.set_zone(2);
+            log::info!("GAIA-DOOM-3D : Entrée directe en mode GZDoom 3D Hardware GLES3");
+        }
+
         if self.in_doom_fps {
             s.set_target_fps_hw(60);
             let t_now = self.start_time.elapsed().as_secs_f32();
             // SAFETY: contexte GLES 3.2 courant sur le thread principal Android ; handles créés dans init_gl.
-            unsafe { s.doom_fps.draw_frame(&s.gl, t_now, Some(s.hd_tex)); }
+            unsafe { s.doom_fps.draw_frame(&s.gl, t_now, Some(s.hd_tex), s.wad_tex); }
             let _ = s.egl.swap_buffers(s.egl_display, s.egl_surface);
             vsync_choreographer::post_next_frame();
             return;

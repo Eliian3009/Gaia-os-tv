@@ -22,9 +22,23 @@ extern "C" {
 
 static DOOM_THREAD_STARTED: AtomicBool = AtomicBool::new(false);
 static IN_DOOM_MENU: AtomicBool = AtomicBool::new(false);
+static PENDING_ENTER_3D: AtomicBool = AtomicBool::new(false);
 static WEAPON_SLOT: AtomicU8 = AtomicU8::new(2);
 static MUS_TRACK_IDX: AtomicUsize = AtomicUsize::new(0);
 static CURRENT_WAD_NAME: Mutex<Option<String>> = Mutex::new(None);
+static CURRENT_WAD_PATH: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn request_enter_3d_mode() {
+    PENDING_ENTER_3D.store(true, Ordering::Relaxed);
+}
+
+pub fn take_pending_enter_3d() -> bool {
+    PENDING_ENTER_3D.swap(false, Ordering::Relaxed)
+}
+
+pub fn active_wad_path() -> Option<String> {
+    CURRENT_WAD_PATH.lock().ok().and_then(|g| g.clone())
+}
 
 /// File d'attente lock-free/try_lock pour charger un vrai lump .MUS dans le thread audio
 pub static PENDING_DOOM_MUS: Mutex<Option<Vec<u8>>> = Mutex::new(None);
@@ -51,6 +65,8 @@ const KEY_FIRE: u8       = 0xa3;
 const KEY_ESCAPE: u8     = 27;
 const KEY_ENTER: u8      = 13;
 const KEY_TAB: u8        = 9;
+const KEY_F6_QUICKSAVE: u8 = 0x80 + 0x40;
+const KEY_F9_QUICKLOAD: u8 = 0x80 + 0x43;
 
 /// Résout un WAD valide avec repli automatique Freedoom + toast `[DOOM] WAD invalide` (Lot 13.3).
 pub fn resolve_readable_wad_checked(requested: &str) -> Result<String, crate::wad_textures::WadError> {
@@ -196,9 +212,34 @@ pub fn launch_wad(wad_path: &str) -> bool {
         }
     }
 
-    // Charge immédiatement la vraie musique D_E1M1 ou D_RUNNIN
+    // Charge immédiatement la vraie musique D_E1M1/D_RUNNIN + banque DMX SFX DS* (Étape 1 GAIA-GZDoom)
     IN_DOOM_MENU.store(false, Ordering::Relaxed);
+    if let Ok(mut p) = CURRENT_WAD_PATH.lock() {
+        *p = Some(real_path.clone());
+    }
     queue_doom_music_track(&real_path, MUS_TRACK_IDX.load(Ordering::Relaxed));
+    let sfx_n = crate::doom_sfx::init_from_wad(&real_path);
+
+    // Scan PWAD / PK3 / DEH actifs + détection ZScript/UDMF (Étapes 1 & 3 GAIA-GZDoom)
+    let wads_dir_s = format!("{}/wads", crate::paths::files_dir());
+    let mods_dir_s = format!("{}/mods", crate::paths::files_dir());
+    let order_path_s = format!("{}/doom_load_order.txt", crate::paths::files_dir());
+    let scanned_mods = gaia_retro::doom_mods::scan_doom_mods(
+        &[Path::new(&wads_dir_s), Path::new(&mods_dir_s)],
+        Path::new(&order_path_s),
+    );
+    let extra_cli_args = gaia_retro::doom_mods::build_native_cli_args(&scanned_mods);
+    if let Some(ext_mod) = scanned_mods.iter().find(|m| m.enabled && m.requires_external_gzdoom()) {
+        crate::notif_toast::push(
+            &format!("[GZDoom] {} ({}) -> moteur externe recommandé", ext_mod.filename, ext_mod.reason_summary()),
+            crate::notif_toast::NotifKind::Warning,
+        );
+    } else if !extra_cli_args.is_empty() {
+        crate::notif_toast::push(
+            &format!("[GZDoom] Mods actifs ({}) + {} SFX DMX", extra_cli_args.len().saturating_sub(1), sfx_n),
+            crate::notif_toast::NotifKind::Success,
+        );
+    }
 
     if DOOM_THREAD_STARTED.load(Ordering::SeqCst) {
         log::info!("GAIA-DOOM-FPS : Thread DOOM déjà actif, reprise immédiate");
@@ -214,7 +255,9 @@ pub fn launch_wad(wad_path: &str) -> bool {
     let _ = std::fs::create_dir_all(save_dir);
 
     log::info!(
-        "GAIA-DOOM-FPS : Boot natif DOOM I (Menus + Progression + Saves) sur '{}'",
+        "GAIA-DOOM-FPS : Boot natif GAIA-GZDoom (Menus + Saves + {} SFX + {} args mods) sur '{}'",
+        sfx_n,
+        extra_cli_args.len(),
         real_path
     );
 
@@ -226,18 +269,22 @@ pub fn launch_wad(wad_path: &str) -> bool {
             // Place le répertoire courant dans doom_saves/ pour persister doomsav0..5.dsg
             let _ = std::env::set_current_dir(&save_dir_owned);
 
-            let Ok(arg0) = CString::new("doom") else { return; };
-            let Ok(arg1) = CString::new("-iwad") else { return; };
-            let Ok(arg2) = CString::new(real_path.as_str()) else { return; };
-            let Ok(arg3) = CString::new("-savedir") else { return; };
-            let Ok(arg4) = CString::new(format!("{}/", save_dir_owned)) else { return; };
-            let argv: [*const c_char; 5] = [
-                arg0.as_ptr(),
-                arg1.as_ptr(),
-                arg2.as_ptr(),
-                arg3.as_ptr(),
-                arg4.as_ptr(),
-            ];
+            let mut c_args: Vec<CString> = Vec::with_capacity(5 + extra_cli_args.len());
+            for s in [
+                "doom".to_string(),
+                "-iwad".to_string(),
+                real_path.clone(),
+                "-savedir".to_string(),
+                format!("{}/", save_dir_owned),
+            ]
+            .into_iter()
+            .chain(extra_cli_args)
+            {
+                if let Ok(cs) = CString::new(s) {
+                    c_args.push(cs);
+                }
+            }
+            let argv: Vec<*const c_char> = c_args.iter().map(|c| c.as_ptr()).collect();
 
             // SAFETY: appels FFI vers libdoom1993.so (argv nul-terminés / file de touches thread-safe).
             unsafe {
@@ -253,6 +300,7 @@ pub fn launch_wad(wad_path: &str) -> bool {
 }
 
 pub fn release_all_keys() {
+    crate::doom_3d::clear_inputs();
     // SAFETY: appels FFI vers libdoom1993.so (argv nul-terminés / file de touches thread-safe).
     unsafe {
         for &k in &[
@@ -262,6 +310,20 @@ pub fn release_all_keys() {
             dg_push_key(0, k);
         }
     }
+}
+
+pub fn pulse_quicksave() {
+    pulse_key(KEY_F6_QUICKSAVE);
+    pulse_key(b'y');
+    let _ = crate::doom_sfx::play("DSITEMUP", 0.65);
+    crate::notif_toast::push("[GZDoom] Quicksave (F6)", crate::notif_toast::NotifKind::Success);
+}
+
+pub fn pulse_quickload() {
+    pulse_key(KEY_F9_QUICKLOAD);
+    pulse_key(b'y');
+    let _ = crate::doom_sfx::play("DSWPNUP", 0.65);
+    crate::notif_toast::push("[GZDoom] Quickload (F9)", crate::notif_toast::NotifKind::Info);
 }
 
 pub fn pulse_key(doom_key: u8) {
@@ -284,14 +346,18 @@ pub fn pulse_move(dx: i32, dz: i32) {
 pub fn pulse_fire() {
     pulse_key(KEY_ENTER);
     pulse_key(KEY_FIRE);
+    crate::doom_sfx::play_weapon_fire(WEAPON_SLOT.load(Ordering::Relaxed));
+    crate::doom_3d::trigger_muzzle_flash();
 }
 
 pub fn pulse_use() {
     pulse_key(KEY_USE);
+    let _ = crate::doom_sfx::play("DSDOROPN", 0.60);
 }
 
 pub fn pulse_menu() {
     pulse_key(KEY_ESCAPE);
+    let _ = crate::doom_sfx::play("DSPSTOP", 0.55);
 }
 
 pub fn prev_weapon() {
@@ -299,6 +365,7 @@ pub fn prev_weapon() {
     let prev = if cur <= 1 { 7 } else { cur - 1 };
     WEAPON_SLOT.store(prev, Ordering::Relaxed);
     pulse_key(b'0' + prev);
+    let _ = crate::doom_sfx::play("DSWPNUP", 0.55);
 }
 
 pub fn next_weapon() {
@@ -306,6 +373,7 @@ pub fn next_weapon() {
     let next = if cur >= 7 { 1 } else { cur + 1 };
     WEAPON_SLOT.store(next, Ordering::Relaxed);
     pulse_key(b'0' + next);
+    let _ = crate::doom_sfx::play("DSWPNUP", 0.55);
 }
 
 /// Contrôles complets DOOM I façon Manette Xbox officielle :
@@ -346,10 +414,24 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
     // SAFETY: appels FFI vers libdoom1993.so (argv nul-terminés / file de touches thread-safe).
     unsafe {
         match logical {
-            Key::Named(NamedKey::ArrowUp)    => { dg_push_key(p, KEY_UPARROW); return false; }
-            Key::Named(NamedKey::ArrowDown)  => { dg_push_key(p, KEY_DOWNARROW); return false; }
-            Key::Named(NamedKey::ArrowLeft)  => { dg_push_key(p, KEY_LEFTARROW); return false; }
-            Key::Named(NamedKey::ArrowRight) => { dg_push_key(p, KEY_RIGHTARROW); return false; }
+            Key::Named(NamedKey::ArrowUp)    => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_FWD, pressed); dg_push_key(p, KEY_UPARROW); return false; }
+            Key::Named(NamedKey::ArrowDown)  => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_BACK, pressed); dg_push_key(p, KEY_DOWNARROW); return false; }
+            Key::Named(NamedKey::ArrowLeft)  => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_TURN_L, pressed); dg_push_key(p, KEY_LEFTARROW); return false; }
+            Key::Named(NamedKey::ArrowRight) => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_TURN_R, pressed); dg_push_key(p, KEY_RIGHTARROW); return false; }
+            Key::Named(NamedKey::PageUp)     => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_LOOK_UP, pressed); return false; }
+            Key::Named(NamedKey::PageDown)   => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_LOOK_DOWN, pressed); return false; }
+            Key::Named(NamedKey::F5) => {
+                if pressed {
+                    let mode = gaia_retro::doom_config::cycle_render_mode();
+                    crate::notif_toast::push(
+                        &format!("[GZDoom] Mode : {}", gaia_retro::doom_config::render_mode_label(mode)),
+                        crate::notif_toast::NotifKind::Info,
+                    );
+                }
+                return false;
+            }
+            Key::Named(NamedKey::F6) => { if pressed { pulse_quicksave(); } return false; }
+            Key::Named(NamedKey::F9) => { if pressed { pulse_quickload(); } return false; }
             Key::Named(NamedKey::Escape) | Key::Named(NamedKey::ContextMenu) => {
                 if pressed {
                     let prev = IN_DOOM_MENU.fetch_xor(true, Ordering::Relaxed);
@@ -376,22 +458,46 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
 
         if let PhysicalKey::Unidentified(NativeKeyCode::Android(code)) = physical {
             match code {
-                19 => dg_push_key(p, KEY_UPARROW),
-                20 => dg_push_key(p, KEY_DOWNARROW),
-                21 => dg_push_key(p, KEY_LEFTARROW),
-                22 => dg_push_key(p, KEY_RIGHTARROW),
+                19 => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_FWD, pressed); dg_push_key(p, KEY_UPARROW); }
+                20 => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_BACK, pressed); dg_push_key(p, KEY_DOWNARROW); }
+                21 => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_TURN_L, pressed); dg_push_key(p, KEY_LEFTARROW); }
+                22 => { crate::doom_3d::set_input_bit(crate::doom_3d::BIT_TURN_R, pressed); dg_push_key(p, KEY_RIGHTARROW); }
+                // CH+ / CH- (166/167) -> Freelook vertical 3D (pitch haut/bas)
+                166 => crate::doom_3d::set_input_bit(crate::doom_3d::BIT_LOOK_UP, pressed),
+                167 => crate::doom_3d::set_input_bit(crate::doom_3d::BIT_LOOK_DOWN, pressed),
+                // L3 (106) -> Bascule instantanée des 4 modes GZDoom (Modern -> 3D Hardware -> Pixel-Sharp -> CRT)
+                106 => {
+                    if pressed {
+                        let mode = gaia_retro::doom_config::cycle_render_mode();
+                        crate::notif_toast::push(
+                            &format!("[GZDoom] Mode : {}", gaia_retro::doom_config::render_mode_label(mode)),
+                            crate::notif_toast::NotifKind::Info,
+                        );
+                    }
+                }
+                // R3 (107) -> Quicksave instantané GZDoom
+                107 => {
+                    if pressed {
+                        pulse_quicksave();
+                    }
+                }
 
                 // Start manette (108) / Menu TV (82) / Échap (111) -> Ouvre/Ferme le menu natif DOOM I
                 82 | 108 | 111 => {
                     if pressed {
                         let prev = IN_DOOM_MENU.fetch_xor(true, Ordering::Relaxed);
                         log::info!("GAIA-DOOM-FPS : Menu DOOM {}", if !prev { "ouvert" } else { "ferme" });
+                        let _ = crate::doom_sfx::play("DSPSTOP", 0.55);
                     }
                     dg_push_key(p, KEY_ESCAPE);
                 }
 
-                // Gâchette Droite RT manette Xbox (105) -> Tirer (Fire)
+                // Gâchette Droite RT manette Xbox (105) -> Tirer (Fire) + SFX DMX + Flash 3D
                 105 => {
+                    if pressed {
+                        crate::doom_sfx::play_weapon_fire(WEAPON_SLOT.load(Ordering::Relaxed));
+                        crate::doom_3d::trigger_muzzle_flash();
+                    }
                     dg_push_key(p, KEY_FIRE);
                 }
 
@@ -402,6 +508,9 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
                     if IN_DOOM_MENU.load(Ordering::Relaxed) {
                         dg_push_key(p, KEY_ENTER);
                     } else {
+                        if pressed {
+                            let _ = crate::doom_sfx::play("DSDOROPN", 0.55);
+                        }
                         dg_push_key(p, KEY_USE);
                     }
                 }
@@ -428,22 +537,27 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
                     }
                 }
 
-                // Bumper Gauche LB manette Xbox (102) -> Arme précédente (Prev Weapon)
+                // Bumper Gauche LB manette Xbox (102) -> Strafe gauche (3D) + Arme précédente
                 102 => {
-                    if pressed {
+                    crate::doom_3d::set_input_bit(crate::doom_3d::BIT_STRAFE_L, pressed);
+                    if pressed && gaia_retro::doom_config::get_render_mode() != gaia_retro::doom_config::RENDER_MODE_3D_HARDWARE {
                         prev_weapon();
                     }
                 }
 
-                // Bumper Droit RB manette Xbox (103) -> Arme suivante (Next Weapon)
+                // Bumper Droit RB manette Xbox (103) -> Strafe droit (3D) + Arme suivante
                 103 => {
-                    if pressed {
+                    crate::doom_3d::set_input_bit(crate::doom_3d::BIT_STRAFE_R, pressed);
+                    if pressed && gaia_retro::doom_config::get_render_mode() != gaia_retro::doom_config::RENDER_MODE_3D_HARDWARE {
                         next_weapon();
                     }
                 }
 
-                // Gâchette Gauche LT manette Xbox (104) -> Sprint / Courir (0xa0) ou Strafe
-                104 => dg_push_key(p, 0xa0),
+                // Gâchette Gauche LT manette Xbox (104) -> Sprint / Courir (0xa0)
+                104 => {
+                    crate::doom_3d::set_input_bit(crate::doom_3d::BIT_SPRINT, pressed);
+                    dg_push_key(p, 0xa0);
+                }
 
                 // Select / View manette Xbox (109) -> Automap (TAB) + piste .MUS suivante
                 109 => {
@@ -459,9 +573,10 @@ pub fn handle_key_event(logical: &Key, physical: &PhysicalKey, pressed: bool) ->
 }
 
 const DOOM_VS: &str = r#"#version 300 es
+uniform float u_aspect_rx;
 out vec2 v_uv;
 void main() {
-    float rx = 0.85; // Cadrage 16/10 immersif TV (évite tout écrasement horizontal du 4:3 d'origine)
+    float rx = clamp(u_aspect_rx, 0.72, 1.0);
     vec2 pos[6] = vec2[6](
         vec2(-rx, -1.0), vec2( rx, -1.0), vec2( rx,  1.0),
         vec2(-rx, -1.0), vec2( rx,  1.0), vec2(-rx,  1.0)
@@ -475,55 +590,7 @@ void main() {
 }
 "#;
 
-const DOOM_FS: &str = r#"#version 300 es
-precision highp float;
-precision highp sampler2DArray;
-in vec2 v_uv;
-uniform sampler2D u_doom_fb;
-uniform highp sampler2DArray u_hd_atlas;
-uniform float u_time;
-out vec4 frag_color;
-
-void main() {
-    vec2 tex_size = vec2(textureSize(u_doom_fb, 0));
-    vec2 px = 1.0 / max(tex_size, vec2(640.0, 400.0));
-
-    vec3 c = texture(u_doom_fb, v_uv).rgb;
-    vec3 n_col = texture(u_doom_fb, v_uv + vec2(0.0, -px.y)).rgb;
-    vec3 s_col = texture(u_doom_fb, v_uv + vec2(0.0,  px.y)).rgb;
-    vec3 e_col = texture(u_doom_fb, v_uv + vec2( px.x, 0.0)).rgb;
-    vec3 w_col = texture(u_doom_fb, v_uv + vec2(-px.x, 0.0)).rgb;
-
-    // Masque : exclut la barre de statut en bas et atténue sur la zone de l'arme
-    float hud_mask = 1.0 - smoothstep(0.76, 0.81, v_uv.y);
-    float dx_gun = abs(v_uv.x - 0.50);
-    float gun_x = smoothstep(0.10, 0.26, dx_gun);
-    float gun_mask = mix(1.0, gun_x, 1.0 - smoothstep(0.42, 0.80, v_uv.y));
-    float world_mask = clamp(hud_mask * gun_mask, 0.0, 1.0);
-
-    // Netteté HD modérée (0.18) pour éliminer tout effet de halo (ringing) sur les murs
-    vec3 neighbors = (n_col + s_col + e_col + w_col) * 0.25;
-    vec3 crisp_col = clamp(c + (c - neighbors) * (0.18 * world_mask), 0.0, 1.0);
-
-    // Détail HD léger (1 seule lecture d'atlas)
-    vec2 detail_uv = v_uv * vec2(12.0, 8.0);
-    vec3 hd_sample = texture(u_hd_atlas, vec3(detail_uv, 0.0)).rgb;
-    vec3 col = mix(crisp_col, crisp_col * (0.76 + 0.48 * hd_sample), 0.20 * world_mask);
-
-    // Caustiques légères sur Nukage (vert) et Lave (rouge/orange)
-    float nukage = clamp(crisp_col.g - max(crisp_col.r, crisp_col.b) * 0.85, 0.0, 1.0) * step(0.20, crisp_col.g);
-    float lava   = clamp(crisp_col.r - max(crisp_col.g * 0.65, crisp_col.b * 1.2), 0.0, 1.0) * step(0.30, crisp_col.r);
-
-    float w1 = sin(v_uv.x * 46.0 + u_time * 3.4) * cos(v_uv.y * 46.0 - u_time * 2.7);
-    float w2 = sin((v_uv.x + v_uv.y) * 64.0 - u_time * 4.2);
-    float caustic = smoothstep(0.20, 0.92, (w1 + w2) * 0.5 + 0.5);
-
-    vec3 liquid_tint = mix(vec3(0.18, 1.00, 0.38), vec3(1.00, 0.36, 0.08), clamp(lava * 2.0, 0.0, 1.0));
-    col += liquid_tint * caustic * clamp(nukage * 1.7 + lava * 1.4, 0.0, 1.0) * world_mask * 0.38;
-
-    frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
-}
-"#;
+const DOOM_FS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_gz_post.frag.glsl"));
 
 pub struct DoomFpsRenderer {
     program: glow::Program,
@@ -532,13 +599,22 @@ pub struct DoomFpsRenderer {
     tex_w: i32,
     tex_h: i32,
     time_loc: Option<glow::UniformLocation>,
+    gz_params_loc: Option<glow::UniformLocation>,
+    aspect_rx_loc: Option<glow::UniformLocation>,
     #[allow(dead_code)] // Justification: helper ou champ conservé pour cible Android/PC croisée ou diagnostic futur
     hd_atlas_loc: Option<glow::UniformLocation>,
+    doom_3d: crate::doom_3d::Doom3dRenderer,
+    wad_name_to_layer: std::collections::HashMap<String, u8>,
+    wad_default_path: Option<String>,
     logged_first: bool,
 }
 
 impl DoomFpsRenderer {
-    pub unsafe fn new(gl: &glow::Context) -> Self {
+    pub unsafe fn new(
+        gl: &glow::Context,
+        wad_name_to_layer: std::collections::HashMap<String, u8>,
+        wad_default_path: Option<String>,
+    ) -> Self {
         let vs = gl.create_shader(glow::VERTEX_SHADER).expect("doom vs");
         gl.shader_source(vs, DOOM_VS);
         gl.compile_shader(vs);
@@ -559,6 +635,8 @@ impl DoomFpsRenderer {
             gl.uniform_1_i32(Some(&loc), 0);
         }
         let time_loc = gl.get_uniform_location(program, "u_time");
+        let gz_params_loc = gl.get_uniform_location(program, "u_gz_params");
+        let aspect_rx_loc = gl.get_uniform_location(program, "u_aspect_rx");
         let hd_atlas_loc = gl.get_uniform_location(program, "u_hd_atlas");
         if let Some(loc) = &hd_atlas_loc {
             gl.uniform_1_i32(Some(loc), 1);
@@ -572,10 +650,44 @@ impl DoomFpsRenderer {
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
         gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
 
-        Self { program, vao, tex, tex_w: 0, tex_h: 0, time_loc, hd_atlas_loc, logged_first: false }
+        let doom_3d = crate::doom_3d::Doom3dRenderer::new(gl);
+        Self {
+            program,
+            vao,
+            tex,
+            tex_w: 0,
+            tex_h: 0,
+            time_loc,
+            gz_params_loc,
+            aspect_rx_loc,
+            hd_atlas_loc,
+            doom_3d,
+            wad_name_to_layer,
+            wad_default_path,
+            logged_first: false,
+        }
     }
 
-    pub unsafe fn draw_frame(&mut self, gl: &glow::Context, time: f32, hd_tex: Option<glow::Texture>) {
+    pub unsafe fn draw_frame(
+        &mut self,
+        gl: &glow::Context,
+        time: f32,
+        hd_tex: Option<glow::Texture>,
+        wad_tex_array: glow::Texture,
+    ) {
+        let cfg = gaia_retro::doom_config::snapshot();
+        if cfg.render_mode == gaia_retro::doom_config::RENDER_MODE_3D_HARDWARE {
+            let wp = active_wad_path().or_else(|| self.wad_default_path.clone());
+            self.doom_3d.draw_3d_frame(
+                gl,
+                time,
+                wad_tex_array,
+                wp.as_deref(),
+                &self.wad_name_to_layer,
+            );
+            return;
+        }
+
         let mut w: i32 = 0;
         let mut h: i32 = 0;
         let ptr = dg_get_rgba_buffer(&mut w, &mut h);
@@ -586,7 +698,10 @@ impl DoomFpsRenderer {
 
         if !ptr.is_null() && w > 0 && h > 0 && w <= 2048 && h <= 2048 {
             if !self.logged_first {
-                log::info!("GAIA-DOOM-FPS : Premiere frame DOOM recue ({}x{}) avec Shaders HD xBR+PBR+Caustiques", w, h);
+                log::info!(
+                    "GAIA-DOOM-FPS : Premiere frame GAIA-GZDoom recue ({}x{}, mode={})",
+                    w, h, gaia_retro::doom_config::render_mode_label(cfg.render_mode)
+                );
                 self.logged_first = true;
             }
             let byte_len = (w as usize) * (h as usize) * 4;
@@ -616,6 +731,19 @@ impl DoomFpsRenderer {
             gl.use_program(Some(self.program));
             if let Some(loc) = &self.time_loc {
                 gl.uniform_1_f32(Some(loc), time);
+            }
+            if let Some(loc) = &self.aspect_rx_loc {
+                let rx = if cfg.widescreen { 0.98 } else { 0.78 };
+                gl.uniform_1_f32(Some(loc), rx);
+            }
+            if let Some(loc) = &self.gz_params_loc {
+                gl.uniform_4_f32(
+                    Some(loc),
+                    cfg.render_mode as f32,
+                    cfg.bloom_pct as f32 / 100.0,
+                    cfg.gamma_pct as f32 / 100.0,
+                    cfg.crosshair as f32,
+                );
             }
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);

@@ -27,7 +27,11 @@ pub fn handle_drop(req: &Request) -> Response {
             };
             let dir = match kind {
                 gaia_companion::local_drop::DropKind::WadOrRom => {
-                    if lower.ends_with(".wad") {
+                    if lower.ends_with(".wad")
+                        || lower.ends_with(".pk3")
+                        || lower.ends_with(".deh")
+                        || lower.ends_with(".bex")
+                    {
                         crate::paths::ANDROID_WADS_DIR
                     } else {
                         "/sdcard/ROMs"
@@ -96,7 +100,7 @@ pub fn handle_upload_streaming(req: &Request, s: &mut TcpStream) -> Response {
     let allowed = is_photo
         || matches!(
             ext.as_str(),
-            "wad" | "nes" | "sfc" | "smc" | "gba" | "gb" | "gbc" | "md" | "gen" | "zip" | "7z" | "m3u"
+            "wad" | "pk3" | "deh" | "bex" | "nes" | "sfc" | "smc" | "gba" | "gb" | "gbc" | "md" | "gen" | "zip" | "7z" | "m3u"
         );
 
     if !allowed || safe_name.is_empty() || content_len == 0 {
@@ -107,7 +111,7 @@ pub fn handle_upload_streaming(req: &Request, s: &mut TcpStream) -> Response {
         let _ = s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
     }
 
-    let target_dir = if ext == "wad" {
+    let target_dir = if matches!(ext.as_str(), "wad" | "pk3" | "deh" | "bex") {
         crate::paths::ANDROID_WADS_DIR
     } else if is_photo {
         "/sdcard/Pictures/GAIA"

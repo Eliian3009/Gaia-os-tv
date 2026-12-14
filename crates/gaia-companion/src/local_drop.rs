@@ -19,7 +19,15 @@ pub fn classify_drop_filename(name: &str) -> Option<(DropKind, String)> {
         return None;
     }
     let lower = trimmed.to_ascii_lowercase();
-    let kind = if lower.ends_with(".wad") || lower.ends_with(".nes") || lower.ends_with(".sfc") || lower.ends_with(".gba") || lower.ends_with(".zip") {
+    let kind = if lower.ends_with(".wad")
+        || lower.ends_with(".pk3")
+        || lower.ends_with(".deh")
+        || lower.ends_with(".bex")
+        || lower.ends_with(".nes")
+        || lower.ends_with(".sfc")
+        || lower.ends_with(".gba")
+        || lower.ends_with(".zip")
+    {
         DropKind::WadOrRom
     } else if lower.ends_with(".mp3") || lower.ends_with(".flac") || lower.ends_with(".ogg") || lower.ends_with(".wav") {
         DropKind::Audio
