@@ -1,33 +1,33 @@
-# 🗺️ Roadmap GAIA-TV OS — 2026-12-12 (v2.3.0 → v3.0)
+# 🗺️ Roadmap GAIA-TV OS — 2026-12-12 → 2026-12-13 (v2.3.0 → v3.0)
 
-**Base :** `main @ 053e233` (Lot 7, `v2.3.0-dev`) · TV de référence TCL `rtd6748` (ARMv7, PowerVR SGX, Android 14).
-**Source :** audit complet du 2026-12-12 (métriques mesurées sur le dépôt + constats des tests live des Lots 1 à 7).
+**Base initiale :** `main @ 053e233` (Lot 7) · **État courant :** `main @ 77dbb3c` (**Lots 8, 9 et 10 livrés & vérifiés** — **31 / 70 tâches** cochées).
+**TV de référence :** TCL `rtd6748` (ARMv7, PowerVR SGX, Android 14).
 
 > Règle inchangée : une tâche n'est cochée que si sa **vérification** a été observée (commande, test, capture TV ou logcat).
 
 ---
 
-## 📊 Point de départ mesuré
+## 📊 Avancement mesuré
 
-| Indicateur | Valeur au 2026-12-12 | Cible fin de roadmap |
-|---|---|---|
-| Plus gros fichiers | `renderer.rs` 6 644 l. · `http_server.rs` 3 135 · `lib.rs` 2 903 · `MainActivity.java` 2 251 | aucun fichier > 1 500 l. |
-| Routes `:8080` | 176 branches `contains/find` dans un seul `if/else` | 0 `contains` ; table de routage typée |
-| Commandes Rust → Java | 39 préfixes texte | dispatcher typé, constantes générées |
-| Chemins `/data/data/org.gaiatv.gaia` en dur | 149 | 1 seul module `paths.rs` |
-| `thread::spawn` non bornés | 15 | pool borné + arrêt propre |
-| Tests unitaires | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | ≥ 220 + golden images |
-| R8 / minification | non activée | activée |
-| Version APK | `2.2.0 / 20200` | `2.3.0 / 20300` puis `3.0.0` |
-| AirPlay audio iPhone réel | non supporté (L16 en clair seulement) | ALAC + AES, 10 min sans coupure |
+| Indicateur | Départ (2026-12-12) | Actuel (`77dbb3c`, 2026-12-13) | Cible fin de roadmap |
+|---|---|---|---|
+| Plus gros fichiers | `renderer.rs` 6 644 l. · `http_server.rs` 3 135 · `lib.rs` 2 903 · `MainActivity.java` 2 251 | ✅ **max 1 298 l.** (`bento_renderer.rs`) · `renderer.rs` 985 · `lib.rs` 806 · `MainActivity.java` 1 022 | aucun fichier > 1 500 l. |
+| Routes `:8080` | 176 branches `contains/find` dans un seul `if/else` | ✅ **0 `contains`** ; table typée (`154` routes, `30/30` smoke TV) | 0 `contains` ; table de routage typée |
+| Commandes Rust → Java | 39 préfixes texte | ✅ **42 routes** `CommandDispatcher` + `GaiaCmd.java` généré (`PROTOCOL_VERSION=1`) | dispatcher typé, constantes générées |
+| Chemins `/data/data/org.gaiatv.gaia` en dur | 149 | ✅ **1 seul module** (`paths.rs`) | 1 seul module `paths.rs` |
+| `thread::spawn` non bornés | 15 | ✅ **pools bornés** (`gaia-http-0..5`, `gaia-airplay-0..3`, `gaia-sse` unique) | pool borné + arrêt propre |
+| Tests & golden images | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | 🔄 **152 Rust + 42 routes JVM + 5 golden images PPM** (+ job CI Mesa) | ≥ 220 + golden images |
+| R8 / minification | non activée | ⏳ non activée (Lot 12.2) | activée |
+| Version APK | `2.2.0 / 20200` | ⏳ `2.2.0 / 20200` (Lot 12.1 → `2.3.0 / 20300`) | `2.3.0 / 20300` puis `3.0.0` |
+| AirPlay audio iPhone réel | non supporté (L16 en clair seulement) | ⏳ L16 en clair (Lot 11 : ALAC + AES-128-CBC) | ALAC + AES, 10 min sans coupure |
 
 ```mermaid
 flowchart LR
-    L8["Lot 8 : Sécurité et robustesse"] --> L9["Lot 9 : Router HTTP"]
-    L9 --> L10["Lot 10 : Découpage et golden images"]
-    L10 --> L11["Lot 11 : RAOP réel ALAC + AES"]
-    L11 --> L12["Lot 12 : Release 2.3.0 signée et CI"]
-    L12 --> L13["Lot 13 : Backlog modules"]
+    L8["✅ Lot 8 : Sécurité et robustesse (11/11)"] --> L9["✅ Lot 9 : Router HTTP (8/8)"]
+    L9 --> L10["✅ Lot 10 : Découpage et golden images (11/11)"]
+    L10 --> L11["⏳ Lot 11 : RAOP réel ALAC + AES (0/8)"]
+    L11 --> L12["🔄 Lot 12 : Release 2.3.0 signée et CI (1/11)"]
+    L12 --> L13["⏳ Lot 13 : Backlog modules (0/21)"]
 ```
 
 ---
