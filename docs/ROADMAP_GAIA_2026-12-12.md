@@ -18,7 +18,7 @@
 | `thread::spawn` non bornés | 15 | ✅ **pools bornés** (`gaia-http-0..5`, `gaia-airplay-0..3`, `gaia-sse` unique) | pool borné + arrêt propre |
 | Tests & golden images | 129 (0 dans `renderer.rs`, `lib.rs`, `bento_renderer.rs`) | ✅ **220 Rust + 42 routes JVM + 5 golden images PPM** (+ job CI Mesa + `cargo-deny`) | ≥ 220 + golden images |
 | R8 / minification | non activée | ✅ **activée** (`minifyEnabled true`, `shrinkResources true`, `20/20` cycles TV sans erreur JNI) | activée |
-| Version APK | `2.2.0 / 20200` | ✅ **`2.3.0 / 20300`** (`11 965 735` o signé, PSS médian `103 115` Ko, D-Pad `11,8 ms`) | `2.3.0 / 20300` puis `3.0.0` |
+| Version APK | `2.2.0 / 20200` | ✅ **`2.3.0 / 20300`** (`12 252 251` o signé, SHA-256 `93dca60e2b9b94458a46b2983dd0d36d3b10ba42f2b5797fd9623673faa1125e`, PSS médian `103 115` Ko, D-Pad `11,8 ms`) | `2.3.0 / 20300` puis `3.0.0` |
 | AirPlay audio iPhone réel | non supporté (L16 en clair seulement) | 🔄 **ALAC bit-exact + RSA-2048 OAEP + AES-128-CBC + gigue 2 s + NTP + MAC `ANDROID_ID`** vérifiés live TV (reste essai iPhone `11.8`) | ALAC + AES, 10 min sans coupure |
 
 ```mermaid

@@ -276,7 +276,7 @@ curl http://<TV_IP>:8080/api/health
 
 ## 📥 Installation pour les utilisateurs (APK signé)
 
-> Installer Gaia-OS TV sur une TV sans builder le source : l'APK release **signé multi-ABI** est publié dans les Releases GitHub / artifacts CI. Référence : TCL Android 14 (`rtd6748`, ARMv7/PowerVR SGX).
+> Installer Gaia-OS TV sur une TV sans builder le source : l'APK release **signé multi-ABI** est disponible dans `dist/` (commité) et les artifacts CI ; aucune Release GitHub taggée n'est encore publiée (secrets keystore à configurer). Référence : TCL Android 14 (`rtd6748`, ARMv7/PowerVR SGX).
 
 ### Prérequis
 - TV **Android TV / Google TV**, **Android 14 (API 31+)**.
@@ -284,15 +284,15 @@ curl http://<TV_IP>:8080/api/health
 - ~125 Mo de PSS disponibles (gate mémoire).
 
 ### Téléchargement
-- **Directement dans le dépôt** : `dist/app-release.apk` (commité, multi-ABI, signé) + `dist/SHA256SUMS` — SHA-256 `e3f2bdd01bd14fece78b41b4da3dd638503c90bdd057317bfe10cfd5b3324065` (**`v2.2.0 / 20200`**). **Aucune GitHub Release taggée n'est encore publiée** (secrets keystore Actions à configurer) : utiliser `dist/app-release.apk`.
-- **Release GitHub v2.2.0** (à publier après ajout des secrets keystore) : https://github.com/Eliian3009/Gaia-os-tv/releases/tag/v2.2.0 — asset `app-release.apk`.
+- **Directement dans le dépôt** : `dist/app-release.apk` (commité, multi-ABI, signé) + `dist/SHA256SUMS` — SHA-256 `93dca60e2b9b94458a46b2983dd0d36d3b10ba42f2b5797fd9623673faa1125e` (**`v2.3.0 / 20300`**). **Aucune GitHub Release taggée n'est encore publiée** (secrets keystore Actions à configurer) : utiliser `dist/app-release.apk`.
+- **Release GitHub v2.3.0** (à publier après ajout des secrets keystore) : https://github.com/Eliian3009/Gaia-os-tv/releases/tag/v2.3.0 — asset `app-release.apk`.
 - Ou artifact CI `gaia-tv-universal-apk` (Actions).
 - Empreinte de **certificat** (release) : SHA-256 `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0`.
 
 ### Installation
 1. Sur la TV : autoriser l'installation depuis des sources inconnues (Paramètres → Applications → « Installer des apps inconnues » / équivalent).
 2. Ouvrir le gestionnaire de fichiers (ou l'APK) et sélectionner `app-release.apk` → **Installer**. Si Play Protect avertit, « Installation quand même » (app signée, non référencée Play Store).
-3. Vérifier : l'app s'ouvre en version **2.2.0 / 20200** (About ou `adb shell dumpsys package org.gaiatv.gaia`).
+3. Vérifier : l'app s'ouvre en version **2.3.0 / 20300** (About ou `adb shell dumpsys package org.gaiatv.gaia`).
 
 > ⚠️ **Signature** : la release est signée avec la **clé release** (différente du debug). Si une version debug/ancienne signature est installée : sauvegarder `/data/data/org.gaiatv.gaia` puis désinstaller avant d'installer la release (risque d'effacement des données privées). Une mise à jour **release→release** (même clé) s'installe par-dessus sans perdre les données.
 
