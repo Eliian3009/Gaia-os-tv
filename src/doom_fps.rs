@@ -223,9 +223,10 @@ pub fn launch_wad(wad_path: &str) -> bool {
     // Scan PWAD / PK3 / DEH actifs + détection ZScript/UDMF (Étapes 1 & 3 GAIA-GZDoom)
     let wads_dir_s = format!("{}/wads", crate::paths::files_dir());
     let mods_dir_s = format!("{}/mods", crate::paths::files_dir());
+    let ext_wads_dir_s = "/sdcard/Android/data/org.gaiatv.gaia/files/wads";
     let order_path_s = format!("{}/doom_load_order.txt", crate::paths::files_dir());
     let scanned_mods = gaia_retro::doom_mods::scan_doom_mods(
-        &[Path::new(&wads_dir_s), Path::new(&mods_dir_s)],
+        &[Path::new(&wads_dir_s), Path::new(&mods_dir_s), Path::new(ext_wads_dir_s)],
         Path::new(&order_path_s),
     );
     let extra_cli_args = gaia_retro::doom_mods::build_native_cli_args(&scanned_mods);
@@ -337,10 +338,22 @@ pub fn pulse_key(doom_key: u8) {
 }
 
 pub fn pulse_move(dx: i32, dz: i32) {
-    if dx < 0 { pulse_key(KEY_LEFTARROW); }
-    if dx > 0 { pulse_key(KEY_RIGHTARROW); }
-    if dz < 0 { pulse_key(KEY_UPARROW); }
-    if dz > 0 { pulse_key(KEY_DOWNARROW); }
+    if dx < 0 {
+        crate::doom_3d::pulse_input_bit(crate::doom_3d::BIT_TURN_L, 12);
+        pulse_key(KEY_LEFTARROW);
+    }
+    if dx > 0 {
+        crate::doom_3d::pulse_input_bit(crate::doom_3d::BIT_TURN_R, 12);
+        pulse_key(KEY_RIGHTARROW);
+    }
+    if dz < 0 {
+        crate::doom_3d::pulse_input_bit(crate::doom_3d::BIT_FWD, 12);
+        pulse_key(KEY_UPARROW);
+    }
+    if dz > 0 {
+        crate::doom_3d::pulse_input_bit(crate::doom_3d::BIT_BACK, 12);
+        pulse_key(KEY_DOWNARROW);
+    }
 }
 
 pub fn pulse_fire() {
@@ -677,7 +690,9 @@ impl DoomFpsRenderer {
     ) {
         let cfg = gaia_retro::doom_config::snapshot();
         if cfg.render_mode == gaia_retro::doom_config::RENDER_MODE_3D_HARDWARE {
-            let wp = active_wad_path().or_else(|| self.wad_default_path.clone());
+            let wp = active_wad_path()
+                .or_else(|| self.wad_default_path.clone())
+                .or_else(|| resolve_readable_wad("FREEDOOM1.WAD"));
             self.doom_3d.draw_3d_frame(
                 gl,
                 time,

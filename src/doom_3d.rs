@@ -18,6 +18,7 @@ const WORLD_FS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shader
 
 /// État d'entrée temps réel partagé pour le mode 3D Hardware (bitmask D-Pad/manette + flash tir).
 static INPUT_BITS: AtomicU32 = AtomicU32::new(0);
+static PULSE_FRAMES: [AtomicU32; 9] = [const { AtomicU32::new(0) }; 9];
 static MUZZLE_FLASH_TICKS: AtomicU32 = AtomicU32::new(0);
 
 pub const BIT_FWD: u32 = 1 << 0;
@@ -38,8 +39,18 @@ pub fn set_input_bit(bit: u32, pressed: bool) {
     }
 }
 
+pub fn pulse_input_bit(bit: u32, frames: u32) {
+    let idx = bit.trailing_zeros() as usize;
+    if idx < PULSE_FRAMES.len() {
+        PULSE_FRAMES[idx].store(frames, Ordering::Relaxed);
+    }
+}
+
 pub fn clear_inputs() {
     INPUT_BITS.store(0, Ordering::Relaxed);
+    for p in &PULSE_FRAMES {
+        p.store(0, Ordering::Relaxed);
+    }
 }
 
 pub fn trigger_muzzle_flash() {
@@ -243,7 +254,14 @@ impl Doom3dRenderer {
     }
 
     fn step_camera(&mut self, dt: f32) {
-        let bits = INPUT_BITS.load(Ordering::Relaxed);
+        let mut bits = INPUT_BITS.load(Ordering::Relaxed);
+        for (i, pf) in PULSE_FRAMES.iter().enumerate() {
+            let rem = pf.load(Ordering::Relaxed);
+            if rem > 0 {
+                bits |= 1u32 << i;
+                pf.store(rem - 1, Ordering::Relaxed);
+            }
+        }
         let speed = if (bits & BIT_SPRINT) != 0 { 9.5 } else { 5.8 };
         let turn_speed = 2.25;
 
@@ -296,6 +314,11 @@ impl Doom3dRenderer {
             if !self.collides(self.cam_pos[0], nz) {
                 self.cam_pos[2] = nz;
             }
+        }
+        // Suivi fluide de la hauteur réelle du secteur sous la caméra (escaliers/plateformes)
+        if let Some(fy) = self.map.floor_height_at(self.cam_pos[0], self.cam_pos[2]) {
+            let target_y = fy + 41.0 * gaia_retro::wad_map::DOOM_SCALE;
+            self.cam_pos[1] += (target_y - self.cam_pos[1]) * (dt * 12.0).min(1.0);
         }
     }
 

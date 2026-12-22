@@ -16,24 +16,26 @@ Cible matérielle validée : TCL Smart TV Android 14 (`rtd6748`, `armeabi-v7a`, 
 | Champ | Valeur vérifiée |
 |---|---|
 | Fichier | `dist/app-release.apk` |
-| Taille | `12 252 251` octets |
+| Taille | `12 268 939` octets |
 | Paquet / Version | `org.gaiatv.gaia` — `versionName='2.3.0'` (`versionCode='20300'`) |
 | ABIs embarquées | `arm64-v8a`, `armeabi-v7a` |
-| SHA-256 (APK) | `93dca60e2b9b94458a46b2983dd0d36d3b10ba42f2b5797fd9623673faa1125e` |
+| SHA-256 (APK) | `ffefa660e7b589b8515eb6a6d132587973913d119489c32328e40cb155576400` |
 | Certificat signature (SHA-256) | `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0` |
+
+> Note : cet APK qualifié (voir `docs/PROTOCOLE_TV_2.3.0.md`) remplace le build précédent `93dca60e...` (`12 252 251` octets) avec les correctifs D-Pad 3D/Freedoom1, `/nav/doom1`, Libretro `RetroRunner` + rewind et overlay sous-titres live.
 
 ## Vérifier l'intégrité après téléchargement
 
 Linux / macOS / Git Bash :
 ```bash
 sha256sum app-release.apk
-# Attendu : 93dca60e2b9b94458a46b2983dd0d36d3b10ba42f2b5797fd9623673faa1125e
+# Attendu : ffefa660e7b589b8515eb6a6d132587973913d119489c32328e40cb155576400
 ```
 
 PowerShell :
 ```powershell
 Get-FileHash .\app-release.apk -Algorithm SHA256
-# Attendu : 93DCA60E2B9B94458A46B2983DD0D36D3B10BA42F2B5797FD9623673FAA1125E
+# Attendu : FFEFA660E7B589B8515EB6A6D132587973913D119489C32328E40CB155576400
 ```
 
 ## Installation via ADB

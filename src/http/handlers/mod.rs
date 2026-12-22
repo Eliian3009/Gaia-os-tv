@@ -224,6 +224,9 @@ pub fn dispatch(
         RouteId::ApiDoomQuicksave => doom::handle_doom_quicksave(),
         RouteId::ApiDoomQuickload => doom::handle_doom_quickload(),
         RouteId::ApiDoomExternal => doom::handle_doom_external_route(req),
+        RouteId::ApiSubtitlesCue => media::handle_subtitles_cue(req),
+        RouteId::ApiRetroStatus => media::handle_retro_status(),
+        RouteId::ApiRetroRewind => media::handle_retro_rewind(),
     };
     DispatchOutcome::Respond(resp)
 }

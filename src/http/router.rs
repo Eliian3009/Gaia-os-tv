@@ -267,6 +267,9 @@ pub enum RouteId {
     ApiDoomQuicksave,
     ApiDoomQuickload,
     ApiDoomExternal,
+    ApiSubtitlesCue,
+    ApiRetroStatus,
+    ApiRetroRewind,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -491,6 +494,9 @@ impl Router {
         add(Method::Post, "/api/subtitles/load", RouteId::ApiSubtitlesLoad, RouteMeta::mutating_post(512 * 1024));
         add(Method::Get, "/api/subtitles/offset", RouteId::ApiSubtitlesOffset, mg);
         add(Method::Get, "/api/subtitles/status", RouteId::ApiSubtitlesStatus, ro);
+        add(Method::Get, "/api/subtitles/cue", RouteId::ApiSubtitlesCue, ro);
+        add(Method::Get, "/api/retro/status", RouteId::ApiRetroStatus, ro);
+        add(Method::Get, "/api/retro/rewind", RouteId::ApiRetroRewind, mg);
         add(Method::Get, "/studio", RouteId::StudioHtml, ro);
         add(Method::Post, "/api/theme/validate", RouteId::ApiThemeValidate, RouteMeta::mutating_post(64 * 1024));
         add(Method::Post, "/api/pip/camera", RouteId::ApiPipCamera, RouteMeta::mutating_post_kiosk(4096));
@@ -671,6 +677,18 @@ mod tests {
         let dm = router.resolve(Method::Get, "/api/doom/mods").expect("doom mods");
         assert_eq!(dm.id, RouteId::ApiDoomMods);
         assert!(!dm.meta.mutating);
+
+        let sc = router.resolve(Method::Get, "/api/subtitles/cue").expect("subtitles cue");
+        assert_eq!(sc.id, RouteId::ApiSubtitlesCue);
+        assert!(!sc.meta.mutating);
+
+        let rs = router.resolve(Method::Get, "/api/retro/status").expect("retro status");
+        assert_eq!(rs.id, RouteId::ApiRetroStatus);
+        assert!(!rs.meta.mutating);
+
+        let rr = router.resolve(Method::Get, "/api/retro/rewind").expect("retro rewind");
+        assert_eq!(rr.id, RouteId::ApiRetroRewind);
+        assert!(rr.meta.mutating);
     }
 
     #[test]

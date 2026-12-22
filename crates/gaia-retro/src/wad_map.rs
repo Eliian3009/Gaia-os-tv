@@ -68,6 +68,17 @@ pub struct CollisionWall {
     pub floor_diff: f32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct FloorTri {
+    pub ax: f32,
+    pub az: f32,
+    pub bx: f32,
+    pub bz: f32,
+    pub cx: f32,
+    pub cz: f32,
+    pub y: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Doom3dMap {
     pub map_name: String,
@@ -75,11 +86,28 @@ pub struct Doom3dMap {
     pub vertex_count: usize,
     pub lights: Vec<DynamicLight3d>,
     pub walls: Vec<CollisionWall>,
+    pub floor_tris: Vec<FloorTri>,
     pub spawn_pos: [f32; 3],
     pub spawn_yaw: f32,
     pub available_maps: Vec<String>,
     pub sector_count: usize,
     pub linedef_count: usize,
+}
+
+impl Doom3dMap {
+    /// Retourne la hauteur de sol du secteur sous `(x, z)` si couvert par un triangle de sol.
+    pub fn floor_height_at(&self, x: f32, z: f32) -> Option<f32> {
+        let p = (x, z);
+        for ft in &self.floor_tris {
+            let a = (ft.ax, ft.az);
+            let b = (ft.bx, ft.bz);
+            let c = (ft.cx, ft.cz);
+            if point_in_tri(p, a, b, c) || point_in_tri(p, a, c, b) {
+                return Some(ft.y);
+            }
+        }
+        None
+    }
 }
 
 fn read_str8(bytes: &[u8]) -> String {
@@ -596,6 +624,7 @@ fn build_mesh_from_parsed(
     }
 
     // Sols & Plafonds par secteur (reconstruction des boucles fermées + ear-clipping)
+    let mut floor_tris = Vec::with_capacity(sectors.len() * 4);
     for (sec_idx, sec) in sectors.iter().enumerate() {
         let edges = &sector_edges[sec_idx];
         if edges.len() < 3 {
@@ -649,6 +678,15 @@ fn build_mesh_from_parsed(
                 push_vert(&mut gpu_verts, pa.0, sec.floor_h, pa.1, pa.0 * 0.5, pa.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
                 push_vert(&mut gpu_verts, pb.0, sec.floor_h, pb.1, pb.0 * 0.5, pb.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
                 push_vert(&mut gpu_verts, pc.0, sec.floor_h, pc.1, pc.0 * 0.5, pc.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
+                floor_tris.push(FloorTri {
+                    ax: pa.0,
+                    az: pa.1,
+                    bx: pb.0,
+                    bz: pb.1,
+                    cx: pc.0,
+                    cz: pc.1,
+                    y: sec.floor_h,
+                });
                 // Plafond (winding inversé)
                 push_vert(&mut gpu_verts, pa.0, sec.ceil_h, pa.1, pa.0 * 0.5, pa.1 * 0.5, ceil_layer, sec.light, 0.90, ceil_flags);
                 push_vert(&mut gpu_verts, pc.0, sec.ceil_h, pc.1, pc.0 * 0.5, pc.1 * 0.5, ceil_layer, sec.light, 0.90, ceil_flags);
@@ -690,6 +728,7 @@ fn build_mesh_from_parsed(
         vertex_count,
         lights,
         walls,
+        floor_tris,
         spawn_pos,
         spawn_yaw,
         available_maps,
@@ -731,13 +770,16 @@ pub fn build_procedural_hangar_map() -> Doom3dMap {
         (3.0, -3.0, half, 3.0, 0.0, 3.0, 0.0),
         (-3.0, -3.0, 3.0, 3.0, -0.35, 4.0, 1.0), // Bassin Nukage radioactif
     ];
+    let mut floor_tris = Vec::with_capacity(floor_quads.len() * 2);
     for (x1, z1, x2, z2, y, layer, flags) in floor_quads {
         push_vert(&mut gpu, x1, y, z1, x1 * 0.5, z1 * 0.5, layer, 0.78, 0.96, flags);
         push_vert(&mut gpu, x2, y, z1, x2 * 0.5, z1 * 0.5, layer, 0.78, 0.96, flags);
         push_vert(&mut gpu, x2, y, z2, x2 * 0.5, z2 * 0.5, layer, 0.78, 0.96, flags);
+        floor_tris.push(FloorTri { ax: x1, az: z1, bx: x2, bz: z1, cx: x2, cz: z2, y });
         push_vert(&mut gpu, x1, y, z1, x1 * 0.5, z1 * 0.5, layer, 0.78, 0.96, flags);
         push_vert(&mut gpu, x2, y, z2, x2 * 0.5, z2 * 0.5, layer, 0.78, 0.96, flags);
         push_vert(&mut gpu, x1, y, z2, x1 * 0.5, z2 * 0.5, layer, 0.78, 0.96, flags);
+        floor_tris.push(FloorTri { ax: x1, az: z1, bx: x2, bz: z2, cx: x1, cz: z2, y });
     }
     // Plafond ouvert ciel 360° (flags = 2.0)
     push_vert(&mut gpu, -half, h, -half, 0.0, 0.0, 0.0, 0.9, 1.0, 2.0);
@@ -760,6 +802,7 @@ pub fn build_procedural_hangar_map() -> Doom3dMap {
         vertex_count,
         lights,
         walls,
+        floor_tris,
         spawn_pos: [0.0, 1.35, 8.5],
         spawn_yaw: -std::f32::consts::FRAC_PI_2,
         available_maps: vec!["HANGAR_3D".to_string()],
@@ -778,6 +821,7 @@ mod tests {
         assert!(proc_map.vertex_count >= 60);
         assert_eq!(proc_map.vertices.len(), proc_map.vertex_count * VERTEX_STRIDE_FLOATS);
         assert_eq!(proc_map.lights.len(), 4);
+        assert!(proc_map.floor_height_at(0.0, 0.0).is_some());
 
         // WAD synthétique avec une salle carrée E1M1 + 1 spawn + 1 torche rouge
         let mut verts = Vec::new();
@@ -866,6 +910,7 @@ mod tests {
         assert_eq!(map.linedef_count, 4);
         assert!(map.vertex_count >= 36); // 4 walls (24) + floor (6) + ceil (6)
         assert_eq!(map.lights.len(), 1);
+        assert!(map.floor_height_at(0.0, 0.0).is_some());
         let _ = std::fs::remove_file(&path);
     }
 }

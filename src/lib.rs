@@ -256,7 +256,9 @@ impl GaiaApp {
                 5 => self.on_key_event(23, true),
                 6 | 9 => self.on_key_event(4, true),
                 10 => {
-                    self.game_hub.selected = 0;
+                    if let Some(pos) = GAME_HUB_ITEMS.iter().position(|g| g.id == "doom1") {
+                        self.game_hub.selected = pos;
+                    }
                     self.launch_selected_game_hub_item();
                 }
                 11 => {

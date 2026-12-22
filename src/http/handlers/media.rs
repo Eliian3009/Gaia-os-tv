@@ -326,6 +326,30 @@ pub fn handle_subtitles_status() -> Response {
     Response::json_public_ro(gaia_core::subtitles::global_subtitles_status_json())
 }
 
+pub fn handle_subtitles_cue(req: &Request) -> Response {
+    let ms = req
+        .query_param("ms")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    let text = gaia_core::subtitles::active_global_subtitle_at(ms).unwrap_or_default();
+    let esc = text
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\r', "")
+        .replace('\n', "\\n");
+    Response::json_public_ro(format!("{{\"ok\":true,\"ms\":{},\"text\":\"{}\"}}", ms, esc))
+}
+
+pub fn handle_retro_status() -> Response {
+    Response::json_public_ro(gaia_retro::libretro_bridge::retro_runner_status_json())
+}
+
+pub fn handle_retro_rewind() -> Response {
+    let req_id = gaia_retro::libretro_bridge::request_global_rewind();
+    crate::notif_toast::push("[Retro] Rewind demandé", crate::notif_toast::NotifKind::Info);
+    Response::json_ok(format!("{{\"ok\":true,\"rewind_requests\":{}}}", req_id))
+}
+
 /// Déclenche une incrustation PiP Caméra RTSP LAN uniquement (anti-SSRF RFC 1918, Lot 18.3).
 pub fn handle_pip_camera(req: &Request) -> Response {
     let url = req

@@ -574,6 +574,15 @@ impl GaiaApp {
                 20 => doom_fps::pulse_move(0, 1),
                 23 | 66 | 96 => doom_fps::pulse_use(),
                 100 | 105 => doom_fps::pulse_fire(),
+                166 => crate::doom_3d::pulse_input_bit(crate::doom_3d::BIT_LOOK_UP, 10),
+                167 => crate::doom_3d::pulse_input_bit(crate::doom_3d::BIT_LOOK_DOWN, 10),
+                82 | 106 => {
+                    let m = gaia_retro::doom_config::cycle_render_mode();
+                    crate::notif_toast::push(
+                        &format!("[GZDoom] Mode : {}", gaia_retro::doom_config::render_mode_label(m)),
+                        crate::notif_toast::NotifKind::Info,
+                    );
+                }
                 _ => {}
             }
             return;

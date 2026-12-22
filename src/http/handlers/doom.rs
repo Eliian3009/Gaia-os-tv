@@ -21,12 +21,14 @@ fn mod_dirs_and_order() -> (String, String, String) {
     )
 }
 
+const EXT_WADS_DIR: &str = "/sdcard/Android/data/org.gaiatv.gaia/files/wads";
+
 /// `GET /api/doom/status` (public, lecture seule).
 pub fn handle_doom_status() -> Response {
     let cfg = doom_config::snapshot();
     let (wads_d, mods_d, order_f) = mod_dirs_and_order();
     let mods = doom_mods::scan_doom_mods(
-        &[Path::new(&wads_d), Path::new(&mods_d)],
+        &[Path::new(&wads_d), Path::new(&mods_d), Path::new(EXT_WADS_DIR)],
         Path::new(&order_f),
     );
     let enabled_count = mods.iter().filter(|m| m.enabled).count();
@@ -110,7 +112,7 @@ pub fn handle_doom_config(req: &Request) -> Response {
 pub fn handle_doom_mods() -> Response {
     let (wads_d, mods_d, order_f) = mod_dirs_and_order();
     let mods = doom_mods::scan_doom_mods(
-        &[Path::new(&wads_d), Path::new(&mods_d)],
+        &[Path::new(&wads_d), Path::new(&mods_d), Path::new(EXT_WADS_DIR)],
         Path::new(&order_f),
     );
     let mut items = Vec::with_capacity(mods.len());

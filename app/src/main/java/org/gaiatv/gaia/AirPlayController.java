@@ -22,7 +22,12 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.MediaController;
+import android.widget.TextView;
 import android.widget.VideoView;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /**
  * Controleur AirPlay & RAOP cote Android (Lot 10.4) :
@@ -43,6 +48,8 @@ public final class AirPlayController {
     private AlertDialog activeDialog = null;
     private VideoView videoView = null;
     private Bitmap activePhotoBitmap = null;
+    private volatile boolean subtitlePolling = false;
+    private Runnable subtitlePoller = null;
 
     public AirPlayController(Activity activity, Handler mainHandler, PhotoPipeline photoPipeline) {
         this.activity = activity;
@@ -187,6 +194,23 @@ public final class AirPlayController {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         Gravity.CENTER);
                 box.addView(vv, lp);
+                final TextView subtitleView = new TextView(activity);
+                subtitleView.setTextColor(Color.WHITE);
+                subtitleView.setTextSize(24);
+                subtitleView.setTypeface(null, android.graphics.Typeface.BOLD);
+                subtitleView.setBackgroundColor(0xB0000000);
+                subtitleView.setPadding(24, 10, 24, 10);
+                subtitleView.setMaxLines(3);
+                subtitleView.setGravity(Gravity.CENTER);
+                subtitleView.setVisibility(android.view.View.GONE);
+                FrameLayout.LayoutParams subLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                subLp.bottomMargin = 56;
+                subLp.leftMargin = 64;
+                subLp.rightMargin = 64;
+                box.addView(subtitleView, subLp);
                 MediaController mc = new MediaController(activity);
                 mc.setAnchorView(vv);
                 vv.setMediaController(mc);
@@ -196,6 +220,7 @@ public final class AirPlayController {
                         .setView(box)
                         .create();
                 dlg.setOnDismissListener(d -> {
+                    stopSubtitlePolling();
                     try { vv.stopPlayback(); } catch (Throwable ignored) {}
                     videoView = null;
                 });
@@ -252,6 +277,7 @@ public final class AirPlayController {
                 videoView = vv;
                 activeDialog = dlg;
                 dlg.show();
+                startSubtitlePolling(vv, subtitleView, dlg);
                 Log.i(TAG, "GAIA-AIRPLAY-VIDEO -> " + url);
             } catch (Throwable e) {
                 Log.w(TAG, "GAIA-AIRPLAY-VIDEO err: " + e.getMessage());
@@ -325,7 +351,94 @@ public final class AirPlayController {
         dismissActiveDialog();
     }
 
+    private void stopSubtitlePolling() {
+        subtitlePolling = false;
+        if (subtitlePoller != null) {
+            mainHandler.removeCallbacks(subtitlePoller);
+            subtitlePoller = null;
+        }
+    }
+
+    private void startSubtitlePolling(final VideoView vv, final TextView subView, final AlertDialog dlg) {
+        stopSubtitlePolling();
+        subtitlePolling = true;
+        subtitlePoller = new Runnable() {
+            @Override
+            public void run() {
+                if (!subtitlePolling || videoView != vv || activeDialog != dlg || !dlg.isShowing()) {
+                    stopSubtitlePolling();
+                    return;
+                }
+                final int posMs;
+                try {
+                    posMs = Math.max(0, vv.getCurrentPosition());
+                } catch (Throwable ignored) {
+                    mainHandler.postDelayed(this, 250);
+                    return;
+                }
+                final Runnable self = this;
+                new Thread(() -> {
+                    final String text = fetchSubtitleCue(posMs);
+                    mainHandler.post(() -> {
+                        if (!subtitlePolling || videoView != vv || activeDialog != dlg) {
+                            return;
+                        }
+                        if (text != null && !text.isEmpty()) {
+                            subView.setText(text);
+                            subView.setVisibility(android.view.View.VISIBLE);
+                        } else {
+                            subView.setVisibility(android.view.View.GONE);
+                        }
+                        mainHandler.postDelayed(self, 250);
+                    });
+                }, "gaia-sub-poll").start();
+            }
+        };
+        mainHandler.postDelayed(subtitlePoller, 250);
+    }
+
+    private static String fetchSubtitleCue(int posMs) {
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL("http://127.0.0.1:8080/api/subtitles/cue?ms=" + posMs);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(200);
+            conn.setReadTimeout(200);
+            conn.setRequestMethod("GET");
+            if (conn.getResponseCode() != 200) return "";
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            String json = sb.toString();
+            int key = json.indexOf("\"text\":\"");
+            if (key < 0) return "";
+            int start = key + 8;
+            StringBuilder out = new StringBuilder();
+            for (int i = start; i < json.length(); i++) {
+                char c = json.charAt(i);
+                if (c == '\\' && i + 1 < json.length()) {
+                    char next = json.charAt(++i);
+                    if (next == 'n') out.append('\n');
+                    else if (next == '"' || next == '\\') out.append(next);
+                    else out.append(next);
+                } else if (c == '"') {
+                    break;
+                } else {
+                    out.append(c);
+                }
+            }
+            return out.toString();
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     private void dismissActiveDialog() {
+        stopSubtitlePolling();
         if (activeDialog != null && activeDialog.isShowing()) {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }
