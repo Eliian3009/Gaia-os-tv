@@ -82,7 +82,15 @@ jobs:
           GAIA_GOLDEN_CANDIDATE_DIR: /tmp/gaia_golden_out
           GAIA_GOLDEN_MAX_CH_DIFF: "24"
           GAIA_GOLDEN_MAX_OUTLIER: "0.06"
-        run: cargo test --test golden_images -- --nocapture
+        run: |
+          set +e
+          cargo test --test golden_images -- --nocapture 2>&1 | tee /tmp/gaia_golden_cmp.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" -ne 0 ]; then
+            ERR=$(grep -E "GOLDEN_OK|Échec golden|panicked" /tmp/gaia_golden_cmp.log | tr '\n' ' ')
+            echo "::error::$ERR"
+          fi
+          exit "$RC"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

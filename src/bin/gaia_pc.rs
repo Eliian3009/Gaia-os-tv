@@ -393,10 +393,9 @@ impl AppDesktop {
                 if let Some(pipe) = &mut self.live_pipe {
                     gl.disable(glow::DEPTH_TEST);
                     gl.disable(glow::BLEND);
-                    let t_now = gaia_core::clock::unix_secs_f64() as f32;
                     let aspect = (fb_w as f32 / fb_h as f32).max(0.5);
                     if let Some(ref sg) = pipe.solar_globe {
-                        sg.render(&gl, &self.state.solar, aspect, t_now);
+                        sg.render(&gl, &self.state.solar, aspect, t);
                     }
                 }
                 fonts.begin();
@@ -445,8 +444,7 @@ impl AppDesktop {
                             gl.viewport(vx, vy, vw.max(1), vh.max(1));
                             let prev_morph = self.state.solar.map_morph;
                             self.state.solar.map_morph = 1.0;
-                            let t_now = gaia_core::clock::unix_secs_f64() as f32;
-                            sg.render(&gl, &self.state.solar, vw as f32 / vh.max(1) as f32, t_now);
+                            sg.render(&gl, &self.state.solar, vw as f32 / vh.max(1) as f32, t);
                             self.state.solar.map_morph = prev_morph;
                             gl.viewport(0, 0, fb_w as i32, fb_h as i32);
                         }
