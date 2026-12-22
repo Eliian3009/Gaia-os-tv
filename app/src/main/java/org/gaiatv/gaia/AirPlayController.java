@@ -49,7 +49,7 @@ public final class AirPlayController {
     private VideoView videoView = null;
     private Bitmap activePhotoBitmap = null;
     private volatile boolean subtitlePolling = false;
-    private Runnable subtitlePoller = null;
+    private Thread subtitleThread = null;
 
     public AirPlayController(Activity activity, Handler mainHandler, PhotoPipeline photoPipeline) {
         this.activity = activity;
@@ -196,10 +196,14 @@ public final class AirPlayController {
                 box.addView(vv, lp);
                 final TextView subtitleView = new TextView(activity);
                 subtitleView.setTextColor(Color.WHITE);
-                subtitleView.setTextSize(24);
+                subtitleView.setTextSize(26f);
                 subtitleView.setTypeface(null, android.graphics.Typeface.BOLD);
-                subtitleView.setBackgroundColor(0xB0000000);
-                subtitleView.setPadding(24, 10, 24, 10);
+                android.graphics.drawable.GradientDrawable subBg = new android.graphics.drawable.GradientDrawable();
+                subBg.setColor(0xCC000000);
+                subBg.setCornerRadius(14f);
+                subBg.setStroke(2, 0x44FFFFFF);
+                subtitleView.setBackground(subBg);
+                subtitleView.setPadding(28, 12, 28, 12);
                 subtitleView.setMaxLines(3);
                 subtitleView.setGravity(Gravity.CENTER);
                 subtitleView.setVisibility(android.view.View.GONE);
@@ -211,6 +215,7 @@ public final class AirPlayController {
                 subLp.leftMargin = 64;
                 subLp.rightMargin = 64;
                 box.addView(subtitleView, subLp);
+                subtitleView.bringToFront();
                 MediaController mc = new MediaController(activity);
                 mc.setAnchorView(vv);
                 vv.setMediaController(mc);
@@ -353,48 +358,69 @@ public final class AirPlayController {
 
     private void stopSubtitlePolling() {
         subtitlePolling = false;
-        if (subtitlePoller != null) {
-            mainHandler.removeCallbacks(subtitlePoller);
-            subtitlePoller = null;
+        Thread t = subtitleThread;
+        subtitleThread = null;
+        if (t != null) {
+            t.interrupt();
         }
     }
 
     private void startSubtitlePolling(final VideoView vv, final TextView subView, final AlertDialog dlg) {
         stopSubtitlePolling();
         subtitlePolling = true;
-        subtitlePoller = new Runnable() {
-            @Override
-            public void run() {
-                if (!subtitlePolling || videoView != vv || activeDialog != dlg || !dlg.isShowing()) {
-                    stopSubtitlePolling();
-                    return;
-                }
-                final int posMs;
+        Thread t = new Thread(() -> {
+            String lastShown = "";
+            while (subtitlePolling && !Thread.currentThread().isInterrupted()) {
+                final int[] posHolder = new int[] { -1 };
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                mainHandler.post(() -> {
+                    try {
+                        if (subtitlePolling && videoView == vv && activeDialog == dlg && dlg.isShowing()) {
+                            posHolder[0] = Math.max(0, vv.getCurrentPosition());
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        latch.countDown();
+                    }
+                });
                 try {
-                    posMs = Math.max(0, vv.getCurrentPosition());
-                } catch (Throwable ignored) {
-                    mainHandler.postDelayed(this, 250);
-                    return;
+                    if (!latch.await(300, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                        continue;
+                    }
+                } catch (InterruptedException ie) {
+                    break;
                 }
-                final Runnable self = this;
-                new Thread(() -> {
-                    final String text = fetchSubtitleCue(posMs);
+                final int posMs = posHolder[0];
+                if (posMs < 0) {
+                    break;
+                }
+                final String text = fetchSubtitleCue(posMs);
+                final String safeText = text != null ? text : "";
+                if (!safeText.equals(lastShown)) {
+                    lastShown = safeText;
                     mainHandler.post(() -> {
                         if (!subtitlePolling || videoView != vv || activeDialog != dlg) {
                             return;
                         }
-                        if (text != null && !text.isEmpty()) {
-                            subView.setText(text);
+                        if (!safeText.isEmpty()) {
+                            subView.setText(safeText);
                             subView.setVisibility(android.view.View.VISIBLE);
+                            subView.bringToFront();
                         } else {
                             subView.setVisibility(android.view.View.GONE);
                         }
-                        mainHandler.postDelayed(self, 250);
                     });
-                }, "gaia-sub-poll").start();
+                }
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException ie) {
+                    break;
+                }
             }
-        };
-        mainHandler.postDelayed(subtitlePoller, 250);
+        }, "gaia-sub-poll");
+        t.setDaemon(true);
+        subtitleThread = t;
+        t.start();
     }
 
     private static String fetchSubtitleCue(int posMs) {

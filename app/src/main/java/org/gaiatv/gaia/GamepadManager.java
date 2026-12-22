@@ -26,9 +26,116 @@ public final class GamepadManager {
     private final Runnable onEmergencyLauncherFallback;
     private final Consumer<String> onDedicatedAppShortcut;
 
-    private String lastControllerProfile = "";
-    private long lastStickNavMs = 0L;
-    private boolean stickWasActive = false;
+    /**
+     * Registre pur Java multi-manettes (1 a 4 joueurs simultanes, Lot 16.3) :
+     * isole le profil et l'anti-rebond analogique de chaque InputDevice ID.
+     */
+    public static final class SlotRegistry {
+        public static final int MAX_PLAYERS = 4;
+
+        private final int[] deviceIds = new int[MAX_PLAYERS];
+        private final boolean[] occupied = new boolean[MAX_PLAYERS];
+        private final String[] profiles = new String[MAX_PLAYERS];
+        private final long[] lastStickNavMs = new long[MAX_PLAYERS];
+        private final boolean[] stickWasActive = new boolean[MAX_PLAYERS];
+
+        public SlotRegistry() {
+            for (int i = 0; i < MAX_PLAYERS; i++) {
+                profiles[i] = "";
+            }
+        }
+
+        public synchronized int assignOrGetSlot(int deviceId, String profile) {
+            String safeProfile = (profile == null || profile.isEmpty()) ? "Gamepad" : profile;
+            for (int i = 0; i < MAX_PLAYERS; i++) {
+                if (occupied[i] && deviceIds[i] == deviceId) {
+                    profiles[i] = safeProfile;
+                    return i;
+                }
+            }
+            for (int i = 0; i < MAX_PLAYERS; i++) {
+                if (!occupied[i]) {
+                    occupied[i] = true;
+                    deviceIds[i] = deviceId;
+                    profiles[i] = safeProfile;
+                    lastStickNavMs[i] = 0L;
+                    stickWasActive[i] = false;
+                    return i;
+                }
+            }
+            return 0;
+        }
+
+        public synchronized boolean detach(int deviceId) {
+            for (int i = 0; i < MAX_PLAYERS; i++) {
+                if (occupied[i] && deviceIds[i] == deviceId) {
+                    occupied[i] = false;
+                    deviceIds[i] = 0;
+                    profiles[i] = "";
+                    lastStickNavMs[i] = 0L;
+                    stickWasActive[i] = false;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public synchronized int activeCount() {
+            int n = 0;
+            for (int i = 0; i < MAX_PLAYERS; i++) {
+                if (occupied[i]) n++;
+            }
+            return n;
+        }
+
+        public synchronized String profileForSlot(int slot) {
+            if (slot < 0 || slot >= MAX_PLAYERS || !occupied[slot]) {
+                return "";
+            }
+            return profiles[slot];
+        }
+
+        public synchronized boolean shouldEmitStickNav(
+                int deviceId, String profile, long nowMs, boolean stickActive, long debounceMs) {
+            int slot = assignOrGetSlot(deviceId, profile);
+            if (!stickActive) {
+                stickWasActive[slot] = false;
+                return false;
+            }
+            long requiredWait = stickWasActive[slot] ? debounceMs : 0L;
+            if (nowMs - lastStickNavMs[slot] >= requiredWait) {
+                lastStickNavMs[slot] = nowMs;
+                stickWasActive[slot] = true;
+                return true;
+            }
+            return false;
+        }
+
+        public synchronized String summaryJson() {
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"max_players\":").append(MAX_PLAYERS)
+              .append(",\"active\":").append(activeCount())
+              .append(",\"slots\":[");
+            boolean first = true;
+            for (int i = 0; i < MAX_PLAYERS; i++) {
+                if (!occupied[i]) continue;
+                if (!first) sb.append(',');
+                first = false;
+                String safeProf = profiles[i].replace("\\", "").replace("\"", "");
+                sb.append("{\"slot\":").append(i)
+                  .append(",\"device_id\":").append(deviceIds[i])
+                  .append(",\"profile\":\"").append(safeProf).append("\"}");
+            }
+            sb.append("]}");
+            return sb.toString();
+        }
+    }
+
+    private final SlotRegistry slotRegistry = new SlotRegistry();
+
+    public String slotsSummaryJson() {
+        return slotRegistry.summaryJson();
+    }
 
     public GamepadManager(
             Context context,
@@ -68,10 +175,12 @@ public final class GamepadManager {
         int src = event.getSource();
         if (isDown && (((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD)
                 || ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK))) {
+            int devId = event.getDeviceId();
             String prof = detectControllerProfile(event.getDevice());
-            if (!prof.equals(lastControllerProfile)) {
-                lastControllerProfile = prof;
-                Log.i(TAG, "GAIA-PAD -> profil=" + prof);
+            int prevCount = slotRegistry.activeCount();
+            int slot = slotRegistry.assignOrGetSlot(devId, prof);
+            if (slotRegistry.activeCount() != prevCount) {
+                Log.i(TAG, "GAIA-PAD -> P" + (slot + 1) + " dev=" + devId + " profil=" + prof);
             }
         }
 
@@ -171,9 +280,10 @@ public final class GamepadManager {
             float navX = Math.abs(hx) > 0.50f ? hx : lx;
             float navY = Math.abs(hy) > 0.50f ? hy : ly;
             boolean stickActive = (Math.abs(navX) > 0.42f || Math.abs(navY) > 0.42f || lt > 0.65f || rt > 0.65f);
-            long debounce = stickWasActive ? 130L : 0L;
+            int devId = event.getDeviceId();
+            String prof = detectControllerProfile(event.getDevice());
 
-            if (stickActive && (now - lastStickNavMs >= debounce)) {
+            if (slotRegistry.shouldEmitStickNav(devId, prof, now, stickActive, 130L)) {
                 int keyCode = 0;
                 if (Math.abs(navX) >= Math.abs(navY)) {
                     if (navX < -0.42f) keyCode = KeyEvent.KEYCODE_DPAD_LEFT;
@@ -187,14 +297,10 @@ public final class GamepadManager {
                     else if (rt > 0.65f) keyCode = KeyEvent.KEYCODE_BUTTON_R1;
                 }
                 if (keyCode != 0) {
-                    lastStickNavMs = now;
-                    stickWasActive = true;
                     triggerControllerHaptic(event.getDevice(), 15, 60);
                     NativeBridge.nativeOnKeyDown(keyCode);
                     return true;
                 }
-            } else if (!stickActive) {
-                stickWasActive = false;
             }
         }
         return false;

@@ -94,19 +94,23 @@ pub struct Doom3dMap {
     pub linedef_count: usize,
 }
 
+fn floor_height_at_tris(floor_tris: &[FloorTri], x: f32, z: f32) -> Option<f32> {
+    let p = (x, z);
+    for ft in floor_tris {
+        let a = (ft.ax, ft.az);
+        let b = (ft.bx, ft.bz);
+        let c = (ft.cx, ft.cz);
+        if point_in_tri(p, a, b, c) || point_in_tri(p, a, c, b) {
+            return Some(ft.y);
+        }
+    }
+    None
+}
+
 impl Doom3dMap {
     /// Retourne la hauteur de sol du secteur sous `(x, z)` si couvert par un triangle de sol.
     pub fn floor_height_at(&self, x: f32, z: f32) -> Option<f32> {
-        let p = (x, z);
-        for ft in &self.floor_tris {
-            let a = (ft.ax, ft.az);
-            let b = (ft.bx, ft.bz);
-            let c = (ft.cx, ft.cz);
-            if point_in_tri(p, a, b, c) || point_in_tri(p, a, c, b) {
-                return Some(ft.y);
-            }
-        }
-        None
+        floor_height_at_tris(&self.floor_tris, x, z)
     }
 }
 
@@ -142,13 +146,13 @@ fn resolve_layer(name: &str, name_to_layer: &HashMap<String, u8>) -> f32 {
     if let Some(&l) = name_to_layer.get(name) {
         return l as f32;
     }
-    // Hash déterministe dans les couches fallback (0..31) si la texture n'est pas dans l'atlas.
+    // Hash déterministe dans les couches murs/fallback (6..94) sans écraser les logos M_DOOM (1..4).
     let mut h: u32 = 2166136261;
     for b in name.as_bytes() {
         h ^= *b as u32;
         h = h.wrapping_mul(16777619);
     }
-    (h % 24) as f32
+    (6 + (h % 88)) as f32
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -197,7 +201,396 @@ fn push_wall_quad(
     push_vert(out, x1, y_top, z1, u1, v_top, layer, light, shade, flags);
 }
 
-/// Triangule une boucle 2D de sommets de secteur (ear-clipping robuste avec repli éventail).
+fn pts_close(a: (f32, f32), b: (f32, f32)) -> bool {
+    let dx = a.0 - b.0;
+    let dy = a.1 - b.1;
+    dx * dx + dy * dy < 1e-10
+}
+
+fn signed_area2(pts: &[(f32, f32)]) -> f32 {
+    let n = pts.len();
+    if n < 3 {
+        return 0.0;
+    }
+    let mut area2 = 0.0f32;
+    for i in 0..n {
+        let (x1, y1) = pts[i];
+        let (x2, y2) = pts[(i + 1) % n];
+        area2 += x1 * y2 - x2 * y1;
+    }
+    area2
+}
+
+fn clean_loop(pts: &mut Vec<(f32, f32)>) {
+    let mut changed = true;
+    while changed && pts.len() >= 3 {
+        changed = false;
+        let mut dedup: Vec<(f32, f32)> = Vec::with_capacity(pts.len());
+        for &p in pts.iter() {
+            if dedup.last().is_none_or(|&prev| (p.0 - prev.0).powi(2) + (p.1 - prev.1).powi(2) >= 1e-8) {
+                dedup.push(p);
+            }
+        }
+        while dedup.len() >= 2
+            && (dedup[0].0 - dedup[dedup.len() - 1].0).powi(2)
+                + (dedup[0].1 - dedup[dedup.len() - 1].1).powi(2)
+                < 1e-8
+        {
+            dedup.pop();
+            changed = true;
+        }
+        if dedup.len() != pts.len() {
+            *pts = dedup;
+            changed = true;
+            continue;
+        }
+        let n = pts.len();
+        let mut keep = Vec::with_capacity(n);
+        for i in 0..n {
+            let a = pts[(i + n - 1) % n];
+            let b = pts[i];
+            let c = pts[(i + 1) % n];
+            let v1x = b.0 - a.0;
+            let v1y = b.1 - a.1;
+            let v2x = c.0 - b.0;
+            let v2y = c.1 - b.1;
+            let cross = (v1x * v2y - v1y * v2x).abs();
+            let l1 = (v1x * v1x + v1y * v1y).sqrt();
+            let l2 = (v2x * v2x + v2y * v2y).sqrt();
+            let dot = v1x * v2x + v1y * v2y;
+            if cross < 1e-6 * l1 * l2 && dot > 0.0 {
+                changed = true;
+            } else {
+                keep.push(b);
+            }
+        }
+        *pts = keep;
+    }
+}
+
+fn extract_sector_loops(raw_edges: &[(usize, usize)], verts: &[WadVertex]) -> Vec<Vec<(f32, f32)>> {
+    // Annule les arêtes opposées identiques (a, b) et (b, a) internes à un même secteur.
+    let mut edges: Vec<(usize, usize)> = Vec::with_capacity(raw_edges.len());
+    for &(a, b) in raw_edges {
+        if a == b {
+            continue;
+        }
+        if let Some(pos) = edges.iter().position(|&(ea, eb)| ea == b && eb == a) {
+            edges.swap_remove(pos);
+        } else {
+            edges.push((a, b));
+        }
+    }
+    if edges.len() < 3 {
+        return Vec::new();
+    }
+
+    let mut used = vec![false; edges.len()];
+    let mut loops = Vec::new();
+    for start in 0..edges.len() {
+        if used[start] {
+            continue;
+        }
+        used[start] = true;
+        let first_v = edges[start].0;
+        let mut prev_v = first_v;
+        let mut cur_v = edges[start].1;
+        let mut loop_v = vec![first_v, cur_v];
+        let mut closed = false;
+
+        for _ in 0..=edges.len() {
+            if cur_v == first_v {
+                loop_v.pop();
+                closed = true;
+                break;
+            }
+            let candidates: Vec<usize> = edges
+                .iter()
+                .enumerate()
+                .filter(|(i, e)| !used[*i] && e.0 == cur_v)
+                .map(|(i, _)| i)
+                .collect();
+            if candidates.is_empty() {
+                break;
+            }
+            let pick = if candidates.len() == 1 {
+                candidates[0]
+            } else {
+                let (Some(vp), Some(vc)) = (verts.get(prev_v), verts.get(cur_v)) else {
+                    break;
+                };
+                let ang_in = (vp.y - vc.y).atan2(vp.x - vc.x);
+                let mut best_i = candidates[0];
+                let mut best_ang = f32::INFINITY;
+                for ci in candidates {
+                    if let Some(vn) = verts.get(edges[ci].1) {
+                        let ang_out = (vn.y - vc.y).atan2(vn.x - vc.x);
+                        let sweep = (ang_in - ang_out).rem_euclid(std::f32::consts::TAU);
+                        if sweep < best_ang {
+                            best_ang = sweep;
+                            best_i = ci;
+                        }
+                    }
+                }
+                best_i
+            };
+            used[pick] = true;
+            prev_v = cur_v;
+            cur_v = edges[pick].1;
+            if cur_v == first_v {
+                closed = true;
+                break;
+            }
+            loop_v.push(cur_v);
+        }
+
+        if closed && loop_v.len() >= 3 {
+            let mut pts: Vec<(f32, f32)> = loop_v
+                .iter()
+                .filter_map(|&vi| verts.get(vi).map(|v| (v.x, v.y)))
+                .collect();
+            clean_loop(&mut pts);
+            if pts.len() >= 3 && signed_area2(&pts).abs() >= 1e-6 {
+                loops.push(pts);
+            }
+        }
+    }
+    loops
+}
+
+fn point_in_polygon(p: (f32, f32), poly: &[(f32, f32)]) -> bool {
+    let mut inside = false;
+    let n = poly.len();
+    let mut j = n - 1;
+    for i in 0..n {
+        let (xi, yi) = poly[i];
+        let (xj, yj) = poly[j];
+        let crosses = (yi > p.1) != (yj > p.1);
+        if crosses {
+            let x_inter = (xj - xi) * (p.1 - yi) / (yj - yi) + xi;
+            if p.0 < x_inter {
+                inside = !inside;
+            }
+        }
+        j = i;
+    }
+    inside
+}
+
+fn loop_test_point(inner: &[(f32, f32)], outer: &[(f32, f32)]) -> (f32, f32) {
+    for &p in inner {
+        if !outer.iter().any(|&op| pts_close(p, op)) {
+            return p;
+        }
+    }
+    let a = inner[0];
+    let b = inner[1 % inner.len()];
+    ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5)
+}
+
+/// Raccorde un trou (CW) dans un polygone externe (CCW) via l'algorithme de pont d'Eberly.
+fn bridge_hole_into_outer(outer: Vec<(f32, f32)>, hole: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    let (m_idx, &m) = match hole
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.0.total_cmp(&b.1.0))
+    {
+        Some(v) => v,
+        None => return outer,
+    };
+
+    let n = outer.len();
+    let mut best_ix = f32::INFINITY;
+    let mut best_edge = 0usize;
+    let mut hit_vertex: Option<usize> = None;
+
+    for i in 0..n {
+        let a = outer[i];
+        let b = outer[(i + 1) % n];
+        // Ignore arêtes strictement à gauche de M
+        if a.0 < m.0 - 1e-6 && b.0 < m.0 - 1e-6 {
+            continue;
+        }
+        if (a.1 - b.1).abs() < 1e-6 {
+            if (a.1 - m.1).abs() < 1e-6 {
+                let (v_idx, v) = if a.0 <= b.0 { (i, a) } else { ((i + 1) % n, b) };
+                if v.0 >= m.0 - 1e-6 && v.0 < best_ix {
+                    best_ix = v.0;
+                    best_edge = i;
+                    hit_vertex = Some(v_idx);
+                }
+            }
+            continue;
+        }
+        let crosses = (a.1 <= m.1 && b.1 >= m.1) || (b.1 <= m.1 && a.1 >= m.1);
+        if !crosses {
+            continue;
+        }
+        let t = (m.1 - a.1) / (b.1 - a.1);
+        let ix = a.0 + t * (b.0 - a.0);
+        if ix >= m.0 - 1e-6 && ix < best_ix {
+            best_ix = ix;
+            best_edge = i;
+            if pts_close((ix, m.1), a) {
+                hit_vertex = Some(i);
+            } else if pts_close((ix, m.1), b) {
+                hit_vertex = Some((i + 1) % n);
+            } else {
+                hit_vertex = None;
+            }
+        }
+    }
+
+    if !best_ix.is_finite() {
+        return outer;
+    }
+
+    let p_idx = if let Some(vi) = hit_vertex {
+        vi
+    } else {
+        let a_idx = best_edge;
+        let b_idx = (best_edge + 1) % n;
+        let r_idx = if outer[a_idx].0 >= outer[b_idx].0 { a_idx } else { b_idx };
+        let r = outer[r_idx];
+        let inter = (best_ix, m.1);
+
+        let mut best_reflex: Option<usize> = None;
+        let mut best_tan = f32::INFINITY;
+        let mut best_dist2 = f32::INFINITY;
+        for i in 0..n {
+            if i == r_idx {
+                continue;
+            }
+            let prev = outer[(i + n - 1) % n];
+            let v = outer[i];
+            let next = outer[(i + 1) % n];
+            if pts_close(v, m) {
+                continue;
+            }
+            // Sommet réflexe dans un polygone CCW : produit vectoriel <= 0
+            let cross = (v.0 - prev.0) * (next.1 - v.1) - (v.1 - prev.1) * (next.0 - v.0);
+            if cross > 1e-6 {
+                continue;
+            }
+            if point_in_tri(v, m, inter, r) || point_in_tri(v, m, r, inter) {
+                let dx = (v.0 - m.0).abs().max(1e-6);
+                let dy = (v.1 - m.1).abs();
+                let tan = dy / dx;
+                let d2 = (v.0 - m.0) * (v.0 - m.0) + (v.1 - m.1) * (v.1 - m.1);
+                if tan < best_tan - 1e-6 || ((tan - best_tan).abs() <= 1e-6 && d2 < best_dist2) {
+                    best_tan = tan;
+                    best_dist2 = d2;
+                    best_reflex = Some(i);
+                }
+            }
+        }
+        best_reflex.unwrap_or(r_idx)
+    };
+
+    let mut merged = Vec::with_capacity(outer.len() + hole.len() + 2);
+    merged.extend_from_slice(&outer[..=p_idx]);
+    merged.extend_from_slice(&hole[m_idx..]);
+    merged.extend_from_slice(&hole[..=m_idx]);
+    merged.extend_from_slice(&outer[p_idx..]);
+    merged
+}
+
+type Pt2 = (f32, f32);
+type Tri2 = (Pt2, Pt2, Pt2);
+
+struct OuterWithHoles {
+    orig_idx: usize,
+    poly: Vec<Pt2>,
+    holes: Vec<Vec<Pt2>>,
+}
+
+fn triangulate_sector_loops(loops: Vec<Vec<Pt2>>) -> Vec<Tri2> {
+    if loops.is_empty() {
+        return Vec::new();
+    }
+    let m = loops.len();
+    let areas: Vec<f32> = loops.iter().map(|l| signed_area2(l).abs()).collect();
+    let mut depths = vec![0usize; m];
+    for i in 0..m {
+        let mut d = 0usize;
+        for j in 0..m {
+            if i == j {
+                continue;
+            }
+            let tp = loop_test_point(&loops[i], &loops[j]);
+            if point_in_polygon(tp, &loops[j]) {
+                d += 1;
+            }
+        }
+        depths[i] = d;
+    }
+
+    let mut outers: Vec<OuterWithHoles> = Vec::new();
+    for i in 0..m {
+        if depths[i].is_multiple_of(2) {
+            let mut poly = loops[i].clone();
+            if signed_area2(&poly) < 0.0 {
+                poly.reverse();
+            }
+            outers.push(OuterWithHoles {
+                orig_idx: i,
+                poly,
+                holes: Vec::new(),
+            });
+        }
+    }
+
+    for i in 0..m {
+        if !depths[i].is_multiple_of(2) {
+            let mut best_outer: Option<usize> = None;
+            let mut best_area = f32::INFINITY;
+            for (oi, outer_item) in outers.iter().enumerate() {
+                if depths[outer_item.orig_idx] >= depths[i] {
+                    continue;
+                }
+                let tp = loop_test_point(&loops[i], &outer_item.poly);
+                if point_in_polygon(tp, &outer_item.poly) && areas[outer_item.orig_idx] < best_area {
+                    best_area = areas[outer_item.orig_idx];
+                    best_outer = Some(oi);
+                }
+            }
+            if let Some(oi) = best_outer {
+                let mut hole = loops[i].clone();
+                if signed_area2(&hole) > 0.0 {
+                    hole.reverse();
+                }
+                outers[oi].holes.push(hole);
+            }
+        }
+    }
+
+    let mut out_tris = Vec::new();
+    for item in outers {
+        let mut outer = item.poly;
+        let mut holes = item.holes;
+        holes.sort_by(|a, b| {
+            let max_a = a.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
+            let max_b = b.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
+            max_b.total_cmp(&max_a)
+        });
+        for hole in holes {
+            outer = bridge_hole_into_outer(outer, hole);
+        }
+        let tris = triangulate_polygon(&outer);
+        for (a, b, c) in tris {
+            let pa = outer[a];
+            let pb = outer[b];
+            let pc = outer[c];
+            let cross = (pb.0 - pa.0) * (pc.1 - pa.1) - (pb.1 - pa.1) * (pc.0 - pa.0);
+            if cross.abs() > 1e-6 {
+                out_tris.push((pa, pb, pc));
+            }
+        }
+    }
+    out_tris
+}
+
+/// Triangule une boucle 2D de sommets de secteur (ear-clipping robuste avec support des ponts de trous).
 fn triangulate_polygon(pts: &[(f32, f32)]) -> Vec<(usize, usize, usize)> {
     let n = pts.len();
     if n < 3 {
@@ -207,13 +600,7 @@ fn triangulate_polygon(pts: &[(f32, f32)]) -> Vec<(usize, usize, usize)> {
         return vec![(0, 1, 2)];
     }
 
-    // Aire signée pour orienter en CCW
-    let mut area2 = 0.0f32;
-    for i in 0..n {
-        let (x1, y1) = pts[i];
-        let (x2, y2) = pts[(i + 1) % n];
-        area2 += x1 * y2 - x2 * y1;
-    }
+    let area2 = signed_area2(pts);
     let mut idx: Vec<usize> = if area2 >= 0.0 {
         (0..n).collect()
     } else {
@@ -221,7 +608,8 @@ fn triangulate_polygon(pts: &[(f32, f32)]) -> Vec<(usize, usize, usize)> {
     };
 
     let mut tris = Vec::with_capacity(n - 2);
-    let mut guard = n * 4;
+    let mut guard = n * 6;
+    let mut allow_collinear = false;
     while idx.len() > 3 && guard > 0 {
         guard -= 1;
         let m = idx.len();
@@ -234,28 +622,41 @@ fn triangulate_polygon(pts: &[(f32, f32)]) -> Vec<(usize, usize, usize)> {
             let pb = pts[b];
             let pc = pts[c];
             let cross = (pb.0 - pa.0) * (pc.1 - pa.1) - (pb.1 - pa.1) * (pc.0 - pa.0);
-            if cross <= 1e-6 {
+            if (!allow_collinear && cross <= 1e-6) || (allow_collinear && cross < -1e-6) {
                 continue;
             }
             let mut inside = false;
-            for &other in &idx {
-                if other == a || other == b || other == c {
-                    continue;
-                }
-                if point_in_tri(pts[other], pa, pb, pc) {
-                    inside = true;
-                    break;
+            if cross > 1e-6 {
+                for &other in &idx {
+                    if other == a || other == b || other == c {
+                        continue;
+                    }
+                    let po = pts[other];
+                    if pts_close(po, pa) || pts_close(po, pb) || pts_close(po, pc) {
+                        continue;
+                    }
+                    if point_in_tri(po, pa, pb, pc) {
+                        inside = true;
+                        break;
+                    }
                 }
             }
             if !inside {
-                tris.push((a, b, c));
+                if cross > 1e-6 {
+                    tris.push((a, b, c));
+                }
                 idx.remove(i);
                 clipped = true;
+                allow_collinear = false;
                 break;
             }
         }
         if !clipped {
-            break;
+            if !allow_collinear {
+                allow_collinear = true;
+            } else {
+                break;
+            }
         }
     }
     if idx.len() == 3 {
@@ -468,14 +869,17 @@ fn build_mesh_from_parsed(
         let right_sd = ld.right_side.and_then(|i| sidedefs.get(i));
         let left_sd = ld.left_side.and_then(|i| sidedefs.get(i));
 
-        if let Some(rsd) = right_sd {
-            if rsd.sector < sectors.len() {
-                sector_edges[rsd.sector].push((ld.v1, ld.v2));
+        // Ignore les linedefs auto-référencés (même secteur des deux côtés) pour la triangulation des sols.
+        if right_sd.map(|s| s.sector) != left_sd.map(|s| s.sector) {
+            if let Some(rsd) = right_sd {
+                if rsd.sector < sectors.len() {
+                    sector_edges[rsd.sector].push((ld.v1, ld.v2));
+                }
             }
-        }
-        if let Some(lsd) = left_sd {
-            if lsd.sector < sectors.len() {
-                sector_edges[lsd.sector].push((ld.v2, ld.v1));
+            if let Some(lsd) = left_sd {
+                if lsd.sector < sectors.len() {
+                    sector_edges[lsd.sector].push((ld.v2, ld.v1));
+                }
             }
         }
 
@@ -623,80 +1027,46 @@ fn build_mesh_from_parsed(
         }
     }
 
-    // Sols & Plafonds par secteur (reconstruction des boucles fermées + ear-clipping)
+    // Sols & Plafonds par secteur (annulation doublons, boucles à virage serré, trous Eberly + ear-clipping)
     let mut floor_tris = Vec::with_capacity(sectors.len() * 4);
     for (sec_idx, sec) in sectors.iter().enumerate() {
         let edges = &sector_edges[sec_idx];
         if edges.len() < 3 {
             continue;
         }
-        let mut used = vec![false; edges.len()];
+        let loops = extract_sector_loops(edges, verts);
+        if loops.is_empty() {
+            continue;
+        }
         let floor_layer = resolve_layer(&sec.floor_tex, name_to_layer);
         let ceil_layer = resolve_layer(&sec.ceil_tex, name_to_layer);
         let floor_flags = if is_liquid_flat(&sec.floor_tex) { 1.0 } else { 0.0 };
         let ceil_flags = if is_sky_flat(&sec.ceil_tex) { 2.0 } else { 0.0 };
 
-        for start in 0..edges.len() {
-            if used[start] {
-                continue;
-            }
-            used[start] = true;
-            let mut loop_v = vec![edges[start].0, edges[start].1];
-            let mut cur = edges[start].1;
-            let mut closed = false;
-            for _ in 0..edges.len() {
-                if cur == edges[start].0 {
-                    closed = true;
-                    break;
-                }
-                if let Some(pos) = edges.iter().enumerate().position(|(i, e)| !used[i] && e.0 == cur) {
-                    used[pos] = true;
-                    cur = edges[pos].1;
-                    if cur != edges[start].0 {
-                        loop_v.push(cur);
-                    } else {
-                        closed = true;
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-            if !closed || loop_v.len() < 3 {
-                continue;
-            }
-            let pts: Vec<(f32, f32)> = loop_v
-                .iter()
-                .filter_map(|&vi| verts.get(vi).map(|v| (v.x, v.y)))
-                .collect();
-            let tris = triangulate_polygon(&pts);
-            for (a, b, c) in tris {
-                let pa = pts[a];
-                let pb = pts[b];
-                let pc = pts[c];
-                // Sol (UV aligné grille 64 Doom = 2.0 m)
-                push_vert(&mut gpu_verts, pa.0, sec.floor_h, pa.1, pa.0 * 0.5, pa.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
-                push_vert(&mut gpu_verts, pb.0, sec.floor_h, pb.1, pb.0 * 0.5, pb.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
-                push_vert(&mut gpu_verts, pc.0, sec.floor_h, pc.1, pc.0 * 0.5, pc.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
-                floor_tris.push(FloorTri {
-                    ax: pa.0,
-                    az: pa.1,
-                    bx: pb.0,
-                    bz: pb.1,
-                    cx: pc.0,
-                    cz: pc.1,
-                    y: sec.floor_h,
-                });
-                // Plafond (winding inversé)
-                push_vert(&mut gpu_verts, pa.0, sec.ceil_h, pa.1, pa.0 * 0.5, pa.1 * 0.5, ceil_layer, sec.light, 0.90, ceil_flags);
-                push_vert(&mut gpu_verts, pc.0, sec.ceil_h, pc.1, pc.0 * 0.5, pc.1 * 0.5, ceil_layer, sec.light, 0.90, ceil_flags);
-                push_vert(&mut gpu_verts, pb.0, sec.ceil_h, pb.1, pb.0 * 0.5, pb.1 * 0.5, ceil_layer, sec.light, 0.90, ceil_flags);
-            }
+        for (pa, pb, pc) in triangulate_sector_loops(loops) {
+            // Sol (UV aligné grille 64 Doom = 2.0 m)
+            push_vert(&mut gpu_verts, pa.0, sec.floor_h, pa.1, pa.0 * 0.5, pa.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
+            push_vert(&mut gpu_verts, pb.0, sec.floor_h, pb.1, pb.0 * 0.5, pb.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
+            push_vert(&mut gpu_verts, pc.0, sec.floor_h, pc.1, pc.0 * 0.5, pc.1 * 0.5, floor_layer, sec.light, 0.96, floor_flags);
+            floor_tris.push(FloorTri {
+                ax: pa.0,
+                az: pa.1,
+                bx: pb.0,
+                bz: pb.1,
+                cx: pc.0,
+                cz: pc.1,
+                y: sec.floor_h,
+            });
+            // Plafond (winding inversé)
+            push_vert(&mut gpu_verts, pa.0, sec.ceil_h, pa.1, pa.0 * 0.5, pa.1 * 0.5, ceil_layer, sec.light, 0.90, ceil_flags);
+            push_vert(&mut gpu_verts, pc.0, sec.ceil_h, pc.1, pc.0 * 0.5, pc.1 * 0.5, ceil_layer, sec.light, 0.90, ceil_flags);
+            push_vert(&mut gpu_verts, pb.0, sec.ceil_h, pb.1, pb.0 * 0.5, pb.1 * 0.5, ceil_layer, sec.light, 0.90, ceil_flags);
         }
     }
 
-    // Spawn joueur (Thing type 1) + Lumières dynamiques GZDoom
-    let mut spawn_pos = [0.0f32, 1.35, 0.0];
+    // Spawn joueur (Thing type 1) + Lumières dynamiques GZDoom à la vraie hauteur du secteur sous (x, z)
+    let fallback_floor_y = sectors.first().map(|s| s.floor_h).unwrap_or(0.0);
+    let mut spawn_pos = [0.0f32, fallback_floor_y + 41.0 * DOOM_SCALE, 0.0];
     let mut spawn_yaw = 0.0f32;
     let mut lights = Vec::new();
     for (ti, c) in things_raw.as_chunks::<10>().0.iter().enumerate() {
@@ -705,14 +1075,14 @@ fn build_mesh_from_parsed(
         let angle_deg = i16::from_le_bytes([c[4], c[5]]) as f32;
         let kind = i16::from_le_bytes([c[6], c[7]]);
         if kind == 1 {
-            let floor_y = sectors.first().map(|s| s.floor_h).unwrap_or(0.0);
+            let floor_y = floor_height_at_tris(&floor_tris, tx, tz).unwrap_or(fallback_floor_y);
             spawn_pos = [tx, floor_y + 41.0 * DOOM_SCALE, tz];
             spawn_yaw = angle_deg.to_radians();
         } else if let Some((color, radius)) = thing_dynamic_light(kind) {
             if lights.len() < 64 {
-                let base_y = sectors.first().map(|s| s.floor_h).unwrap_or(0.0) + 1.4;
+                let floor_y = floor_height_at_tris(&floor_tris, tx, tz).unwrap_or(fallback_floor_y);
                 lights.push(DynamicLight3d {
-                    pos: [tx, base_y, tz],
+                    pos: [tx, floor_y + 1.4, tz],
                     color,
                     radius,
                     flicker_phase: (ti as f32) * 1.37,
@@ -912,5 +1282,189 @@ mod tests {
         assert_eq!(map.lights.len(), 1);
         assert!(map.floor_height_at(0.0, 0.0).is_some());
         let _ = std::fs::remove_file(&path);
+    }
+
+    fn make_test_sector(floor_h: f32, ceil_h: f32) -> WadSector {
+        WadSector {
+            floor_h,
+            ceil_h,
+            floor_tex: "FLOOR4_8".to_string(),
+            ceil_tex: "CEIL3_5".to_string(),
+            light: 0.8,
+            special: 0,
+        }
+    }
+
+    fn make_test_sidedef(sector: usize) -> WadSidedef {
+        WadSidedef {
+            x_off: 0.0,
+            y_off: 0.0,
+            upper_tex: "STARTAN2".to_string(),
+            lower_tex: "STARTAN2".to_string(),
+            mid_tex: "STARTAN2".to_string(),
+            sector,
+        }
+    }
+
+    #[test]
+    fn concave_l_shape_sector_triangulates_without_filling_notch() {
+        let verts = vec![
+            WadVertex { x: 0.0, y: 0.0 },
+            WadVertex { x: 4.0, y: 0.0 },
+            WadVertex { x: 4.0, y: 1.5 },
+            WadVertex { x: 1.5, y: 1.5 },
+            WadVertex { x: 1.5, y: 4.0 },
+            WadVertex { x: 0.0, y: 4.0 },
+        ];
+        let sectors = vec![make_test_sector(0.5, 4.0)];
+        let sidedefs = vec![make_test_sidedef(0)];
+        let linedefs: Vec<WadLinedef> = (0..6)
+            .map(|i| WadLinedef {
+                v1: i,
+                v2: (i + 1) % 6,
+                flags: 1,
+                right_side: Some(0),
+                left_side: None,
+            })
+            .collect();
+
+        let map = build_mesh_from_parsed(
+            "LSHAPE".to_string(),
+            vec!["LSHAPE".to_string()],
+            &verts,
+            &sectors,
+            &sidedefs,
+            &linedefs,
+            &[],
+            &HashMap::new(),
+        )
+        .expect("L shape map");
+        assert_eq!(map.floor_height_at(0.75, 0.75), Some(0.5));
+        assert_eq!(map.floor_height_at(0.75, 3.0), Some(0.5));
+        assert_eq!(map.floor_height_at(3.0, 0.75), Some(0.5));
+        assert_eq!(map.floor_height_at(3.0, 3.0), None);
+    }
+
+    #[test]
+    fn room_with_pillar_hole_preserves_area_and_excludes_center() {
+        let verts = vec![
+            // Outer 4x4 around origin
+            WadVertex { x: -2.0, y: -2.0 },
+            WadVertex { x: 2.0, y: -2.0 },
+            WadVertex { x: 2.0, y: 2.0 },
+            WadVertex { x: -2.0, y: 2.0 },
+            // Inner 1x1 pillar hole
+            WadVertex { x: -0.5, y: -0.5 },
+            WadVertex { x: -0.5, y: 0.5 },
+            WadVertex { x: 0.5, y: 0.5 },
+            WadVertex { x: 0.5, y: -0.5 },
+        ];
+        let sectors = vec![make_test_sector(0.0, 4.0)];
+        let sidedefs = vec![make_test_sidedef(0)];
+        let mut linedefs: Vec<WadLinedef> = (0..4)
+            .map(|i| WadLinedef {
+                v1: i,
+                v2: (i + 1) % 4,
+                flags: 1,
+                right_side: Some(0),
+                left_side: None,
+            })
+            .collect();
+        for i in 0..4 {
+            linedefs.push(WadLinedef {
+                v1: 4 + i,
+                v2: 4 + (i + 1) % 4,
+                flags: 1,
+                right_side: Some(0),
+                left_side: None,
+            });
+        }
+
+        let map = build_mesh_from_parsed(
+            "PILLAR".to_string(),
+            vec!["PILLAR".to_string()],
+            &verts,
+            &sectors,
+            &sidedefs,
+            &linedefs,
+            &[],
+            &HashMap::new(),
+        )
+        .expect("pillar map");
+
+        assert_eq!(map.floor_height_at(0.0, 0.0), None);
+        assert_eq!(map.floor_height_at(1.2, 0.0), Some(0.0));
+        assert_eq!(map.floor_height_at(-1.2, 1.2), Some(0.0));
+        assert_eq!(map.floor_height_at(0.0, -1.2), Some(0.0));
+
+        let total_area: f32 = map
+            .floor_tris
+            .iter()
+            .map(|t| {
+                0.5 * ((t.bx - t.ax) * (t.cz - t.az) - (t.bz - t.az) * (t.cx - t.ax)).abs()
+            })
+            .sum();
+        assert!((total_area - 15.0).abs() < 1e-2, "expected area 15.0, got {}", total_area);
+    }
+
+    #[test]
+    fn self_referencing_linedef_and_elevated_spawn_height_work() {
+        let verts = vec![
+            // Sector 0 (floor 0) at x in [-4, 0]
+            WadVertex { x: -4.0, y: -2.0 },
+            WadVertex { x: 0.0, y: -2.0 },
+            WadVertex { x: 0.0, y: 2.0 },
+            WadVertex { x: -4.0, y: 2.0 },
+            // Sector 1 (floor 64 * DOOM_SCALE = 2.0) at x in [0, 4]
+            WadVertex { x: 4.0, y: -2.0 },
+            WadVertex { x: 4.0, y: 2.0 },
+        ];
+        let elevated_y = 64.0 * DOOM_SCALE;
+        let sectors = vec![make_test_sector(0.0, 6.0), make_test_sector(elevated_y, 6.0)];
+        let sidedefs = vec![make_test_sidedef(0), make_test_sidedef(1)];
+        let linedefs = vec![
+            // Sector 0 outer
+            WadLinedef { v1: 0, v2: 1, flags: 1, right_side: Some(0), left_side: None },
+            WadLinedef { v1: 2, v2: 3, flags: 1, right_side: Some(0), left_side: None },
+            WadLinedef { v1: 3, v2: 0, flags: 1, right_side: Some(0), left_side: None },
+            // Shared edge (right=0, left=1)
+            WadLinedef { v1: 1, v2: 2, flags: 4, right_side: Some(0), left_side: Some(1) },
+            // Sector 1 outer
+            WadLinedef { v1: 1, v2: 4, flags: 1, right_side: Some(1), left_side: None },
+            WadLinedef { v1: 4, v2: 5, flags: 1, right_side: Some(1), left_side: None },
+            WadLinedef { v1: 5, v2: 2, flags: 1, right_side: Some(1), left_side: None },
+            // Self-referencing linedef inside sector 1 (both sides sector 1)
+            WadLinedef { v1: 1, v2: 5, flags: 4, right_side: Some(1), left_side: Some(1) },
+        ];
+        // Player 1 spawn inside elevated sector 1 at doom (64, 0) -> world (2.0, 0.0)
+        let mut things = Vec::new();
+        things.extend_from_slice(&64i16.to_le_bytes());
+        things.extend_from_slice(&0i16.to_le_bytes());
+        things.extend_from_slice(&0i16.to_le_bytes());
+        things.extend_from_slice(&1i16.to_le_bytes());
+        things.extend_from_slice(&7i16.to_le_bytes());
+
+        let map = build_mesh_from_parsed(
+            "ELEV".to_string(),
+            vec!["ELEV".to_string()],
+            &verts,
+            &sectors,
+            &sidedefs,
+            &linedefs,
+            &things,
+            &HashMap::new(),
+        )
+        .expect("elevated map");
+        assert_eq!(map.floor_height_at(2.0, 0.0), Some(elevated_y));
+        let expected_eye = elevated_y + 41.0 * DOOM_SCALE;
+        assert!(
+            (map.spawn_pos[1] - expected_eye).abs() < 1e-3,
+            "expected spawn y {}, got {}",
+            expected_eye,
+            map.spawn_pos[1]
+        );
+        // Fallback hash layer must never hit M_DOOM logo slots 1..4
+        let l = resolve_layer("NONEXISTENT_TEX_XYZ", &HashMap::new()) as u32;
+        assert!((6..94).contains(&l), "fallback layer {} out of safe range", l);
     }
 }

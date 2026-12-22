@@ -21,7 +21,7 @@ vec3 aces_filmic(vec3 x) {
 }
 
 void main() {
-    float layer = clamp(v_meta.x, 0.0, 63.0);
+    float layer = clamp(v_meta.x, 0.0, 127.0);
     float sector_light = clamp(v_meta.y, 0.08, 1.0);
     float wall_shade = v_meta.z;
     float flags = v_meta.w;

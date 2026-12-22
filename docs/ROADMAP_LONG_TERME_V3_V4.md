@@ -53,7 +53,7 @@ flowchart LR
 | 15.2 | 🔄 **Navigateur DLNA / SMB natif** (`GET /api/dlna/browse?start=&max=` paginé livré ; reste vue dossier D-Pad sur TV) | `crates/gaia-companion/src/dlna_browse.rs`, `src/http/handlers/media.rs`, `src/folders.rs` | ✅ pagination `start`/`max` câblée sur `:8080` |
 | 15.3 | 🔄 **AirPlay 2 Audio (HAP TLV8)** : encodeur/décodeur TLV8 fragmenté `> 255` o, TXT AirPlay 2 & `HapPairSession` M1–M4 livrés (reste SRP-6a/Ed25519 complet) | `crates/gaia-companion/src/airplay2_hap.rs` | ✅ `tlv8_roundtrips_and_reassembles_fragmented_values_over_255_bytes` + `hap_pair_setup_and_verify_state_machine_transitions` |
 | 15.4 | [x] **Chaîne Audio Hi-Fi Stéréo réelle & EBU R128** : `fill_binaural_true_stereo` (L/R séparés) + filtre K-weighting ITU-R BS.1770-4 (`-16 LUFS`, true-peak `-1 dBFS`) | `crates/gaia-audio/src/{loudness_r128,binaural_engine}.rs` | ✅ 30/30 tests `gaia-audio` (séparation L/R + atténuation R128 + gate silence) |
-| 15.5 | [x] **Sous-titres `.SRT` / `.VTT` natifs** : parseur pur Rust, strip HTML, `offset_ms`, recherche binaire `O(log n)` + routes `/api/subtitles/{load,offset,status}` | `crates/gaia-core/src/subtitles.rs`, `src/http/handlers/media.rs` | ✅ tests unitaires SRT/VTT + live TV `POST /api/subtitles/load` (`fmt=srt`, `cues=1`) |
+| 15.5 | [x] **Sous-titres `.SRT` / `.VTT` natifs** : parseur pur Rust, strip HTML, `offset_ms`, recherche binaire `O(log n)`, routes `/api/subtitles/{load,offset,status,cue}` + poller daemon unique & pastille `26sp` dans `AirPlayController.java` (`usesCleartextTraffic="true"`) | `crates/gaia-core/src/subtitles.rs`, `src/http/handlers/media.rs`, `AirPlayController.java` | ✅ tests unitaires + API live (`cues=1`, `cue?ms=1500`) ; preuve vidéo live bloquée par pare-feu Windows `18081` / `NuCachedSource2 -1` |
 
 ---
 
@@ -65,7 +65,7 @@ flowchart LR
 |---|---|---|---|
 | 16.1 | **Runtime Libretro complet** (`retro_init`, `retro_load_game`, `retro_run`, callbacks vidéo GLES `RGB565`/`XRGB8888`, audio AAudio lock-free, SRAM persistée) | `crates/gaia-retro/src/libretro_bridge.rs`, `src/retro_runtime.rs` | Lancement d'un core open-source (NES/GBA/SNES) à 60 FPS natif sans quitter GAIA |
 | 16.2 | [x] **Rewind temps réel compressé RLE (`<= 16 Mo`)** : `RewindRingBuffer` borné + `rle_compress`/`rle_decompress` | `crates/gaia-retro/src/rewind.rs` | ✅ `rle_rewind_ring_enforces_memory_budget_and_restores_lifo` + fuzzé |
-| 16.3 | **Multi-manettes (1 à 4 joueurs)** : routage par `InputDevice` ID, profils par jeu, vibration haptique et mapping configurable | `GamepadManager.java`, `src/app_input.rs` | 2 manettes BT/USB simultanées détectées et mappées indépendamment |
+| 16.3 | [x] **Multi-manettes (1 à 4 joueurs)** : `GamepadManager.SlotRegistry` isolant profil & anti-rebond analogique 130 ms par `InputDevice` ID, réutilisation des slots détachés & `summaryJson()` | `GamepadManager.java`, `GamepadSlotRegistryJvmTest.java` | ✅ `GAMEPAD_SLOT_REGISTRY_JVM_TEST_OK active=4` (isolation P1/P2 + détachement/réattribution) |
 | 16.4 | [x] **Shader Rétro CRT PowerVR SGX** : `retro_crt_sgx.frag.glsl` (`0 discard`, `mediump`) validé par `shader_guard` | `shaders/retro_crt_sgx.frag.glsl` | ✅ `retro_crt_sgx_shader_passes_strict_fragment_powervr_guard` |
 | 16.5 | [x] **Protocole Netplay Co-op LAN rollback** : paquets 16 o `GNPL` + détection désynchro FNV-1a | `crates/gaia-retro/src/netplay.rs` | ✅ `netplay_packet_roundtrip_and_rollback_detection` + fuzzé |
 

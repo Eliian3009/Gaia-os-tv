@@ -16,26 +16,26 @@ Cible matérielle validée : TCL Smart TV Android 14 (`rtd6748`, `armeabi-v7a`, 
 | Champ | Valeur vérifiée |
 |---|---|
 | Fichier | `dist/app-release.apk` |
-| Taille | `12 268 939` octets |
+| Taille | `12 335 295` octets |
 | Paquet / Version | `org.gaiatv.gaia` — `versionName='2.3.0'` (`versionCode='20300'`) |
 | ABIs embarquées | `arm64-v8a`, `armeabi-v7a` |
-| SHA-256 (APK) | `ffefa660e7b589b8515eb6a6d132587973913d119489c32328e40cb155576400` |
+| SHA-256 (APK) | `5fce17a95e999200526a401c647a723f0280e1620606cbe16c420df357af6519` |
 | Certificat signature (SHA-256) | `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0` |
 
-> Note : cet APK qualifié (voir `docs/PROTOCOLE_TV_2.3.0.md`) remplace le build précédent `93dca60e...` (`12 252 251` octets) avec les correctifs D-Pad 3D/Freedoom1, `/nav/doom1`, Libretro `RetroRunner` + rewind et overlay sous-titres live.
+> Note : cet APK qualifié (voir `docs/PROTOCOLE_TV_2.3.0.md`) remplace les builds précédents (`ffefa660…` / `93dca60e…`) avec la triangulation WAD 3D à trous (Eberly), l'atlas 128 couches priorisé carte, le correctif clipper `clip.w` PowerVR, `usesCleartextTraffic="true"`, le poller sous-titres daemon unique + pastille `26sp`, et le registre multi-manettes 1–4 joueurs (`GamepadManager.SlotRegistry`).
 
 ## Vérifier l'intégrité après téléchargement
 
 Linux / macOS / Git Bash :
 ```bash
 sha256sum app-release.apk
-# Attendu : ffefa660e7b589b8515eb6a6d132587973913d119489c32328e40cb155576400
+# Attendu : 5fce17a95e999200526a401c647a723f0280e1620606cbe16c420df357af6519
 ```
 
 PowerShell :
 ```powershell
 Get-FileHash .\app-release.apk -Algorithm SHA256
-# Attendu : FFEFA660E7B589B8515EB6A6D132587973913D119489C32328E40CB155576400
+# Attendu : 5FCE17A95E999200526A401C647A723F0280E1620606CBE16C420DF357AF6519
 ```
 
 ## Installation via ADB

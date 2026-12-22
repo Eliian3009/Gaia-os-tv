@@ -1,23 +1,25 @@
 # PROTOCOLE_TV_2.3.0 — Qualification reproductible (GAIA-TV OS)
 
-Date : **2026-12-21**  
+Date : **2026-12-22**  
 Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.250416.001`, PowerVR SGX GLES 3.2, `192.168.2.16:5555`).
 
 ## 1. Build & Signature vérifiés
 - **Version package :** `org.gaiatv.gaia` `versionName=2.3.0` (`versionCode=20300`, `minSdk=31`, `targetSdk=34`).
 - **ABIs incluses :** `arm64-v8a` + `armeabi-v7a`.
 - **Signature Release (`apksigner`) :** SHA-256 certificat `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0`.
-- **APK (`dist/app-release.apk`) :** `12 268 939` octets, SHA-256 `ffefa660e7b589b8515eb6a6d132587973913d119489c32328e40cb155576400`.
+- **APK (`dist/app-release.apk`) :** `12 335 295` octets, SHA-256 `5fce17a95e999200526a401c647a723f0280e1620606cbe16c420df357af6519`.
 
 ## 2. Checks statiques & unitaires (hôte)
-- `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK `armeabi-v7a` / `arm64-v8a`).
-- `cargo test --workspace -- --test-threads=1` : **250/250 tests passés** (`93` `gaia` + `3` golden + `2` `parser_fuzz` + `30` `gaia-audio` + `47` `gaia-companion` + `63` `gaia-core` + `12` `gaia-retro`).
-- Tests JVM `CommandDispatcher` : **43/43 routes**.
+- `cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK `armeabi-v7a`).
+- `cargo test --workspace -- --test-threads=1` : **254/254 tests passés** (`94` `gaia` + `3` golden + `2` `parser_fuzz` + `30` `gaia-audio` + `47` `gaia-companion` + `63` `gaia-core` + `15` `gaia-retro`).
+- Tests JVM `CommandDispatcher` : **43/43 routes** + `GamepadSlotRegistryJvmTest` (`GAMEPAD_SLOT_REGISTRY_JVM_TEST_OK active=4`).
+- `cargo deny check advisories licenses sources` : **`exit=0`** (`advisories ok, licenses ok, sources ok`).
+- Taille max fichier `.rs` : **`1 470` lignes** (`crates/gaia-retro/src/wad_map.rs`, seuil `< 1 500`).
 
 ## 3. Smoke Test HTTP `:8080`, Mémoire PSS & Latence D-Pad
 - **`scripts/tv_smoke.ps1 -FullMetrics` :** **42/42 vérifications passées**.
-- **PSS médian (3 relevés) :** **`101 154 Ko`** (`112 665 / 101 154 / 101 068 Ko`, seuil strict ≤ `125 000 Ko`).
-- **Latence D-Pad (5 appuis) :** **`12,2 ms`** (`12/13/12/13/11 ms`, seuil strict < `25 ms`).
+- **PSS médian (3 relevés) :** **`112 324 Ko`** (`132 165 / 112 324 / 112 156 Ko`, seuil strict ≤ `125 000 Ko`, avec atlas 128 couches = 8 Mio RGBA).
+- **Latence D-Pad (5 appuis) :** **`11,8 ms`** (`12/12/11/12/12 ms`, seuil strict < `25 ms`).
 
 ## 4. Endurance 5 redémarrages consécutifs
 - `PIDs` observés : `2688, 2829, 3063, 3264, 3348`.
@@ -25,19 +27,24 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
 - **PSS après stabilisation :** `109 833 Ko` (+4 s) → **`97 803 Ko`** (+7 s, `SWAP PSS: 352`).
 
 ## 5. Qualifications fonctionnelles live (Options A, B, C)
-- **Option A — GAIA-GZDoom sur vrai WAD (`freedoom1.wad` v0.13.0, BSD, hors Git) :**
+- **Option A — GAIA-GZDoom 3D Pro sur vrai WAD (`freedoom1.wad` v0.13.0, BSD, hors Git) :**
   - `GET /api/doom/mods` : détecte `freedoom1.wad` (`28 120 Ko`, `iwad`, `compat: "native_full"`, `maps: E1M1..E2M7`).
-  - `GET /nav/doom1` (bug corrigé : sélectionnait index `0` = Game Pass au lieu de `id == "doom1"`) → charge **`sfx_loaded: 69`** lumps DMX `DS*`.
-  - `GET /api/doom/map?name=E1M1&mode3d=1` : affiche la vraie carte `E1M1` en 3D GLES 3.0 ; déplacement D-Pad 3D (`/nav/up` ×3 + `/nav/right`) confirmé visuellement.
-  - Limites observées honnêtement sur `E1M1` réel : trous de triangulation sur certains secteurs concaves/îlots et textures murales mappées par hash 64 couches.
+  - `GET /nav/doom1` → charge **`sfx_loaded: 69`** lumps DMX `DS*`.
+  - Triangulation 3D avec trous (**Eberly hole bridging**), filtrage des linedefs auto-référencés, annulation d'arêtes opposées, suivi de virage minimal, hauteur réelle de spawn/lumières dynamiques (`wad_map.rs`, 4 tests unitaires dédiés dont pièce à pilier aire `15,0`).
+  - Atlas **128 couches** priorisé carte (`94` murs + `32` sols authentiques chargés sur `E1M1`, dont `114` murs / `43` sols prioritaires détectés) + repli hash hors slots `M_DOOM` (`6..94`).
+  - Correctif **clipper homogène PowerVR SGX (`clip.w` guard)** dans `shaders/doom_3d_world.vert.glsl` : élimine le triangle manquant `w == 0` sur sol et plafond dans `E1M1` (`tv_gzdoom_e1m1_v2_fixed.png` et `tv_gzdoom_e1m1_v2_moved.png`, `15 444` sommets, `182` secteurs, `31` lumières dynamiques).
+- **Lot 16.3 — Multi-manettes 1–4 joueurs (`GamepadManager.SlotRegistry`) :**
+  - Isolation par `InputDevice` ID des profils (`DualSense`, `Xbox`, `8BitDo`, `Switch Pro`) et de l'anti-rebond analogique 130 ms, réutilisation des slots détachés (`GAMEPAD_SLOT_REGISTRY_JVM_TEST_OK active=4`).
 - **Xbox Game Pass & S2.1 « Continuer » :**
   - Modale **JEUX DÉTECTÉS (6 COMPATIBLES)** vérifiée visuellement avec **Xbox Game Pass (Cloud)** en tuile n° 1 (badge `CLOUD`, accent vert Xbox).
   - Clic sur la tuile `0` ouvre `CloudGamingActivity` (catalogue Xbox Cloud Gaming 1080p affiché).
   - `GET /api/health` expose `last_target: "wad:/sdcard/Android/data/org.gaiatv.gaia/files/wads/freedoom1.wad"`, `GET /api/recent` retourne `count: 4`.
 - **Option C — Sous-titres SRT/VTT live & Libretro Rewind :**
-  - `POST /api/subtitles/load` (`1` cue) → `GET /api/subtitles/cue?ms=1500` → `"Bonjour GAIA-TV 4K"` → `GET /api/subtitles/offset?ms=500` → `GET /api/subtitles/cue?ms=1000` → `"Bonjour GAIA-TV 4K"`.
+  - `android:usesCleartextTraffic="true"` ajouté dans `AndroidManifest.xml` (flux LAN HTTP AirPlay/DLNA + polling local `http://127.0.0.1:8080/api/subtitles/cue` sur Android 14).
+  - `AirPlayController.java` : poller `subtitleThread` daemon unique (fin du spawn de threads toutes les 250 ms) + pastille `GradientDrawable` sombre arrondie `26sp` (`bringToFront()`).
+  - API live confirmée : `GET /api/subtitles/status` (`format: "srt", cues: 1, offset_ms: 0`), `GET /api/subtitles/cue?ms=1500` (`"GAIA-TV OS 4K · Sous-titres SRT natifs actifs"`).
   - `GET /api/retro/status` → `{"ok":true,"core_loaded":false,"api_version":1,"frames_run":0,"rewind_slots":0,"rewind_used_bytes":0,"rewind_requests":0}`.
-  - Overlay `TextView` + polling 250 ms compilés dans `AirPlayController.java` (test visuel sur stream vidéo live restant à faire).
+  - Note honnête capture vidéo live (`tv_subtitle_overlay_live.png`) : l'écran est resté noir (`11 263` o) car le pare-feu Windows bloque le port entrant `18081` vers le PC (`test_sub_demo.mp4`), et le flux HTTPS public `ForBiggerBlazes.mp4` a renvoyé `NuCachedSource2: source returned error -1` côté `NuPlayer` TCL (malgré `ping 8.8.8.8` OK à `8,7 ms`). Test visuel sur un serveur LAN/DLNA accessible à rejouer.
 - **Option B — Industrialisation Lot 14 & `12.11` :**
   - 3 archives KTX packagées dans `dist_release/` (ignoré par `.gitignore`) : Mont Fuji (`26,07 Mo`), Dan Da Dan (`135,86 Mo`), Dan Da Dan V2 (`147,26 Mo`) + `SHA256SUMS_KTX.txt`.
   - Scripts prêts : `scripts/setup_doomgeneric_fork.ps1` (requiert `gh auth login`) et `scripts/shrink_repo_lot14.ps1` (`-DryRun` vérifié : `size-pack: 802.65 MiB`, `668,43 Mo` KTX ciblés).

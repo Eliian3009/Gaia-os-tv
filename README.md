@@ -4,7 +4,7 @@
 
 > ⚠️ L'ancienne référence « RTD2875P · PowerVR BXE-4-32 · Android 12 » venait de l'historique du projet. Les valeurs ci-dessus sont les **vraies relevées sur la TV** (`getprop`, `dumpsys SurfaceFlinger`).
 
-`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK) · tests workspace : **250/250 passés** (dont fuzzing 12 000 entrées `parser_fuzz`) + **43** routes JVM `CommandDispatcher` · **Moteur maison GAIA-GZDoom** (renderer 3D GLES 3.0 1080p60 + D-Pad 3D/hauteur secteur, **69 SFX DMX** vérifiés sur Freedoom1, mods PWAD/PK3/DEH + détecteur ZScript/UDMF) · **Xbox Game Pass / Cloud Gaming** intégré · **Libretro `RetroRunner` + Rewind RLE** & sous-titres SRT/VTT live · plus gros fichier source : **1 370 lignes** (cible `< 1 500`) · Release APK multi-ABI R8 (**`2.3.0 / 20300`**) : `dist/app-release.apk`.
+`cargo clippy --workspace --lib -- -D warnings` : **0 erreur / 0 warning** (Windows + Android NDK) · tests workspace : **254/254 passés** (dont fuzzing 12 000 entrées `parser_fuzz`) + **43** routes JVM `CommandDispatcher` + **multi-manettes 1–4P** `GamepadSlotRegistryJvmTest` · **Moteur maison GAIA-GZDoom** (renderer 3D GLES 3.0 1080p60 + triangulation à trous Eberly + atlas **128 couches** priorisé carte + correctif `clip.w` PowerVR + **69 SFX DMX** vérifiés sur Freedoom1) · **Xbox Game Pass / Cloud Gaming** intégré · **Libretro `RetroRunner` + Rewind RLE** & sous-titres SRT/VTT live (daemon + pastille `26sp`) · plus gros fichier source : **1 470 lignes** (cible `< 1 500`) · Release APK multi-ABI R8 (**`2.3.0 / 20300`**) : `dist/app-release.apk`.
 
 ---
 
@@ -284,7 +284,7 @@ curl http://<TV_IP>:8080/api/health
 - ~125 Mo de PSS disponibles (gate mémoire).
 
 ### Téléchargement
-- **Directement dans le dépôt** : `dist/app-release.apk` (commité, multi-ABI, signé) + `dist/SHA256SUMS` — SHA-256 `93dca60e2b9b94458a46b2983dd0d36d3b10ba42f2b5797fd9623673faa1125e` (**`v2.3.0 / 20300`**). **Aucune GitHub Release taggée n'est encore publiée** (secrets keystore Actions à configurer) : utiliser `dist/app-release.apk`.
+- **Directement dans le dépôt** : `dist/app-release.apk` (commité, multi-ABI, signé) + `dist/SHA256SUMS` — SHA-256 `5fce17a95e999200526a401c647a723f0280e1620606cbe16c420df357af6519` (**`v2.3.0 / 20300`**, `12 335 295` octets). **Aucune GitHub Release taggée n'est encore publiée** (secrets keystore Actions à configurer) : utiliser `dist/app-release.apk`.
 - **Release GitHub v2.3.0** (à publier après ajout des secrets keystore) : https://github.com/Eliian3009/Gaia-os-tv/releases/tag/v2.3.0 — asset `app-release.apk`.
 - Ou artifact CI `gaia-tv-universal-apk` (Actions).
 - Empreinte de **certificat** (release) : SHA-256 `6fd81e71aa67b5602221e646bae6f46b758ac2963fd1484ba7d01cef2b0fb9b0`.

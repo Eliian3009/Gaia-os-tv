@@ -15,5 +15,9 @@ void main() {
     v_world_pos = a_pos;
     v_uv = a_uv;
     v_meta = a_meta;
-    gl_Position = u_view_proj * vec4(a_pos, 1.0);
+    vec4 clip = u_view_proj * vec4(a_pos, 1.0);
+    if (abs(clip.w) < 0.001) {
+        clip.w = (clip.w < 0.0) ? -0.001 : 0.001;
+    }
+    gl_Position = clip;
 }

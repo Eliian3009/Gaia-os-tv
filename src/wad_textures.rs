@@ -1,12 +1,14 @@
 use glow::HasContext;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 pub const TEX_WIDTH: usize = 128;
 pub const TEX_HEIGHT: usize = 128;
-pub const MAX_TEX_LAYERS: usize = 64;
+pub const MAX_TEX_LAYERS: usize = 128;
+const WALL_LAYER_START: u8 = 6;
+const FLAT_LAYER_START: u8 = 96;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WadError {
@@ -234,7 +236,7 @@ impl DoomWadTextureManager {
         } else if name.starts_with("MARB") || name.starts_with("GST") || name.starts_with("BRICK") {
             2
         } else if name.starts_with("FLOOR") || name.starts_with("CEIL") || name.starts_with("FLAT") {
-            48
+            FLAT_LAYER_START
         } else {
             1
         }
@@ -300,41 +302,136 @@ impl DoomWadTextureManager {
 
         let Some(pnames_raw) = read_lump("PNAMES", &mut file) else { return false };
         let pnames = Self::parse_pnames(&pnames_raw);
+        let (priority_walls, priority_flats) = Self::collect_priority_map_textures(&mut file, &directory);
 
-        let mut next_wall_layer = 6u8;
+        let mut all_defs: Vec<CompositeTextureDef> = Vec::new();
         for tex_lump_name in ["TEXTURE1", "TEXTURE2"] {
             if let Some(tex_raw) = read_lump(tex_lump_name, &mut file) {
-                let defs = Self::parse_texture_definitions(&tex_raw);
-                for def in defs {
-                    if next_wall_layer >= 48 {
-                        break;
-                    }
-                    if let Some(composite_rgba) =
-                        Self::compose_texture_rgba(&def, &mut file, &lump_map, &directory, &pnames, palette)
-                    {
-                        let target_layer = if def.name.starts_with("SW1") || def.name.starts_with("EXIT") {
-                            5
-                        } else {
-                            let l = next_wall_layer;
-                            next_wall_layer += 1;
-                            l
-                        };
+                all_defs.extend(Self::parse_texture_definitions(&tex_raw));
+            }
+        }
 
-                        Self::write_normalized_128(
-                            all_layers_rgba,
-                            target_layer as usize,
-                            def.width as usize,
-                            def.height as usize,
-                            &composite_rgba,
-                        );
-                        name_to_layer.insert(def.name, target_layer);
-                    }
+        let mut next_wall_layer = WALL_LAYER_START;
+        let mut loaded_walls = 0usize;
+        for pass_priority in [true, false] {
+            for def in &all_defs {
+                if next_wall_layer >= FLAT_LAYER_START {
+                    break;
+                }
+                if name_to_layer.contains_key(&def.name) {
+                    continue;
+                }
+                let is_prio = priority_walls.contains(&def.name);
+                if is_prio != pass_priority {
+                    continue;
+                }
+                if let Some(composite_rgba) =
+                    Self::compose_texture_rgba(def, &mut file, &lump_map, &directory, &pnames, palette)
+                {
+                    let target_layer = if def.name.starts_with("SW1") || def.name.starts_with("EXIT") {
+                        5
+                    } else {
+                        let l = next_wall_layer;
+                        next_wall_layer += 1;
+                        l
+                    };
+
+                    Self::write_normalized_128(
+                        all_layers_rgba,
+                        target_layer as usize,
+                        def.width as usize,
+                        def.height as usize,
+                        &composite_rgba,
+                    );
+                    name_to_layer.insert(def.name.clone(), target_layer);
+                    loaded_walls += 1;
                 }
             }
         }
 
-        Self::load_wad_flats(&mut file, &directory, palette, all_layers_rgba, name_to_layer);
+        let loaded_flats = Self::load_wad_flats(
+            &mut file,
+            &directory,
+            palette,
+            &priority_flats,
+            all_layers_rgba,
+            name_to_layer,
+        );
+        log::info!(
+            "GAIA-WAD-TEX : {} murs & {} sols authentiques chargés (prioritaires carte: {} murs, {} sols)",
+            loaded_walls,
+            loaded_flats,
+            priority_walls.len(),
+            priority_flats.len()
+        );
         true
+    }
+
+    fn is_map_marker_name(name: &str) -> bool {
+        let b = name.as_bytes();
+        (b.len() == 4 && b[0] == b'E' && b[2] == b'M' && b[1].is_ascii_digit() && b[3].is_ascii_digit())
+            || (b.len() == 5
+                && b[0] == b'M'
+                && b[1] == b'A'
+                && b[2] == b'P'
+                && b[3].is_ascii_digit()
+                && b[4].is_ascii_digit())
+    }
+
+    fn read_tex_name8(bytes: &[u8]) -> String {
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        String::from_utf8_lossy(&bytes[..end]).trim().to_uppercase()
+    }
+
+    /// Extrait les noms de murs (`SIDEDEFS`) et flats (`SECTORS`) utilisés par la première carte du WAD.
+    fn collect_priority_map_textures(
+        file: &mut File,
+        directory: &[LumpEntry],
+    ) -> (HashSet<String>, HashSet<String>) {
+        let mut priority_walls = HashSet::new();
+        let mut priority_flats = HashSet::new();
+        let Some(map_idx) = directory
+            .iter()
+            .enumerate()
+            .find(|(idx, e)| Self::is_map_marker_name(&e.name) && idx + 5 < directory.len())
+            .map(|(idx, _)| idx)
+        else {
+            return (priority_walls, priority_flats);
+        };
+
+        let mut read_map_lump = |target: &str| -> Option<Vec<u8>> {
+            for entry in directory.iter().skip(map_idx + 1).take(11) {
+                if entry.name == target && entry.size > 0 && entry.size <= 4 * 1024 * 1024 {
+                    file.seek(SeekFrom::Start(entry.offset)).ok()?;
+                    let mut buf = vec![0u8; entry.size];
+                    file.read_exact(&mut buf).ok()?;
+                    return Some(buf);
+                }
+            }
+            None
+        };
+
+        if let Some(sd_raw) = read_map_lump("SIDEDEFS") {
+            for chunk in sd_raw.as_chunks::<30>().0 {
+                for slice in [&chunk[4..12], &chunk[12..20], &chunk[20..28]] {
+                    let n = Self::read_tex_name8(slice);
+                    if !n.is_empty() && n != "-" {
+                        priority_walls.insert(n);
+                    }
+                }
+            }
+        }
+        if let Some(sec_raw) = read_map_lump("SECTORS") {
+            for chunk in sec_raw.as_chunks::<26>().0 {
+                for slice in [&chunk[4..12], &chunk[12..20]] {
+                    let n = Self::read_tex_name8(slice);
+                    if !n.is_empty() && !n.starts_with("F_SKY") {
+                        priority_flats.insert(n);
+                    }
+                }
+            }
+        }
+        (priority_walls, priority_flats)
     }
 
     pub fn parse_pnames(pnames_bytes: &[u8]) -> Vec<String> {
@@ -524,12 +621,12 @@ impl DoomWadTextureManager {
         file: &mut File,
         directory: &[LumpEntry],
         palette: &[[u8; 3]; 256],
+        priority_flats: &HashSet<String>,
         all_layers_rgba: &mut [u8],
         name_to_layer: &mut HashMap<String, u8>,
-    ) {
+    ) -> usize {
         let mut in_flats = false;
-        let mut flat_layer = 48u8;
-
+        let mut flat_entries: Vec<&LumpEntry> = Vec::new();
         for entry in directory {
             if entry.name == "F_START" || entry.name == "FF_START" {
                 in_flats = true;
@@ -538,8 +635,25 @@ impl DoomWadTextureManager {
             if entry.name == "F_END" || entry.name == "FF_END" {
                 break;
             }
-            if in_flats && entry.size == 4096 && (flat_layer as usize) < MAX_TEX_LAYERS
-                && file.seek(SeekFrom::Start(entry.offset)).is_ok() {
+            if in_flats && entry.size == 4096 {
+                flat_entries.push(entry);
+            }
+        }
+
+        let mut flat_layer = FLAT_LAYER_START;
+        let mut loaded = 0usize;
+        for pass_priority in [true, false] {
+            for entry in &flat_entries {
+                if (flat_layer as usize) >= MAX_TEX_LAYERS {
+                    return loaded;
+                }
+                if name_to_layer.contains_key(&entry.name) {
+                    continue;
+                }
+                if priority_flats.contains(&entry.name) != pass_priority {
+                    continue;
+                }
+                if file.seek(SeekFrom::Start(entry.offset)).is_ok() {
                     let mut raw_flat = [0u8; 4096];
                     if file.read_exact(&mut raw_flat).is_ok() {
                         let base = (flat_layer as usize) * TEX_WIDTH * TEX_HEIGHT * 4;
@@ -556,9 +670,12 @@ impl DoomWadTextureManager {
                         }
                         name_to_layer.insert(entry.name.clone(), flat_layer);
                         flat_layer += 1;
+                        loaded += 1;
                     }
                 }
+            }
         }
+        loaded
     }
 
     fn write_normalized_128(all_layers: &mut [u8], layer: usize, src_w: usize, src_h: usize, src_rgba: &[u8]) {
@@ -676,5 +793,52 @@ mod tests {
         assert!(DoomWadTextureManager::parse_pnames(&[10, 0, 0, 0]).is_empty());
         assert!(DoomWadTextureManager::parse_texture_definitions(&[]).is_empty());
         assert!(DoomWadTextureManager::parse_texture_definitions(&[5, 0, 0, 0]).is_empty());
+    }
+
+    #[test]
+    fn collect_priority_map_textures_extracts_walls_and_flats() {
+        let mut sd = [0u8; 30];
+        sd[4..12].copy_from_slice(b"STEP1\0\0\0");
+        sd[12..20].copy_from_slice(b"-\0\0\0\0\0\0\0");
+        sd[20..28].copy_from_slice(b"STARTAN2");
+
+        let mut sec = [0u8; 26];
+        sec[4..12].copy_from_slice(b"FLOOR4_8");
+        sec[12..20].copy_from_slice(b"F_SKY1\0\0");
+
+        let lumps: [(&str, &[u8]); 6] = [
+            ("E1M1", &[]),
+            ("THINGS", &[]),
+            ("LINEDEFS", &[]),
+            ("SIDEDEFS", &sd),
+            ("VERTEXES", &[]),
+            ("SECTORS", &sec),
+        ];
+        let mut wad = Vec::new();
+        wad.extend_from_slice(b"IWAD");
+        wad.extend_from_slice(&(lumps.len() as u32).to_le_bytes());
+        wad.extend_from_slice(&0u32.to_le_bytes());
+        let mut dir = Vec::new();
+        for (name, data) in &lumps {
+            let off = wad.len() as u64;
+            wad.extend_from_slice(data);
+            dir.push(LumpEntry {
+                name: (*name).to_string(),
+                offset: off,
+                size: data.len(),
+            });
+        }
+
+        let path = std::env::temp_dir().join("gaia_test_prio_tex.wad");
+        std::fs::write(&path, &wad).expect("write temp wad");
+        let mut f = File::open(&path).expect("open temp wad");
+        let (walls, flats) = DoomWadTextureManager::collect_priority_map_textures(&mut f, &dir);
+        let _ = std::fs::remove_file(&path);
+
+        assert!(walls.contains("STEP1"));
+        assert!(walls.contains("STARTAN2"));
+        assert!(!walls.contains("-"));
+        assert!(flats.contains("FLOOR4_8"));
+        assert!(!flats.contains("F_SKY1"));
     }
 }
