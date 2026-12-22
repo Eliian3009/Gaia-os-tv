@@ -434,14 +434,7 @@ where
 
     let priv_k = StaticSecret::from(cfg.private_key);
     let pub_k = PublicKey::from(cfg.peer_public_key);
-    let mut tunn = match Tunn::new(priv_k, pub_k, cfg.preshared_key, cfg.keepalive, 0, None) {
-        Ok(t) => t,
-        Err(_) => {
-            // SAFETY: tun_fd détaché par Android VpnService et fermé exactement une fois sur cette sortie.
-            unsafe { libc::close(tun_fd); }
-            return Err("Init BoringTun échouée");
-        }
-    };
+    let mut tunn = Tunn::new(priv_k, pub_k, cfg.preshared_key, cfg.keepalive, 0, None);
 
     RX_BYTES.store(0, Ordering::Relaxed);
     TX_BYTES.store(0, Ordering::Relaxed);

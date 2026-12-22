@@ -52,7 +52,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install Linux Mesa / Xvfb desktop stack
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dri libegl1-mesa mesa-utils xvfb
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libwayland-dev libxkbcommon-dev libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 mesa-utils xvfb xauth
       - name: Render 5 offscreen golden scenes (Mesa llvmpipe)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -60,7 +60,23 @@ jobs:
           MESA_GLSL_VERSION_OVERRIDE: "330"
           GAIA_FIXED_UNIX_SECS: "1774020600"
           GAIA_GOLDEN_PROCEDURAL_BG: "1"
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" cargo run --bin gaia-pc -- --golden /tmp/gaia_golden_out
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "-screen 0 1920x1080x24" cargo run --bin gaia-pc -- --golden /tmp/gaia_golden_out 2>&1 | tee /tmp/gaia_golden_render.log
+          echo "--- captures ---"
+          ls -la /tmp/gaia_golden_out || true
+          COUNT=$(ls /tmp/gaia_golden_out/*.ppm 2>/dev/null | wc -l)
+          if [ "$COUNT" -ne 5 ]; then
+            echo "::error::Rendered golden incomplete ($COUNT/5)"
+            tail -100 /tmp/gaia_golden_render.log
+            exit 1
+          fi
+          {
+            echo "### Golden render (Mesa llvmpipe)"
+            echo '```'
+            tail -60 /tmp/gaia_golden_render.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Compare against tests/golden/*.ppm
         env:
           GAIA_GOLDEN_CANDIDATE_DIR: /tmp/gaia_golden_out

@@ -5,6 +5,7 @@ resolver = "2"
 [package]
 name = "gaia"
 version = "2.3.0"
+license = "MIT"
 edition = "2021"
 
 [lib]
@@ -46,7 +47,7 @@ ndk = { version = "0.9", features = ["audio"] }
 ndk-sys = "0.5.0"
 khronos-egl = { version = "6.0", features = ["dynamic"] }
 android_logger = "0.13"
-boringtun = "0.6"
+boringtun = "0.7"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
