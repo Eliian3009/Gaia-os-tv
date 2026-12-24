@@ -596,10 +596,12 @@ pub enum HapPairStage {
 pub struct HapPairSession {
     pub stage: HapPairStage,
     pub device_id: String,
+    pub setup_pin: String,
     pub transient_mode: bool,
     pub server_sk: [u8; 32],
     pub shared_secret: Option<[u8; 32]>,
     pub session_key: Option<[u8; 32]>,
+    srp: Option<crate::airplay2_srp::SrpServerSession>,
 }
 
 impl HapPairSession {
@@ -613,11 +615,17 @@ impl HapPairSession {
         Self {
             stage: HapPairStage::Idle,
             device_id: device_id.into(),
+            setup_pin: "3939".to_string(),
             transient_mode: false,
             server_sk,
             shared_secret: None,
             session_key: None,
+            srp: None,
         }
+    }
+
+    pub fn set_setup_pin(&mut self, pin: impl Into<String>) {
+        self.setup_pin = pin.into();
     }
 
     /// Clé publique X25519 du serveur pour `Pair-Verify`.
@@ -625,7 +633,7 @@ impl HapPairSession {
         x25519_public_key(&self.server_sk)
     }
 
-    /// Traite un payload TLV8 `/pair-setup` et retourne la réponse TLV8.
+    /// Traite un payload TLV8 `/pair-setup` avec **SRP-6a RFC 5054 (3072 bits, `g = 5`)**.
     pub fn handle_pair_setup(&mut self, req_tlv: &[u8]) -> Result<Vec<u8>, &'static str> {
         let items = decode_tlv8(req_tlv)?;
         let state = find_tlv(&items, TLV_STATE)
@@ -637,21 +645,55 @@ impl HapPairSession {
         if state == 1 {
             self.stage = HapPairStage::SetupM1Received;
             self.transient_mode = (flags & 0x10) != 0;
-            let salt = gaia_core::auth_pin::random_128_bytes();
-            let pub_seed = self.server_public_key();
+            let salt_full = gaia_core::auth_pin::random_128_bytes();
+            let salt = &salt_full[..16];
+            let b_seed = gaia_core::auth_pin::sha256(&salt_full);
+            let srp = crate::airplay2_srp::SrpServerSession::new(
+                "Pair-Setup",
+                &self.setup_pin,
+                salt,
+                &b_seed,
+            );
+            let pub_b = srp.public_b_bytes().to_vec();
+            self.srp = Some(srp);
             return Ok(encode_tlv8(&[
                 (TLV_STATE, &[2]),
-                (TLV_SALT, &salt),
-                (TLV_PUBLIC_KEY, &pub_seed),
+                (TLV_SALT, salt),
+                (TLV_PUBLIC_KEY, &pub_b),
             ]));
         }
         if state == 3 && self.stage == HapPairStage::SetupM1Received {
-            self.stage = HapPairStage::SetupM3Received;
-            let proof = hmac_sha256(&self.server_sk, req_tlv);
-            return Ok(encode_tlv8(&[
-                (TLV_STATE, &[4]),
-                (TLV_PROOF, &proof),
-            ]));
+            let (Some(srp), Some(a_bytes), Some(m1_bytes)) = (
+                self.srp.as_ref(),
+                find_tlv(&items, TLV_PUBLIC_KEY),
+                find_tlv(&items, TLV_PROOF),
+            ) else {
+                return Ok(encode_tlv8(&[
+                    (TLV_STATE, &[4]),
+                    (TLV_ERROR, &[HAP_ERR_AUTHENTICATION]),
+                ]));
+            };
+            match srp.verify_client_m1(a_bytes, m1_bytes) {
+                Ok((m2, k_64)) => {
+                    let key = hkdf_sha256_32(
+                        b"Pair-Setup-Encrypt-Salt",
+                        &k_64,
+                        b"Pair-Setup-Encrypt-Info",
+                    );
+                    self.session_key = Some(key);
+                    self.stage = HapPairStage::SetupM3Received;
+                    return Ok(encode_tlv8(&[
+                        (TLV_STATE, &[4]),
+                        (TLV_PROOF, &m2),
+                    ]));
+                }
+                Err(_) => {
+                    return Ok(encode_tlv8(&[
+                        (TLV_STATE, &[4]),
+                        (TLV_ERROR, &[HAP_ERR_AUTHENTICATION]),
+                    ]));
+                }
+            }
         }
         Ok(encode_tlv8(&[
             (TLV_STATE, &[state.saturating_add(1)]),
@@ -846,12 +888,50 @@ mod tests {
     #[test]
     fn hap_pair_setup_and_encrypted_pair_verify_handshake() {
         let mut sess = HapPairSession::new("62:A9:A3:B2:64:87");
+        sess.set_setup_pin("3939");
         let m1 = encode_tlv8(&[(TLV_METHOD, &[0]), (TLV_STATE, &[1]), (TLV_FLAGS, &[0x10])]);
         let m2 = sess.handle_pair_setup(&m1).expect("m2 ok");
         let m2_items = decode_tlv8(&m2).expect("decode m2");
         assert_eq!(find_tlv(&m2_items, TLV_STATE), Some(&[2u8][..]));
         assert!(sess.transient_mode);
         assert_eq!(sess.stage, HapPairStage::SetupM1Received);
+
+        let salt = find_tlv(&m2_items, TLV_SALT).expect("salt");
+        let server_b = find_tlv(&m2_items, TLV_PUBLIC_KEY).expect("server B");
+        assert_eq!(server_b.len(), crate::airplay2_srp::SRP_MODULUS_BYTES);
+
+        // Wrong PIN rejected in M3
+        let bad = crate::airplay2_srp::SrpClientSession::compute_client_m1(
+            "Pair-Setup",
+            "1111",
+            salt,
+            server_b,
+            &[0x21u8; 32],
+        )
+        .expect("bad client");
+        let bad_m3 = encode_tlv8(&[(TLV_STATE, &[3]), (TLV_PUBLIC_KEY, &bad.a_pub), (TLV_PROOF, &bad.m1)]);
+        let bad_m4 = sess.handle_pair_setup(&bad_m3).expect("bad m4");
+        assert_eq!(
+            find_tlv(&decode_tlv8(&bad_m4).unwrap(), TLV_ERROR),
+            Some(&[HAP_ERR_AUTHENTICATION][..])
+        );
+        assert_eq!(sess.stage, HapPairStage::SetupM1Received);
+
+        // Genuine SRP-6a M3 transitions cleanly to SetupM3Received with matching M2 proof
+        let good = crate::airplay2_srp::SrpClientSession::compute_client_m1(
+            "Pair-Setup",
+            "3939",
+            salt,
+            server_b,
+            &[0x21u8; 32],
+        )
+        .expect("good client");
+        let m3 = encode_tlv8(&[(TLV_STATE, &[3]), (TLV_PUBLIC_KEY, &good.a_pub), (TLV_PROOF, &good.m1)]);
+        let m4 = sess.handle_pair_setup(&m3).expect("m4 ok");
+        let m4_items = decode_tlv8(&m4).expect("m4 dec");
+        assert_eq!(find_tlv(&m4_items, TLV_STATE), Some(&[4u8][..]));
+        assert_eq!(find_tlv(&m4_items, TLV_PROOF), Some(good.expected_m2.as_slice()));
+        assert_eq!(sess.stage, HapPairStage::SetupM3Received);
 
         // Real X25519 client keypair for Pair-Verify M1..M4
         let client_sk = [0x42u8; 32];

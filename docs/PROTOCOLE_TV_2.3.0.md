@@ -122,7 +122,17 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
 - **Cross-test Android (`voice_local.rs`) :** `get_pending_nav_cmd()` rend `cargo test --target armv7-linux-androideabi --lib --no-run` **100 % vert (`0` erreur)**, validant aussi `src/http/handlers/media.rs`.
 - **Tests & Build :** Clippy Win + NDK **`0` warning**, **`298/298`** tests Rust (`104` `gaia`, `3` golden, `3` `parser_fuzz`, `30` `gaia-audio`, `69` `gaia-companion`, `67` `gaia-core`, `22` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 694 839` octets, SHA-256 `5117d384d9a1b725a90018dc2661db6ca6f3abb52eee1047937aa4da19eeb76a`).
 
-## 13. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 13. Qualification AirPlay 2 SRP-6a 3072b (RFC 5054) & GAIA-GZDoom Étape 7 HUD 3D (2026-12-24)
+- **AirPlay 2 `Pair-Setup` SRP-6a 3072 bits (`crates/gaia-companion/src/airplay2_srp.rs` & `airplay2_hap.rs`, 0 nouvelle crate) :**
+  - **FIPS 180-4 SHA-512** (vecteur NIST `"abc"` exact) + **groupe sûr RFC 5054 3072 bits (`g = 5`)** (`p` et `(p-1)/2` premiers vérifiés).
+  - `SrpServerSession` / `SrpClientSession` : `M1` / `M2` vérifiés en temps constant (`ct_eq_64`), dérivation `HKDF-SHA-256` de la clé `Pair-Setup-Encrypt-*`, rejet d'un mauvais PIN et de `A == 0`.
+  - `handle_pair_setup` câblé sur le vrai SRP-6a (et `sha512` ajouté dans `parser_fuzz.rs`).
+- **GAIA-GZDoom Étape 7 (`src/doom_3d.rs`, `src/lib.rs`, `src/http/handlers/doom.rs`) :**
+  - `draw_3d_hud()` 0-alloc : viseur central (croix verte / point cyan / réticule ambre) + bandeau bas `SANTÉ %` (vert/ambre/rouge), `MUN.`, `KILLS`, `OBJETS`, `CARTE` et rappel touches.
+  - `GET /api/doom/status` expose désormais `"health"`, `"ammo"`, `"kills"` et `"pickups"`.
+- **Tests & Build :** Clippy Win + NDK **`0` warning**, `cargo test --target armv7-linux-androideabi --lib --no-run` **`0` erreur**, **`300/300`** tests Rust (`104` `gaia`, `3` golden, `3` `parser_fuzz`, `30` `gaia-audio`, `71` `gaia-companion`, `67` `gaia-core`, `22` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 703 127` octets, SHA-256 `1858c17c6f96fee8e21052f82d23147e90b08cb3b53d783e4d7090bda5d45be5`).
+
+## 14. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).

@@ -35,9 +35,10 @@ pub fn handle_doom_status() -> Response {
     let ext_count = mods.iter().filter(|m| m.requires_external_gzdoom()).count();
     let sfx_loaded = crate::doom_sfx::loaded_count();
     let sfx_played = crate::doom_sfx::triggered_total();
+    let (health, ammo, kills, pickups) = crate::doom_3d::stats_snapshot();
 
     let body = format!(
-        "{{\"ok\":true,\"engine\":\"GAIA-GZDoom\",\"render_mode\":{},\"render_mode_label\":\"{}\",\"fov_deg\":{},\"crosshair\":{},\"bloom_pct\":{},\"gamma_pct\":{},\"sfx_vol_pct\":{},\"freelook\":{},\"widescreen\":{},\"dyn_lights\":{},\"fog\":{},\"minimap\":{},\"active_map\":\"{}\",\"sfx_loaded\":{},\"sfx_played\":{},\"mods_total\":{},\"mods_enabled\":{},\"mods_external_gzdoom\":{}}}",
+        "{{\"ok\":true,\"engine\":\"GAIA-GZDoom\",\"render_mode\":{},\"render_mode_label\":\"{}\",\"fov_deg\":{},\"crosshair\":{},\"bloom_pct\":{},\"gamma_pct\":{},\"sfx_vol_pct\":{},\"freelook\":{},\"widescreen\":{},\"dyn_lights\":{},\"fog\":{},\"minimap\":{},\"active_map\":\"{}\",\"sfx_loaded\":{},\"sfx_played\":{},\"mods_total\":{},\"mods_enabled\":{},\"mods_external_gzdoom\":{},\"health\":{},\"ammo\":{},\"kills\":{},\"pickups\":{}}}",
         cfg.render_mode,
         doom_config::render_mode_label(cfg.render_mode),
         cfg.fov_deg,
@@ -56,6 +57,10 @@ pub fn handle_doom_status() -> Response {
         mods.len(),
         enabled_count,
         ext_count,
+        health,
+        ammo,
+        kills,
+        pickups,
     );
     Response::json_ok(body)
 }

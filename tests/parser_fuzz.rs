@@ -76,8 +76,9 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
         let _ = gaia_companion::ws_rfc6455::decode_server_frame(&bytes);
         let _ = gaia_companion::mesh_sync::decode_mesh_beacon(&bytes);
 
-        // AirPlay 2 TLV8, Pair-Setup/Verify & ChaCha20-Poly1305
+        // AirPlay 2 TLV8, Pair-Setup/Verify, ChaCha20-Poly1305 & SHA-512
         let _ = gaia_companion::airplay2_hap::decode_tlv8(&bytes);
+        let _ = gaia_companion::airplay2_srp::sha512(&bytes);
         let mut hap = gaia_companion::airplay2_hap::HapPairSession::new("00:11:22:33:44:55");
         let _ = hap.handle_pair_setup(&bytes);
         let _ = hap.handle_pair_verify(&bytes);

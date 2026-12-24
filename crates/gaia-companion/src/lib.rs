@@ -4,6 +4,7 @@
 
 pub mod airplay;
 pub mod airplay2_hap;
+pub mod airplay2_srp;
 pub mod dlna_browse;
 pub mod ha_ws;
 pub mod intent;

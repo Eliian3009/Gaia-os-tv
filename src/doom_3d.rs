@@ -734,3 +734,98 @@ impl Doom3dRenderer {
         }
     }
 }
+
+/// Dessine le HUD 3D intégré (viseur central + bandeau bas Santé/Mun./Kills/Objets/Carte) en 0-alloc.
+///
+/// # Safety
+/// Le contexte OpenGL ES 3.0 `gl` doit être courant sur le thread appelant.
+pub unsafe fn draw_3d_hud(
+    gl: &glow::Context,
+    batcher: &mut crate::renderer::ZeroAllocUiBatcher,
+    fonts: &mut crate::font_renderer::FontRenderer,
+    vp_w: f32,
+    vp_h: f32,
+) {
+    let cfg = doom_config::snapshot();
+    let (health, ammo, kills, pickups) = stats_snapshot();
+    let sx = vp_w / 1920.0;
+    let sy = vp_h / 1080.0;
+
+    gl.disable(glow::DEPTH_TEST);
+    gl.enable(glow::BLEND);
+    gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+
+    batcher.begin();
+
+    // 1. Viseur 3D central (crosshair 1=croix verte, 2=point cyan, 3=réticule ambre)
+    let cx = vp_w * 0.5;
+    let cy = vp_h * 0.5;
+    match cfg.crosshair {
+        1 => {
+            let col = [0.22, 0.96, 0.42, 0.92];
+            let arm = 10.0 * sx;
+            let gap = 4.0 * sx;
+            let th = 2.0 * sy;
+            batcher.push_px_quad(cx - gap - arm, cy - th * 0.5, arm, th, vp_w, vp_h, col);
+            batcher.push_px_quad(cx + gap, cy - th * 0.5, arm, th, vp_w, vp_h, col);
+            batcher.push_px_quad(cx - th * 0.5, cy - gap - arm, th, arm, vp_w, vp_h, col);
+            batcher.push_px_quad(cx - th * 0.5, cy + gap, th, arm, vp_w, vp_h, col);
+        }
+        2 => {
+            let s = 6.0 * sx;
+            batcher.push_px_quad(cx - s * 0.5, cy - s * 0.5, s, s, vp_w, vp_h, [0.25, 0.92, 1.0, 0.95]);
+        }
+        3 => {
+            let col = [0.98, 0.78, 0.24, 0.90];
+            let r = 14.0 * sx;
+            let th = 2.0 * sy;
+            batcher.push_px_quad(cx - r, cy - r, r * 2.0, th, vp_w, vp_h, col);
+            batcher.push_px_quad(cx - r, cy + r - th, r * 2.0, th, vp_w, vp_h, col);
+            batcher.push_px_quad(cx - r, cy - r, th, r * 2.0, vp_w, vp_h, col);
+            batcher.push_px_quad(cx + r - th, cy - r, th, r * 2.0, vp_w, vp_h, col);
+        }
+        _ => {}
+    }
+
+    // 2. Bandeau HUD bas translucide + liseré supérieur accent
+    let bar_h = 68.0 * sy;
+    let bar_y = vp_h - bar_h - 18.0 * sy;
+    let bar_x = 40.0 * sx;
+    let bar_w = vp_w - 80.0 * sx;
+    batcher.push_px_quad(bar_x, bar_y, bar_w, bar_h, vp_w, vp_h, [0.03, 0.045, 0.08, 0.80]);
+    batcher.push_px_quad(bar_x, bar_y, bar_w, 2.0 * sy, vp_w, vp_h, [0.92, 0.44, 0.22, 0.90]);
+    batcher.flush(gl);
+
+    // 3. Compteurs 0-alloc
+    let hp_col = if health >= 50 {
+        [0.34, 0.96, 0.54, 1.0]
+    } else if health >= 25 {
+        [0.98, 0.78, 0.26, 1.0]
+    } else {
+        [0.98, 0.34, 0.28, 1.0]
+    };
+    let mut b_hp = [0u8; 32];
+    let mut b_ammo = [0u8; 32];
+    let mut b_kills = [0u8; 32];
+    let mut b_pick = [0u8; 32];
+    let mut b_map = [0u8; 40];
+    let t_hp = crate::renderer::fmt_stack_str(&mut b_hp, format_args!("SANTÉ {}%", health));
+    let t_ammo = crate::renderer::fmt_stack_str(&mut b_ammo, format_args!("MUN. {}", ammo));
+    let t_kills = crate::renderer::fmt_stack_str(&mut b_kills, format_args!("KILLS {}", kills));
+    let t_pick = crate::renderer::fmt_stack_str(&mut b_pick, format_args!("OBJETS {}", pickups));
+    let t_map = crate::renderer::fmt_stack_str(&mut b_map, format_args!("CARTE : {}", cfg.active_map));
+
+    fonts.begin();
+    let ty = bar_y + 20.0 * sy;
+    fonts.queue_text(t_hp, bar_x + 28.0 * sx, ty, 24.0 * sy, vp_w, vp_h, hp_col);
+    fonts.queue_text(t_ammo, bar_x + 230.0 * sx, ty, 24.0 * sy, vp_w, vp_h, [0.98, 0.86, 0.42, 1.0]);
+    fonts.queue_text(t_kills, bar_x + 410.0 * sx, ty, 24.0 * sy, vp_w, vp_h, [0.98, 0.56, 0.36, 1.0]);
+    fonts.queue_text(t_pick, bar_x + 590.0 * sx, ty, 24.0 * sy, vp_w, vp_h, [0.48, 0.88, 1.0, 1.0]);
+    fonts.queue_text(t_map, bar_x + 810.0 * sx, ty + 2.0 * sy, 20.0 * sy, vp_w, vp_h, [0.92, 0.94, 0.98, 0.94]);
+    let hint = "[D-PAD] Bouger · [OK] Porte · [X/RT] Tir · [B] Quitter";
+    let hw = fonts.measure_text(hint, 16.0 * sy);
+    fonts.queue_text(hint, bar_x + bar_w - hw - 26.0 * sx, ty + 4.0 * sy, 16.0 * sy, vp_w, vp_h, [0.76, 0.82, 0.92, 0.88]);
+    fonts.flush(gl);
+
+    gl.enable(glow::DEPTH_TEST);
+}

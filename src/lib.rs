@@ -539,7 +539,12 @@ impl GaiaApp {
             s.set_target_fps_hw(60);
             let t_now = self.start_time.elapsed().as_secs_f32();
             // SAFETY: contexte GLES 3.2 courant sur le thread principal Android ; handles créés dans init_gl.
-            unsafe { s.doom_fps.draw_frame(&s.gl, t_now, Some(s.hd_tex), s.wad_tex); }
+            unsafe {
+                s.doom_fps.draw_frame(&s.gl, t_now, Some(s.hd_tex), s.wad_tex);
+                if gaia_retro::doom_config::get_render_mode() == gaia_retro::doom_config::RENDER_MODE_3D_HARDWARE {
+                    crate::doom_3d::draw_3d_hud(&s.gl, &mut s.ui_batcher, &mut s.fonts, 1920.0, 1080.0);
+                }
+            }
             let _ = s.egl.swap_buffers(s.egl_display, s.egl_surface);
             vsync_choreographer::post_next_frame();
             return;
