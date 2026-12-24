@@ -69,6 +69,27 @@ pub struct Doom3dEntity {
     pub kind: EntityKind,
     pub phase: f32,
     pub collected: bool,
+    pub hp: i32,
+    pub hit_flash: f32,
+}
+
+impl Doom3dEntity {
+    #[inline]
+    pub fn initial_hp(kind: EntityKind) -> i32 {
+        match kind {
+            EntityKind::Enemy => 30,
+            EntityKind::Barrel => 20,
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HitscanResult {
+    pub hit_idx: usize,
+    pub kind: EntityKind,
+    pub destroyed: bool,
+    pub splash_kills: u32,
 }
 
 /// Classifie un Thing ID Doom / Freedoom en `(kind, largeur_m, hauteur_m, couleur_rgb)`.
@@ -163,6 +184,8 @@ pub fn parse_things_lump_bytes(
             kind,
             phase: (i as f32) * 1.13,
             collected: false,
+            hp: Doom3dEntity::initial_hp(kind),
+            hit_flash: 0.0,
         });
     }
     out
@@ -240,102 +263,121 @@ pub fn load_wad_entities_for_map(
 
 /// 10 entités procédurales pour l'arène `HANGAR_3D` de repli (4 torches, 2 barils, 3 pickups, 1 gardien).
 pub fn build_procedural_hangar_entities() -> Vec<Doom3dEntity> {
+    let mk = |pos, width, height, color, kind: EntityKind, phase| Doom3dEntity {
+        pos,
+        width,
+        height,
+        color,
+        kind,
+        phase,
+        collected: false,
+        hp: Doom3dEntity::initial_hp(kind),
+        hit_flash: 0.0,
+    };
     vec![
         // 4 torches aux coins
-        Doom3dEntity {
-            pos: [-6.5, 0.0, -6.5],
-            width: 0.56,
-            height: 1.95,
-            color: [1.0, 0.34, 0.14],
-            kind: EntityKind::Torch,
-            phase: 0.0,
-            collected: false,
-        },
-        Doom3dEntity {
-            pos: [6.5, 0.0, -6.5],
-            width: 0.56,
-            height: 1.95,
-            color: [0.22, 0.64, 1.0],
-            kind: EntityKind::Torch,
-            phase: 1.3,
-            collected: false,
-        },
-        Doom3dEntity {
-            pos: [-6.5, 0.0, 6.5],
-            width: 0.56,
-            height: 1.95,
-            color: [1.0, 0.72, 0.24],
-            kind: EntityKind::Torch,
-            phase: 2.6,
-            collected: false,
-        },
-        Doom3dEntity {
-            pos: [6.5, 0.0, 6.5],
-            width: 0.56,
-            height: 1.95,
-            color: [0.20, 0.96, 0.38],
-            kind: EntityKind::Torch,
-            phase: 3.9,
-            collected: false,
-        },
+        mk([-6.5, 0.0, -6.5], 0.56, 1.95, [1.0, 0.34, 0.14], EntityKind::Torch, 0.0),
+        mk([6.5, 0.0, -6.5], 0.56, 1.95, [0.22, 0.64, 1.0], EntityKind::Torch, 1.3),
+        mk([-6.5, 0.0, 6.5], 0.56, 1.95, [1.0, 0.72, 0.24], EntityKind::Torch, 2.6),
+        mk([6.5, 0.0, 6.5], 0.56, 1.95, [0.20, 0.96, 0.38], EntityKind::Torch, 3.9),
         // 2 barils nukage près du bassin central
-        Doom3dEntity {
-            pos: [-3.8, 0.0, -0.8],
-            width: 0.68,
-            height: 1.08,
-            color: [0.22, 0.94, 0.30],
-            kind: EntityKind::Barrel,
-            phase: 0.5,
-            collected: false,
-        },
-        Doom3dEntity {
-            pos: [3.8, 0.0, 0.9],
-            width: 0.68,
-            height: 1.08,
-            color: [0.22, 0.94, 0.30],
-            kind: EntityKind::Barrel,
-            phase: 1.9,
-            collected: false,
-        },
+        mk([-3.8, 0.0, -0.8], 0.68, 1.08, [0.22, 0.94, 0.30], EntityKind::Barrel, 0.5),
+        mk([3.8, 0.0, 0.9], 0.68, 1.08, [0.22, 0.94, 0.30], EntityKind::Barrel, 1.9),
         // 3 pickups (medkit, munitions, clé bleue)
-        Doom3dEntity {
-            pos: [-2.4, 0.08, 4.6],
-            width: 0.64,
-            height: 0.58,
-            color: [0.96, 0.98, 1.0],
-            kind: EntityKind::PickupHealth,
-            phase: 0.2,
-            collected: false,
-        },
-        Doom3dEntity {
-            pos: [2.4, 0.08, 4.6],
-            width: 0.68,
-            height: 0.52,
-            color: [0.94, 0.78, 0.26],
-            kind: EntityKind::PickupAmmo,
-            phase: 1.4,
-            collected: false,
-        },
-        Doom3dEntity {
-            pos: [0.0, 0.08, -4.8],
-            width: 0.52,
-            height: 0.56,
-            color: [0.22, 0.68, 1.0],
-            kind: EntityKind::PickupKey,
-            phase: 2.7,
-            collected: false,
-        },
+        mk([-2.4, 0.08, 4.6], 0.64, 0.58, [0.96, 0.98, 1.0], EntityKind::PickupHealth, 0.2),
+        mk([2.4, 0.08, 4.6], 0.68, 0.52, [0.94, 0.78, 0.26], EntityKind::PickupAmmo, 1.4),
+        mk([0.0, 0.08, -4.8], 0.52, 0.56, [0.22, 0.68, 1.0], EntityKind::PickupKey, 2.7),
         // 1 ennemi gardien au fond de la salle
-        Doom3dEntity {
-            pos: [0.0, 0.0, -7.8],
-            width: 1.35,
-            height: 2.05,
-            color: [0.92, 0.26, 0.20],
-            kind: EntityKind::Enemy,
-            phase: 0.8,
-            collected: false,
-        },
+        mk([0.0, 0.0, -7.8], 1.35, 2.05, [0.92, 0.26, 0.20], EntityKind::Enemy, 0.8),
     ]
+}
+
+/// Tire un rayon hitscan horizontal dans l'axe de visée `cam_yaw`.
+/// Touche l'ennemi ou baril le plus proche ; un baril détruit déclenche un splash de 40 dégâts (<= 4,2 m).
+pub fn fire_hitscan_3d(
+    entities: &mut [Doom3dEntity],
+    cam_pos: [f32; 3],
+    cam_yaw: f32,
+    damage: i32,
+) -> Option<HitscanResult> {
+    let fx = cam_yaw.cos();
+    let fz = cam_yaw.sin();
+    let mut best: Option<(f32, usize)> = None;
+
+    for (i, e) in entities.iter().enumerate() {
+        if e.collected || !matches!(e.kind, EntityKind::Enemy | EntityKind::Barrel) {
+            continue;
+        }
+        let dx = e.pos[0] - cam_pos[0];
+        let dz = e.pos[2] - cam_pos[2];
+        let fwd = dx * fx + dz * fz;
+        if !(0.2..=28.0).contains(&fwd) {
+            continue;
+        }
+        let lat = (-dx * fz + dz * fx).abs();
+        if lat <= e.width * 0.55 && best.is_none_or(|(bd, _)| fwd < bd) {
+            best = Some((fwd, i));
+        }
+    }
+
+    let (_, hit_idx) = best?;
+    let hit_kind = entities[hit_idx].kind;
+    entities[hit_idx].hp -= damage;
+    entities[hit_idx].hit_flash = 1.0;
+
+    let mut destroyed = false;
+    let mut splash_kills = 0u32;
+    if entities[hit_idx].hp <= 0 {
+        entities[hit_idx].collected = true;
+        destroyed = true;
+        if hit_kind == EntityKind::Barrel {
+            // Réaction en chaîne bornée (file locale, max 16 explosions).
+            let mut queue = vec![entities[hit_idx].pos];
+            let mut blasts = 0usize;
+            while let Some(origin) = queue.pop() {
+                if blasts >= 16 {
+                    break;
+                }
+                blasts += 1;
+                for other in entities.iter_mut() {
+                    if other.collected || !matches!(other.kind, EntityKind::Enemy | EntityKind::Barrel) {
+                        continue;
+                    }
+                    let dx = other.pos[0] - origin[0];
+                    let dz = other.pos[2] - origin[2];
+                    if dx * dx + dz * dz <= 4.2 * 4.2 {
+                        other.hp -= 40;
+                        other.hit_flash = 1.0;
+                        if other.hp <= 0 {
+                            other.collected = true;
+                            if other.kind == EntityKind::Enemy {
+                                splash_kills = splash_kills.saturating_add(1);
+                            } else {
+                                queue.push(other.pos);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Some(HitscanResult {
+        hit_idx,
+        kind: hit_kind,
+        destroyed,
+        splash_kills,
+    })
+}
+
+/// Fait décroître l'éclair blanc d'impact `hit_flash` sur chaque entité active.
+pub fn step_entity_feedback(entities: &mut [Doom3dEntity], dt: f32) {
+    let decay = dt.max(0.0) * 5.0;
+    for e in entities.iter_mut() {
+        if e.hit_flash > 0.0 {
+            e.hit_flash = (e.hit_flash - decay).max(0.0);
+        }
+    }
 }
 
 /// Construit les quads billboards cylindriques triés back-to-front dans des tampons réutilisés.
@@ -390,7 +432,10 @@ pub fn build_billboard_vertices(
         let y0 = e.pos[1] + bob;
         let y1 = y0 + e.height;
         let kind_f = e.kind.shader_kind_id();
-        let [r, g, b] = e.color;
+        let hf = e.hit_flash.clamp(0.0, 1.0);
+        let r = e.color[0] + (1.0 - e.color[0]) * hf;
+        let g = e.color[1] + (0.92 - e.color[1]) * hf;
+        let b = e.color[2] + (0.78 - e.color[2]) * hf;
         let ph = e.phase;
 
         // Triangle 1
@@ -497,6 +542,8 @@ mod tests {
             kind: EntityKind::Enemy,
             phase: 0.0,
             collected: false,
+            hp: 30,
+            hit_flash: 0.0,
         });
 
         let mut verts = Vec::new();
@@ -508,5 +555,80 @@ mod tests {
         for w in order.windows(2) {
             assert!(w[0].0 >= w[1].0);
         }
+    }
+
+    #[test]
+    fn hitscan_hits_nearest_enemy_misses_off_axis_and_barrel_splashes() {
+        let mut ents = vec![
+            Doom3dEntity {
+                pos: [6.0, 0.0, 0.0],
+                width: 1.0,
+                height: 1.8,
+                color: [1.0, 0.2, 0.2],
+                kind: EntityKind::Enemy,
+                phase: 0.0,
+                collected: false,
+                hp: 30,
+                hit_flash: 0.0,
+            },
+            Doom3dEntity {
+                pos: [6.0, 0.0, 5.0], // off-axis
+                width: 1.0,
+                height: 1.8,
+                color: [1.0, 0.2, 0.2],
+                kind: EntityKind::Enemy,
+                phase: 0.0,
+                collected: false,
+                hp: 30,
+                hit_flash: 0.0,
+            },
+            Doom3dEntity {
+                pos: [12.0, 0.0, 0.0],
+                width: 0.7,
+                height: 1.0,
+                color: [0.2, 0.9, 0.3],
+                kind: EntityKind::Barrel,
+                phase: 0.0,
+                collected: false,
+                hp: 20,
+                hit_flash: 0.0,
+            },
+            Doom3dEntity {
+                pos: [14.0, 0.0, 0.8], // near barrel (splash radius 4.2m)
+                width: 1.0,
+                height: 1.8,
+                color: [1.0, 0.2, 0.2],
+                kind: EntityKind::Enemy,
+                phase: 0.0,
+                collected: false,
+                hp: 30,
+                hit_flash: 0.0,
+            },
+        ];
+
+        // Misses when aiming sideways
+        assert!(fire_hitscan_3d(&mut ents, [0.0, 1.3, 0.0], std::f32::consts::FRAC_PI_2, 15).is_none());
+
+        // Hits nearest enemy along +X (yaw = 0)
+        let r1 = fire_hitscan_3d(&mut ents, [0.0, 1.3, 0.0], 0.0, 15).expect("hit enemy");
+        assert_eq!(r1.hit_idx, 0);
+        assert!(!r1.destroyed);
+        assert!(ents[0].hit_flash > 0.9);
+        step_entity_feedback(&mut ents, 0.1);
+        assert!(ents[0].hit_flash < 0.6);
+
+        // Second shot destroys enemy 0
+        let r2 = fire_hitscan_3d(&mut ents, [0.0, 1.3, 0.0], 0.0, 15).expect("kill enemy");
+        assert!(r2.destroyed);
+        assert!(ents[0].collected);
+
+        // Third shot explodes barrel 2 and splash-kills enemy 3
+        let r3 = fire_hitscan_3d(&mut ents, [0.0, 1.3, 0.0], 0.0, 20).expect("explode barrel");
+        assert_eq!(r3.hit_idx, 2);
+        assert_eq!(r3.kind, EntityKind::Barrel);
+        assert!(r3.destroyed);
+        assert_eq!(r3.splash_kills, 1);
+        assert!(ents[3].collected);
+        assert!(!ents[1].collected); // off-axis untouched
     }
 }

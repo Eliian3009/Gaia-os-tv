@@ -111,7 +111,18 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
 - **Tests & Build :** Clippy Win + NDK **`0` warning**, **`294/294`** tests Rust (`104` `gaia`, `3` golden, `3` `parser_fuzz` couvrant désormais aussi NetStream binaire/texte, `30` `gaia-audio`, `66` `gaia-companion`, `67` `gaia-core`, `21` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 693 023` octets, SHA-256 `43fb29859064bac305cd4ecb3a47996ffdc286cb8d10c0bc1a6df4e796856e3c`) installé sur TV (`adb install -r` → `Success`).
 - **Note honnête TV live :** **SmartTube** (`org.smarttube.stable/...PlaybackActivity`) étant resté actif au premier plan, GAIA n'a pas été relancé (`:8080` injoignable en arrière-plan) pour ne pas interrompre la lecture.
 
-## 12. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 12. Qualification AirPlay 2 HAP Crypto RFC (Lot 15.3), GAIA-GZDoom Étape 6 & Cross-test Android (2026-12-24)
+- **AirPlay 2 / HAP Crypto pure Rust (`crates/gaia-companion/src/airplay2_hap.rs`, 0 nouvelle crate) :**
+  - **RFC 5869** HMAC-SHA-256 & HKDF-SHA-256 (Test Case 1 exact).
+  - **RFC 7748** X25519 échelle de Montgomery temps constant (vecteurs §6.1 Alice/Bob exacts + rejet point tout-zéro).
+  - **RFC 8439** ChaCha20-Poly1305 AEAD (vecteurs §2.8.2 exacts + rejet 1 bit altéré ; underflow debug `wrapping_sub` détecté et corrigé par `parser_fuzz.rs`).
+  - `HapPairSession::handle_pair_verify` : chiffrement/authentification M1–M4 réels avec nonces `\0\0\0\0PV-Msg02` / `\0\0\0\0PV-Msg03` et rejet `HAP_ERR_AUTHENTICATION` sur M3 falsifié.
+- **GAIA-GZDoom Étape 6 (`wad_entities.rs`, `doom_3d.rs`, `app_input.rs`) :**
+  - Tir hitscan 3D (`fire_hitscan_3d`), flash d'impact `hit_flash`, explosion de barils nukage avec splash `<= 4,2 m` (réaction en chaîne bornée `max 16`), compteurs atomiques `health`/`ammo`/`kills`/`pickups`, SFX `DSPISTOL`/`DSBAREXP`/`DSPODTH1`/`DSPOPAIN`.
+- **Cross-test Android (`voice_local.rs`) :** `get_pending_nav_cmd()` rend `cargo test --target armv7-linux-androideabi --lib --no-run` **100 % vert (`0` erreur)**, validant aussi `src/http/handlers/media.rs`.
+- **Tests & Build :** Clippy Win + NDK **`0` warning**, **`298/298`** tests Rust (`104` `gaia`, `3` golden, `3` `parser_fuzz`, `30` `gaia-audio`, `69` `gaia-companion`, `67` `gaia-core`, `22` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 694 839` octets, SHA-256 `5117d384d9a1b725a90018dc2661db6ca6f3abb52eee1047937aa4da19eeb76a`).
+
+## 13. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).

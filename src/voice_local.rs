@@ -18,6 +18,19 @@ fn set_pending_nav_cmd(cmd: u32) {
     HOST_PENDING_CMD.store(cmd, Ordering::Relaxed);
 }
 
+#[cfg(test)]
+#[inline]
+fn get_pending_nav_cmd() -> u32 {
+    #[cfg(target_os = "android")]
+    {
+        crate::REMOTE_PENDING_CMD.load(Ordering::Relaxed)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        HOST_PENDING_CMD.load(Ordering::Relaxed)
+    }
+}
+
 static VOICE_TOTAL_QUERIES: AtomicU64 = AtomicU64::new(0);
 static VOICE_LAST_LATENCY_US: AtomicU64 = AtomicU64::new(0);
 
@@ -200,22 +213,22 @@ mod tests {
         let r_globe = execute_local_voice_query("globe");
         assert!(r_globe.ok);
         assert_eq!(r_globe.action, "nav:globe");
-        assert_eq!(HOST_PENDING_CMD.load(Ordering::Relaxed), 24);
+        assert_eq!(get_pending_nav_cmd(), 24);
 
         let r_solar = execute_local_voice_query("système solaire");
         assert!(r_solar.ok);
         assert_eq!(r_solar.action, "nav:solar");
-        assert_eq!(HOST_PENDING_CMD.load(Ordering::Relaxed), 31);
+        assert_eq!(get_pending_nav_cmd(), 31);
 
         let r_chalk = execute_local_voice_query("ardoise");
         assert!(r_chalk.ok);
         assert_eq!(r_chalk.action, "nav:chalk");
-        assert_eq!(HOST_PENDING_CMD.load(Ordering::Relaxed), 17);
+        assert_eq!(get_pending_nav_cmd(), 17);
 
         let r_dlna = execute_local_voice_query("ouvre dlna");
         assert!(r_dlna.ok);
         assert_eq!(r_dlna.action, "nav:dlna");
-        assert_eq!(HOST_PENDING_CMD.load(Ordering::Relaxed), 38);
+        assert_eq!(get_pending_nav_cmd(), 38);
 
         let r_sleep = execute_local_voice_query("veille 30 min");
         assert!(r_sleep.ok);

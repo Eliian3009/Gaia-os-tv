@@ -76,8 +76,17 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
         let _ = gaia_companion::ws_rfc6455::decode_server_frame(&bytes);
         let _ = gaia_companion::mesh_sync::decode_mesh_beacon(&bytes);
 
-        // AirPlay 2 TLV8
+        // AirPlay 2 TLV8, Pair-Setup/Verify & ChaCha20-Poly1305
         let _ = gaia_companion::airplay2_hap::decode_tlv8(&bytes);
+        let mut hap = gaia_companion::airplay2_hap::HapPairSession::new("00:11:22:33:44:55");
+        let _ = hap.handle_pair_setup(&bytes);
+        let _ = hap.handle_pair_verify(&bytes);
+        let _ = gaia_companion::airplay2_hap::chacha20_poly1305_open(
+            &[0x11u8; 32],
+            &gaia_companion::airplay2_hap::HAP_NONCE_PV_M3,
+            b"",
+            &bytes,
+        );
 
         // DOOM WAD binary validator & THINGS entities lump parser
         let _ = gaia::wad_textures::validate_wad_bytes(&bytes);

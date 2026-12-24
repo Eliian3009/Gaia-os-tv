@@ -582,7 +582,10 @@ impl GaiaApp {
                     crate::doom_3d::trigger_use_3d();
                     doom_fps::pulse_use();
                 }
-                100 | 105 => doom_fps::pulse_fire(),
+                100 | 105 => {
+                    crate::doom_3d::trigger_fire_3d();
+                    doom_fps::pulse_fire();
+                }
                 166 => crate::doom_3d::pulse_input_bit(crate::doom_3d::BIT_LOOK_UP, 10),
                 167 => crate::doom_3d::pulse_input_bit(crate::doom_3d::BIT_LOOK_DOWN, 10),
                 82 | 106 => {

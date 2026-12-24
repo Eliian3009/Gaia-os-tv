@@ -24,9 +24,28 @@ static INPUT_BITS: AtomicU32 = AtomicU32::new(0);
 static PULSE_FRAMES: [AtomicU32; 9] = [const { AtomicU32::new(0) }; 9];
 static MUZZLE_FLASH_TICKS: AtomicU32 = AtomicU32::new(0);
 static USE_REQUESTED: AtomicBool = AtomicBool::new(false);
+static FIRE_REQUESTED: AtomicBool = AtomicBool::new(false);
+static STAT_HEALTH: AtomicU32 = AtomicU32::new(100);
+static STAT_AMMO: AtomicU32 = AtomicU32::new(50);
+static STAT_KILLS: AtomicU32 = AtomicU32::new(0);
+static STAT_PICKUPS: AtomicU32 = AtomicU32::new(0);
 
 pub fn trigger_use_3d() {
     USE_REQUESTED.store(true, Ordering::Relaxed);
+}
+
+pub fn trigger_fire_3d() {
+    FIRE_REQUESTED.store(true, Ordering::Relaxed);
+    trigger_muzzle_flash();
+}
+
+pub fn stats_snapshot() -> (i32, i32, u32, u32) {
+    (
+        STAT_HEALTH.load(Ordering::Relaxed) as i32,
+        STAT_AMMO.load(Ordering::Relaxed) as i32,
+        STAT_KILLS.load(Ordering::Relaxed),
+        STAT_PICKUPS.load(Ordering::Relaxed),
+    )
 }
 
 pub const BIT_FWD: u32 = 1 << 0;
@@ -142,6 +161,9 @@ pub struct Doom3dRenderer {
     sprite_order: Vec<(f32, usize)>,
     pickup_count: u32,
     doors_opened: u32,
+    health: i32,
+    ammo: i32,
+    kills: u32,
     map: Doom3dMap,
     loaded_wad: Option<String>,
     cam_pos: [f32; 3],
@@ -274,6 +296,9 @@ impl Doom3dRenderer {
             sprite_order: Vec::with_capacity(64),
             pickup_count: 0,
             doors_opened: 0,
+            health: 100,
+            ammo: 50,
+            kills: 0,
             map,
             loaded_wad: None,
             cam_pos,
@@ -337,6 +362,13 @@ impl Doom3dRenderer {
                         self.entities = entities;
                         self.pickup_count = 0;
                         self.doors_opened = 0;
+                        self.health = 100;
+                        self.ammo = 50;
+                        self.kills = 0;
+                        STAT_HEALTH.store(100, Ordering::Relaxed);
+                        STAT_AMMO.store(50, Ordering::Relaxed);
+                        STAT_KILLS.store(0, Ordering::Relaxed);
+                        STAT_PICKUPS.store(0, Ordering::Relaxed);
                         self.loaded_wad = Some(wp.to_string());
                     }
                     Err(e) => {
@@ -346,6 +378,9 @@ impl Doom3dRenderer {
                             self.entities = wad_entities::build_procedural_hangar_entities();
                             self.pickup_count = 0;
                             self.doors_opened = 0;
+                            self.health = 100;
+                            self.ammo = 50;
+                            self.kills = 0;
                             self.cam_pos = self.map.spawn_pos;
                             self.cam_yaw = self.map.spawn_yaw;
                         }
@@ -438,14 +473,59 @@ impl Doom3dRenderer {
                 if dx * dx + dz * dz < 0.95 * 0.95 {
                     ent.collected = true;
                     self.pickup_count = self.pickup_count.saturating_add(1);
+                    match ent.kind {
+                        wad_entities::EntityKind::PickupHealth | wad_entities::EntityKind::PickupArmor => {
+                            self.health = (self.health + 25).min(200);
+                        }
+                        wad_entities::EntityKind::PickupAmmo | wad_entities::EntityKind::PickupWeapon => {
+                            self.ammo = (self.ammo + 12).min(200);
+                        }
+                        _ => {}
+                    }
+                    STAT_HEALTH.store(self.health.max(0) as u32, Ordering::Relaxed);
+                    STAT_AMMO.store(self.ammo.max(0) as u32, Ordering::Relaxed);
+                    STAT_PICKUPS.store(self.pickup_count, Ordering::Relaxed);
                     let _ = crate::doom_sfx::play("DSITEMUP", 0.70);
                     crate::notif_toast::push(
-                        &format!("[GZDoom] Objet récupéré ({})", self.pickup_count),
+                        &format!("[GZDoom] Santé {} · Mun. {} ({})", self.health, self.ammo, self.pickup_count),
                         crate::notif_toast::NotifKind::Success,
                     );
                 }
             }
         }
+        // Tir hitscan 3D (ennemis & barils explosifs avec splash)
+        if FIRE_REQUESTED.swap(false, Ordering::Relaxed) {
+            if self.ammo > 0 {
+                self.ammo -= 1;
+                STAT_AMMO.store(self.ammo.max(0) as u32, Ordering::Relaxed);
+                let _ = crate::doom_sfx::play("DSPISTOL", 0.80);
+                if let Some(res) = wad_entities::fire_hitscan_3d(&mut self.entities, self.cam_pos, self.cam_yaw, 15) {
+                    if res.destroyed {
+                        if res.kind == wad_entities::EntityKind::Barrel {
+                            let _ = crate::doom_sfx::play("DSBAREXP", 0.90);
+                            self.kills = self.kills.saturating_add(res.splash_kills);
+                            crate::notif_toast::push(
+                                &format!("[GZDoom] Baril explosé ! +{} kill(s)", res.splash_kills),
+                                crate::notif_toast::NotifKind::Success,
+                            );
+                        } else {
+                            self.kills = self.kills.saturating_add(1);
+                            let _ = crate::doom_sfx::play("DSPODTH1", 0.80);
+                            crate::notif_toast::push(
+                                &format!("[GZDoom] Ennemi vaincu ({})", self.kills),
+                                crate::notif_toast::NotifKind::Success,
+                            );
+                        }
+                        STAT_KILLS.store(self.kills, Ordering::Relaxed);
+                    } else {
+                        let _ = crate::doom_sfx::play("DSPOPAIN", 0.65);
+                    }
+                }
+            } else {
+                crate::notif_toast::push("[GZDoom] Munitions vides", crate::notif_toast::NotifKind::Warning);
+            }
+        }
+        wad_entities::step_entity_feedback(&mut self.entities, dt);
         // Interaction porte USE en 3D (ouvre le linedef porte bloquant le plus proche <= 3.0 m)
         if USE_REQUESTED.swap(false, Ordering::Relaxed) {
             let mut best: Option<(f32, usize)> = None;
