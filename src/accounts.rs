@@ -140,7 +140,14 @@ pub fn summary_label() -> String {
     with_accounts(|list| {
         let active: Vec<&AccountEntry> = list.iter().filter(|a| a.enabled).collect();
         match active.len() {
-            0 => crate::city_config::get().email().to_string(),
+            0 => {
+                let mail = crate::city_config::get().email().trim().to_string();
+                if mail.is_empty() || mail == crate::city_config::DEFAULT_EMAIL {
+                    "Agenda local".to_string()
+                } else {
+                    mail
+                }
+            }
             1 => active[0].email.clone(),
             n => format!("{} ({} comptes)", active[0].email, n),
         }
@@ -249,5 +256,11 @@ mod tests {
         let masked = mask_url("https://calendar.google.com/calendar/ical/secret-token-123/basic.ics");
         assert_eq!(masked, "https://calendar.google.com/***");
         assert!(!masked.contains("secret-token"));
+    }
+
+    #[test]
+    fn summary_label_hides_default_placeholder_email() {
+        let lbl = summary_label();
+        assert_ne!(lbl, crate::city_config::DEFAULT_EMAIL);
     }
 }

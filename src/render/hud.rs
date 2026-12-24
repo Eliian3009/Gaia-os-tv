@@ -15,6 +15,58 @@ use crate::render::modals::{
 };
 use crate::renderer::{fmt_stack_str, LiveHomePipeline, StackBuf, ZeroAllocUiBatcher};
 
+pub(crate) fn format_recent_target_label(kind: &str, target: &str) -> String {
+    let first_part = target.split(',').next().unwrap_or(target);
+    let k = kind.trim().to_ascii_lowercase();
+    if k == "wad" {
+        let file = first_part.rsplit(['/', '\\', ':']).next().unwrap_or(first_part);
+        let stem = file.split('.').next().unwrap_or(file).to_ascii_lowercase();
+        let nice = match stem.as_str() {
+            "freedoom1" | "freedoom2" | "freedoom" => "Freedoom".to_string(),
+            "doom" | "doom1" | "doom2" => "DOOM".to_string(),
+            other => {
+                let mut cs = other.chars();
+                match cs.next() {
+                    Some(c) => format!("{}{}", c.to_ascii_uppercase(), cs.as_str()),
+                    None => "DOOM".to_string(),
+                }
+            }
+        };
+        return format!("Jeu : {}", nice);
+    }
+    if k == "hdmi" {
+        let port = first_part
+            .trim()
+            .to_ascii_uppercase()
+            .replace("HDMI", "HDMI ");
+        return format!("Source : {}", port.replace("  ", " ").trim());
+    }
+    let raw_lbl = first_part.rsplit(['/', ':']).next().unwrap_or(first_part);
+    let lower = raw_lbl.to_ascii_lowercase();
+    let nice = if lower.contains("smarttube") {
+        "SmartTube"
+    } else if lower.contains("netflix") {
+        "Netflix"
+    } else if lower.contains("youtube") {
+        "YouTube"
+    } else if lower.contains("vlc") {
+        "VLC"
+    } else if lower.contains("kodi") {
+        "Kodi"
+    } else if lower.contains("jellyfin") {
+        "Jellyfin"
+    } else if lower.contains("plex") {
+        "Plex"
+    } else if lower.contains("prime") {
+        "Prime"
+    } else if lower.contains("retroarch") {
+        "RetroArch"
+    } else {
+        raw_lbl.split('.').nth(1).unwrap_or(raw_lbl)
+    };
+    format!("Reprendre : {}", nice)
+}
+
 pub unsafe fn render_live_home_ui(
 
     gl: &glow::Context,
@@ -659,23 +711,11 @@ pub unsafe fn render_live_home_ui(
     let badges_x = (1464.0 * sx - mw).max(1320.0 * sx);
     let badges_left = if mtxt.is_empty() { 1464.0 * sx } else { badges_x - 14.0 * sx };
 
-    let mut rbuf = StackBuf::<32>::new();
+    let mut rbuf = StackBuf::<40>::new();
     if let Some((kind, target)) = crate::gaia_persist::load_last_target() {
-        let first_part = target.split(',').next().unwrap_or(&target);
-        let raw_lbl = first_part.rsplit(['/', ':']).next().unwrap_or(first_part);
-        let nice = if raw_lbl.contains("smarttube") {
-            "SmartTube"
-        } else if raw_lbl.contains("netflix") {
-            "Netflix"
-        } else if raw_lbl.contains("youtube") {
-            "YouTube"
-        } else if raw_lbl.contains("vlc") {
-            "VLC"
-        } else {
-            raw_lbl.split('.').nth(1).unwrap_or(raw_lbl)
-        };
+        let lbl = format_recent_target_label(&kind, &target);
         use core::fmt::Write;
-        let _ = write!(rbuf, "> {}: {:.14}", kind, nice);
+        let _ = write!(rbuf, "{}", lbl);
     }
     let rtxt = rbuf.as_str();
     let rw = if rtxt.is_empty() { 0.0 } else { fonts.measure_text(rtxt, 12.5 * sy) };
@@ -871,21 +911,33 @@ pub unsafe fn render_live_home_ui(
         let email_w = fonts.measure_text(email_txt, 14.0 * sy);
         fonts.queue_text(email_txt, x0 + (r.w - 20.0) * sx - email_w, y0 + 323.0 * sy, 14.0 * sy, vp_w, vp_h, [0.85, 0.89, 0.96, 0.92]);
 
-        for (row, &(date_str, time_str, title_str, loc_str)) in upcoming.iter().take(4).enumerate() {
-            let ry = y0 + (354.0 + (row as f32) * 62.0) * sy;
+        if upcoming.is_empty() {
+            fonts.queue_text(
+                "Aucun rendez-vous à venir",
+                rdv_x0 + 10.0 * sx,
+                y0 + 362.0 * sy,
+                15.5 * sy,
+                vp_w,
+                vp_h,
+                [0.72, 0.78, 0.88, 0.86],
+            );
+        } else {
+            for (row, &(date_str, time_str, title_str, loc_str)) in upcoming.iter().take(4).enumerate() {
+                let ry = y0 + (354.0 + (row as f32) * 62.0) * sy;
 
-            let d_end = fonts.queue_text(date_str, rdv_x0 + 10.0 * sx, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.99]);
-            let tm_end = if !time_str.is_empty() {
-                let p_end = fonts.queue_text(" · ", d_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [0.84, 0.88, 0.96, 0.85]);
-                fonts.queue_text(time_str, p_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.99])
-            } else {
-                d_end
-            };
-            let sep_end = fonts.queue_text(" — ", tm_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.90]);
-            let shown_title = if mprefs_cal.calendar_private_mode { "Événement privé" } else { title_str };
-            let shown_loc = if mprefs_cal.calendar_private_mode { "••••" } else { loc_str };
-            fonts.queue_text(shown_title, sep_end, ry + 6.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
-            fonts.queue_text(shown_loc, rdv_x0 + 10.0 * sx, ry + 31.0 * sy, 13.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.95]);
+                let d_end = fonts.queue_text(date_str, rdv_x0 + 10.0 * sx, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [1.0, 0.88, 0.55, 0.99]);
+                let tm_end = if !time_str.is_empty() {
+                    let p_end = fonts.queue_text(" · ", d_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [0.84, 0.88, 0.96, 0.85]);
+                    fonts.queue_text(time_str, p_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [1.0, 0.92, 0.65, 0.99])
+                } else {
+                    d_end
+                };
+                let sep_end = fonts.queue_text(" — ", tm_end, ry + 6.0 * sy, 15.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.90]);
+                let shown_title = if mprefs_cal.calendar_private_mode { "Événement privé" } else { title_str };
+                let shown_loc = if mprefs_cal.calendar_private_mode { "••••" } else { loc_str };
+                fonts.queue_text(shown_title, sep_end, ry + 6.0 * sy, 16.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.99]);
+                fonts.queue_text(shown_loc, rdv_x0 + 10.0 * sx, ry + 31.0 * sy, 13.5 * sy, vp_w, vp_h, [0.88, 0.92, 0.98, 0.95]);
+            }
         }
     }
 
@@ -1127,4 +1179,20 @@ pub unsafe fn render_live_home_ui(
     render_onboarding_overlay(gl, pipe, batcher, fonts, vp_w, vp_h, sx, sy, t);
     gl.disable(glow::DEPTH_TEST);
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_recent_target_labels_cleanly_without_raw_wad_or_prefix() {
+        assert_eq!(
+            format_recent_target_label("wad", "/sdcard/Android/data/org.gaiatv.gaia/files/wads/freedoom1.wad"),
+            "Jeu : Freedoom"
+        );
+        assert_eq!(format_recent_target_label("app", "com.netflix.ninja"), "Reprendre : Netflix");
+        assert_eq!(format_recent_target_label("hdmi", "HDMI2"), "Source : HDMI 2");
+        assert_eq!(format_recent_target_label("app", "org.smarttube.stable,com.google.android.youtube.tv"), "Reprendre : SmartTube");
+    }
 }

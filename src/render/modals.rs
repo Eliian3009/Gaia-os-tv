@@ -691,14 +691,16 @@ pub unsafe fn render_large_glass_folder_modal(
                 };
 
                 let hi_acc = [accent[0] * 0.45 + 0.55, accent[1] * 0.45 + 0.55, accent[2] * 0.45 + 0.55, 1.0];
-                fonts.queue_text(tag, x + cw - 52.0 * sx, y + 19.0 * sy, 12.0 * sy, vp_w, vp_h, hi_acc);
-                fonts.queue_text(game.category, x + 68.0 * sx, y + 14.0 * sy, 11.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.76, 0.92]);
+                let tag_w = fonts.measure_text(tag, 12.0 * sy);
+                fonts.queue_text(tag, x + cw - tag_w - 14.0 * sx, y + 19.0 * sy, 12.0 * sy, vp_w, vp_h, hi_acc);
+                let cat_label = if game.core == "cloud" { "XBOX" } else { game.category };
+                fonts.queue_text(cat_label, x + 68.0 * sx, y + 14.0 * sy, 11.0 * sy, vp_w, vp_h, [1.0, 0.92, 0.76, 0.92]);
                 fonts.queue_text(game.title, x + 68.0 * sx, y + 36.0 * sy, 12.2 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
-                let sys_label = if game.is_wad { "PrBoom+ · 60 FPS" } else { game.system };
+                let sys_label = if game.is_wad { "GAIA-GZDoom · 60 FPS" } else { game.system };
                 fonts.queue_text(sys_label, x + 68.0 * sx, y + 60.0 * sy, 12.0 * sy, vp_w, vp_h, [0.78, 0.84, 0.94, 0.90]);
 
-                if idx == sel {
-                    fonts.queue_text(">> JOUER [OK] <<", x + 70.0 * sx, y + ch - 22.0 * sy, 11.5 * sy, vp_w, vp_h, hi_acc);
+                if idx == sel_clamped {
+                    fonts.queue_text("Jouer · OK", x + 70.0 * sx, y + ch - 22.0 * sy, 11.5 * sy, vp_w, vp_h, hi_acc);
                 }
             }
             fonts.flush(gl);

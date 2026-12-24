@@ -12,10 +12,12 @@
     --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
   }
   *{box-sizing:border-box}
+  :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;scroll-behavior:auto !important}}
   body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);padding:24px 18px 48px}
   .wrap{max-width:1060px;margin:0 auto}
   header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px;padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:20px}
-  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:var(--amber);margin-bottom:4px}
+  .kicker{font-family:var(--sans);font-size:12px;color:var(--amber);margin-bottom:4px}
   h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-0.02em}
   nav{display:flex;gap:8px;flex-wrap:wrap}
   nav a,button{font-family:var(--sans);font-size:12.5px;font-weight:600;color:var(--txt);background:var(--surface);border:1px solid var(--line2);padding:8px 12px;border-radius:8px;text-decoration:none;cursor:pointer}
@@ -26,11 +28,11 @@
   .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
   .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
   h2{margin:0;font-size:14px;font-weight:700}
-  textarea{width:100%;min-height:165px;background:#0b0e14;color:#e2e8f0;border:1px solid var(--line2);border-radius:8px;padding:11px;font-family:var(--mono);font-size:12px;line-height:1.45;resize:vertical;outline:none}
-  textarea:focus{border-color:var(--amber)}
+  textarea{width:100%;min-height:165px;background:#0b0e14;color:#e2e8f0;border:1px solid var(--line2);border-radius:8px;padding:11px;font-family:var(--mono);font-size:13px;line-height:1.45;resize:vertical}
+  textarea:focus-visible{border-color:var(--amber);outline:2px solid var(--amber);outline-offset:2px}
   .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   .swatch{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#0d1016;font-family:var(--mono);font-size:11.5px}
-  .dot{width:18px;height:18px;border-radius:4px;border:1px solid rgba(255,255,255,0.22);background:#38bdf8}
+  .swatch-chip{width:18px;height:18px;border-radius:4px;border:1px solid rgba(255,255,255,0.22);background:#38bdf8;flex-shrink:0}
   canvas{width:100%;aspect-ratio:16/9;background:#05070b;border:1px solid var(--line2);border-radius:8px;display:block}
   pre{margin:0;background:#0b0e14;border:1px solid var(--line);border-radius:8px;padding:11px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;min-height:56px}
   .ok{color:var(--mint)}.err{color:var(--red)}.muted{color:var(--muted)}
@@ -40,11 +42,11 @@
 <div class="wrap">
   <header>
     <div>
-      <div class="kicker">GAIA-TV OS · .gaiatheme &amp; PowerVR SGX Shader Sandbox</div>
+      <div class="kicker">GAIA-TV OS : Bac à sable .gaiatheme et shaders PowerVR SGX</div>
       <h1>Studio Créateur</h1>
     </div>
     <nav>
-      <a href="/">← Télécommande</a>
+      <a href="/">Télécommande</a>
       <a href="/diag">Boîte Noire D3.js</a>
       <a href="/gamepad">Gamepad</a>
     </nav>
@@ -56,7 +58,7 @@
         <h2>Manifeste <code>.gaiatheme</code> (JSON)</h2>
         <span class="muted" style="font-family:var(--mono);font-size:11px">anti-traversal + contraste</span>
       </div>
-      <textarea id="mf" oninput="updateSwatch()">{
+      <textarea id="mf" aria-label="Manifeste JSON .gaiatheme" oninput="updateSwatch()">{
   "id": "kyoto-zen",
   "name": "Kyoto Zen",
   "author": "GAIA",
@@ -65,8 +67,8 @@
   "bg_asset": "textures/bg.ktx2"
 }</textarea>
       <div class="swatch">
-        <span class="dot" id="sw_dot"></span>
-        <span id="sw_txt">Accent #e5a93c · WCAG vs #090b0f : —</span>
+        <span class="swatch-chip" id="sw_dot"></span>
+        <span id="sw_txt">Accent #e5a93c, WCAG vs #090b0f : calcul...</span>
       </div>
       <div class="row">
         <button class="primary" onclick="valTheme()">Valider Manifeste</button>
@@ -79,8 +81,8 @@
         <h2>Shader Fragment GLSL ES 3.00</h2>
         <span id="gl_badge" class="muted" style="font-family:var(--mono);font-size:11px">WebGL2</span>
       </div>
-      <canvas id="gl_cv" width="480" height="270"></canvas>
-      <textarea id="glsl" oninput="compilePreview()">#version 300 es
+      <canvas id="gl_cv" width="480" height="270" aria-label="Aperçu WebGL2 du shader GLSL"></canvas>
+      <textarea id="glsl" aria-label="Code source shader fragment GLSL ES 3.00" oninput="compilePreview()">#version 300 es
 precision mediump float;
 in vec2 v_uv;
 uniform float u_time;
@@ -119,7 +121,7 @@ function updateSwatch(){
     if (l1 !== null && l2 !== null) {
       const ratio = (Math.max(l1,l2)+0.05) / (Math.min(l1,l2)+0.05);
       const grade = ratio >= 7 ? 'AAA' : (ratio >= 4.5 ? 'AA' : 'Faible');
-      document.getElementById('sw_txt').textContent = `Accent ${hex} · WCAG vs #090b0f : ${ratio.toFixed(2)}:1 (${grade})`;
+      document.getElementById('sw_txt').textContent = `Accent ${hex}, WCAG vs #090b0f : ${ratio.toFixed(2)}:1 (${grade})`;
     }
   } catch (_) {}
 }
@@ -178,8 +180,9 @@ function compilePreview(){
     if (prog) gl.deleteProgram(prog);
     prog = p;
     uTime = gl.getUniformLocation(prog, 'u_time');
-    badge.textContent = 'WebGL2 · LIVE';
+    badge.textContent = 'WebGL2 LIVE';
     badge.className = 'ok';
+    if (reducedMotion) renderSingleFrame();
   } catch (e) {
     badge.textContent = 'Erreur GLSL';
     badge.className = 'err';
@@ -187,18 +190,22 @@ function compilePreview(){
     out.textContent = String(e.message || e);
   }
 }
-function loop(){
+const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function renderSingleFrame(){
   if (gl && prog) {
     gl.viewport(0, 0, cv.width, cv.height);
     gl.useProgram(prog);
-    if (uTime) gl.uniform1f(uTime, (performance.now() - startT) / 1000.0);
+    if (uTime) gl.uniform1f(uTime, reducedMotion ? 1.0 : (performance.now() - startT) / 1000.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  requestAnimationFrame(loop);
+}
+function loop(){
+  renderSingleFrame();
+  if (!reducedMotion) requestAnimationFrame(loop);
 }
 updateSwatch();
 compilePreview();
-requestAnimationFrame(loop);
+if (!reducedMotion) requestAnimationFrame(loop);
 </script>
 </body>
 </html>

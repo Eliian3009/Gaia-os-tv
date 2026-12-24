@@ -12,10 +12,12 @@
     --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
   }
   *{box-sizing:border-box}
+  :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;scroll-behavior:auto !important}}
   body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);line-height:1.45;padding:24px 18px 48px}
   .wrap{max-width:1040px;margin:0 auto}
   header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px;padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:20px}
-  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:var(--amber);margin-bottom:4px}
+  .kicker{font-family:var(--sans);font-size:12px;color:var(--amber);margin-bottom:4px}
   h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-0.02em}
   nav{display:flex;gap:8px;flex-wrap:wrap}
   nav a,button{font-family:var(--sans);font-size:12.5px;font-weight:600;color:var(--txt);background:var(--surface);border:1px solid var(--line2);padding:8px 12px;border-radius:8px;text-decoration:none;cursor:pointer;transition:background .15s,border-color .15s}
@@ -25,7 +27,7 @@
   button.on{border-color:var(--mint);color:var(--mint)}
   .vitals{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden;margin-bottom:20px}
   .vital{padding:12px 14px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .vital small{display:block;font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);margin-bottom:4px}
+  .vital small{display:block;font-family:var(--sans);font-size:11.5px;color:var(--muted);margin-bottom:4px}
   .vital b{font-family:var(--mono);font-size:18px;font-variant-numeric:tabular-nums}
   .charts{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
   @media(max-width:780px){.charts{grid-template-columns:1fr}}
@@ -38,8 +40,10 @@
   .tip{position:fixed;pointer-events:none;background:#0d1016;color:var(--txt);border:1px solid var(--line2);border-radius:6px;padding:6px 9px;font-family:var(--mono);font-size:11px;opacity:0;transition:opacity .1s;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,0.55)}
   .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:14px}
   .toolbar .actions{display:flex;flex-wrap:wrap;gap:8px}
-  input[type=search]{background:#0d1016;color:var(--txt);border:1px solid var(--line2);border-radius:8px;padding:8px 11px;font-family:var(--mono);font-size:12px;min-width:220px;outline:none}
-  input[type=search]:focus{border-color:var(--amber)}
+  input[type=search]{background:#0d1016;color:var(--txt);border:1px solid var(--line2);border-radius:8px;padding:8px 11px;font-family:var(--mono);font-size:14px;min-width:220px}
+  input[type=search]:focus-visible{border-color:var(--amber);outline:2px solid var(--amber);outline-offset:2px}
+  .err-banner{display:none;background:rgba(248,113,113,0.12);border:1px solid rgba(248,113,113,0.45);color:#fecaca;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:16px}
+  .inline-st{font-family:var(--mono);font-size:11.5px;color:var(--mint);align-self:center}
   .log-list{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0b0e14;font-family:var(--mono);font-size:12px}
   .log-row{display:grid;grid-template-columns:72px 58px 1fr;gap:10px;padding:7px 12px;border-bottom:1px solid rgba(255,255,255,0.05);align-items:baseline}
   .log-row:last-child{border-bottom:none}
@@ -52,15 +56,17 @@
 <div class="wrap">
   <header>
     <div>
-      <div class="kicker">GAIA-TV OS · Telemetry &amp; Crash-Free Inspector</div>
+      <div class="kicker">GAIA-TV OS : Télémétrie locale</div>
       <h1>Boîte Noire Diagnostic</h1>
     </div>
     <nav>
-      <a href="/">← Télécommande</a>
+      <a href="/">Télécommande</a>
       <a href="/studio">Studio Créateur</a>
       <a href="/gamepad">Gamepad</a>
     </nav>
   </header>
+
+  <div id="err_banner" class="err-banner" role="alert"></div>
 
   <section class="vitals">
     <div class="vital"><small>Frame courante</small><b id="v_frame">{{FRAME_MS}} ms</b></div>
@@ -89,14 +95,17 @@
         <button onclick="location.href='/api/diag/bundle'">Bundle JSON (sans PII)</button>
         <button id="btn_auto" class="on" onclick="toggleAuto()">Auto 3s : ON</button>
         <button onclick="resetDiag()">Reset Watchdog</button>
+        <span id="copy_st" class="inline-st" role="status" aria-live="polite"></span>
       </div>
-      <input type="search" id="log_filter" placeholder="Filtrer ring_log (ex: WARN, Stutter)..." oninput="renderLogs()">
+      <input type="search" id="log_filter" aria-label="Filtrer les journaux ring_log" placeholder="Filtrer ring_log (ex: WARN, Stutter)..." oninput="renderLogs()">
     </div>
     <div class="log-list" id="log_list"></div>
   </section>
 
   <footer>
     <span id="foot_ver">Version / ABI : chargement...</span>
+    <span id="foot_abi"></span>
+    <span id="foot_pii"></span>
     <span id="foot_engine">Moteur graphique : détection D3.js / SVG offline...</span>
   </footer>
 </div>
@@ -199,8 +208,13 @@ function drawChart(containerId, samples, valueFn, opts){
 }
 
 async function refresh(){
+  const errEl = document.getElementById('err_banner');
   try {
     const [bRes, tRes] = await Promise.all([fetch('/api/diag/bundle'), fetch('/api/telemetry')]);
+    if (!bRes.ok || !tRes.ok) {
+      throw new Error(`HTTP ${bRes.status}/${tRes.status}`);
+    }
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
     const b = await bRes.json();
     const t = await tRes.json();
     if (b && b.vitals) {
@@ -209,15 +223,24 @@ async function refresh(){
       document.getElementById('v_temp').textContent = `${Number(t.temp_c ?? b.vitals.temp_c).toFixed(1)} °C`;
       document.getElementById('v_rss').textContent = `${((t.vmrss_kb ?? b.vitals.vmrss_kb ?? 0) / 1024).toFixed(1)} Mo`;
       document.getElementById('v_fps').textContent = `${Number(t.fps ?? b.vitals.fps).toFixed(1)} / ${Number(t.p99_ms ?? b.vitals.p99_ms).toFixed(1)}ms`;
-      document.getElementById('foot_ver').textContent = `Version ${b.version} · ABI ${b.abi} · PII redactée : ${b.pii_redacted}`;
+      document.getElementById('foot_ver').textContent = `Version ${b.version}`;
+      const abiEl = document.getElementById('foot_abi');
+      if (abiEl) abiEl.textContent = `ABI ${b.abi}`;
+      const piiEl = document.getElementById('foot_pii');
+      if (piiEl) piiEl.textContent = `PII redactée : ${b.pii_redacted}`;
     }
     if (Array.isArray(b.logs)) { rawLogs = b.logs; renderLogs(); }
     lastSamples = (t.history && Array.isArray(t.history.samples)) ? t.history.samples : ((b.history && b.history.samples) || []);
-    document.getElementById('meta_temp').textContent = `${lastSamples.length}/${(t.history && t.history.capacity) || 600} pts · seuils 55 / 65 / 72 °C`;
-    document.getElementById('meta_frame').textContent = `${lastSamples.length} pts · cibles 16.6 ms / 33.3 ms`;
+    document.getElementById('meta_temp').textContent = `${lastSamples.length}/${(t.history && t.history.capacity) || 600} pts (55 / 65 / 72 °C)`;
+    document.getElementById('meta_frame').textContent = `${lastSamples.length} pts (cibles 16.6 / 33.3 ms)`;
     drawChart('chart_temp', lastSamples, d => Number(d[0] || 0), {yMin:25, yMax:80, color:'#e5a93c', unit:'°C', thresholds:[{v:55,c:'#38bdf8',lbl:'55°C'},{v:65,c:'#e5a93c',lbl:'65°C'},{v:72,c:'#f87171',lbl:'72°C'}]});
     drawChart('chart_frame', lastSamples, d => Number(d[1] || 0), {yMin:0, yMax:55, color:'#38bdf8', unit:'ms', thresholds:[{v:16.6,c:'#34d399',lbl:'60Hz'},{v:33.3,c:'#f87171',lbl:'30Hz'}]});
-  } catch (_) {}
+  } catch (e) {
+    if (errEl) {
+      errEl.style.display = 'block';
+      errEl.textContent = `Impossible de lire la télémétrie TV (${e && e.message ? e.message : 'hors-ligne'}).`;
+    }
+  }
 }
 
 function toggleAuto(){
@@ -229,10 +252,20 @@ function toggleAuto(){
   if (autoOn) autoTimer = setInterval(refresh, 3000);
 }
 
-function copyMd(){
+async function copyMd(){
   const md = `### GAIA-TV OS Diagnostic\n- Frame: ${document.getElementById('v_frame').textContent}\n- SoC: ${document.getElementById('v_temp').textContent}\n- Eco-VRAM: ${document.getElementById('v_eco').textContent}\n- Heals: ${document.getElementById('v_heals').textContent}\n\`\`\`json\n${JSON.stringify(rawLogs.slice(-30), null, 2)}\n\`\`\``;
-  if (navigator.clipboard) navigator.clipboard.writeText(md);
-  alert('Rapport Markdown copié (prêt pour GitHub Issue)');
+  const st = document.getElementById('copy_st');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(md);
+      if (st) { st.style.color = 'var(--mint)'; st.textContent = 'Rapport copié'; }
+    } else {
+      throw new Error('Presse-papiers indisponible');
+    }
+  } catch (_) {
+    if (st) { st.style.color = 'var(--amber)'; st.textContent = 'Copie manuelle requise (HTTP LAN)'; }
+  }
+  setTimeout(() => { if (st) st.textContent = ''; }, 3200);
 }
 
 function resetDiag(){ fetch('/api/diag/reset').then(() => refresh()); }
