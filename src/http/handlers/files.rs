@@ -213,14 +213,9 @@ pub fn handle_ota_verify(req: &Request) -> Response {
     }
 }
 
-/// Studio Créateur WebRemote (`:8080/studio`, Lot 20.2) : bac à sable GLSL PowerVR + validateur `.gaiatheme`.
+/// Studio Créateur WebRemote (`:8080/studio`, Lot 20.2) : bac à sable GLSL WebGL2 + validateur `.gaiatheme`.
 pub fn handle_studio_html() -> Response {
-    let html = r##"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>GAIA Studio Créateur</title><style>body{margin:0;background:#0b1018;color:#f1f5f9;font-family:system-ui,sans-serif;padding:18px;max-width:780px;margin-inline:auto}textarea{width:100%;min-height:130px;background:#111827;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:10px;font-family:monospace;font-size:12px}button{background:#2563eb;color:#fff;border:none;padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer;margin:8px 8px 8px 0}pre{background:#0f172a;padding:12px;border-radius:10px;border:1px solid #1e293b;white-space:pre-wrap}</style></head><body><h2>🎨 GAIA-TV Studio Créateur (`.gaiatheme` &amp; GLSL SGX)</h2><p>Validez un manifeste de thème ou un shader fragment PowerVR (`0 discard`, `mediump`, `&lt;= 8 samplers`) en direct.</p><h4>Manifeste `.gaiatheme` JSON</h4><textarea id='mf'>{"id":"kyoto-zen","name":"Kyoto Zen","author":"GAIA","version":"1.0","accent_hex":"#38bdf8","bg_asset":"textures/bg.ktx2"}</textarea><button onclick='valTheme()'>✅ Valider Manifeste</button><h4>Shader Fragment GLSL ES 3.00</h4><textarea id='glsl'>#version 300 es
-precision mediump float;
-in vec2 v_uv;
-out vec4 o_col;
-void main(){ o_col = vec4(v_uv, 0.4, 1.0); }</textarea><button onclick='valShader()'>🧪 Valider Shader SGX</button><pre id='out'>Prêt.</pre><script>function valTheme(){fetch('/api/theme/validate',{method:'POST',body:document.getElementById('mf').value}).then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d,null,2));}function valShader(){fetch('/api/shader/validate',{method:'POST',body:document.getElementById('glsl').value}).then(r=>r.json()).then(d=>document.getElementById('out').textContent=JSON.stringify(d,null,2));}</script></body></html>"##;
-    Response::html(html)
+    Response::html(crate::web_remote_html::render_studio_page())
 }
 
 pub fn handle_theme_validate(req: &Request) -> Response {

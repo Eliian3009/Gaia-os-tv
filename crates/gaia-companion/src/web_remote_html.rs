@@ -3,6 +3,21 @@
 //! éliminant les accolades doublées `{{` / `}}` de `format!` au profit de jetons explicites.
 
 const REMOTE_HTML_TEMPLATE: &str = include_str!("../assets/remote.html");
+const DIAG_HTML_TEMPLATE: &str = include_str!("../assets/diag.html");
+const STUDIO_HTML_TEMPLATE: &str = include_str!("../assets/studio.html");
+
+pub fn render_diag_page(frame_ms: f32, eco: bool, heals: u32, logs_json: &str) -> String {
+    DIAG_HTML_TEMPLATE
+        .trim_end_matches('\n')
+        .replace("{{FRAME_MS}}", &format!("{:.1}", frame_ms))
+        .replace("{{ECO}}", if eco { "ON" } else { "OFF" })
+        .replace("{{HEALS}}", &heals.to_string())
+        .replace("{{LOGS_JSON}}", logs_json)
+}
+
+pub fn render_studio_page() -> &'static str {
+    STUDIO_HTML_TEMPLATE.trim_end_matches('\n')
+}
 
 #[allow(clippy::too_many_arguments)] // Signature d'interface conservée pour les handlers HTTP
 pub fn render_remote_page(
@@ -101,6 +116,7 @@ mod tests {
             "ruleslist",
             "raopstat",
             "mp-ss",
+            "touchpad",
         ];
         for id in required_ids {
             let single = format!("id='{}'", id);
@@ -111,5 +127,22 @@ mod tests {
                 id
             );
         }
+        assert!(html.contains("/studio"));
+    }
+
+    #[test]
+    fn test_diag_and_studio_pages_render_cleanly() {
+        let diag = render_diag_page(16.4, true, 2, "[{\"level\":\"INFO\",\"msg\":\"ok\"}]");
+        assert!(!diag.contains("{{"));
+        assert!(diag.contains("d3.min.js"));
+        assert!(diag.contains("/api/diag/bundle"));
+        assert!(diag.contains("/api/telemetry"));
+        assert!(diag.contains("16.4 ms"));
+
+        let studio = render_studio_page();
+        assert!(!studio.contains("{{"));
+        assert!(studio.contains("webgl2"));
+        assert!(studio.contains("/api/theme/validate"));
+        assert!(studio.contains("/api/shader/validate"));
     }
 }

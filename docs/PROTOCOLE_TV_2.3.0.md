@@ -49,7 +49,14 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
   - 3 archives KTX packagées dans `dist_release/` (ignoré par `.gitignore`) : Mont Fuji (`26,07 Mo`), Dan Da Dan (`135,86 Mo`), Dan Da Dan V2 (`147,26 Mo`) + `SHA256SUMS_KTX.txt`.
   - Scripts prêts : `scripts/setup_doomgeneric_fork.ps1` (requiert `gh auth login`) et `scripts/shrink_repo_lot14.ps1` (`-DryRun` vérifié : `size-pack: 802.65 MiB`, `668,43 Mo` KTX ciblés).
 
-## 6. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 6. Qualification WebRemote PWA v3 (Lot 17.3 — 2026-12-24)
+- **Pages servies en direct (`192.168.2.16:8080`) :**
+  - `GET /` (`71 692` o) : pavé tactile swipe D-Pad (`id='touchpad'`) + lien direct `/studio`.
+  - `GET /diag` (`15 078` o) : Boîte Noire **D3.js v7** (fallback SVG pur hors-ligne) sur les 600 pts SoC/frame (`/api/diag/bundle` + `/api/telemetry`) + recherche `ring_log` + auto-refresh 3 s.
+  - `GET /studio` (`8 675` o) : validateur `.gaiatheme` (swatch + contraste WCAG) + **aperçu WebGL2 GLSL ES 3.00 temps réel** + garde PowerVR SGX (`/api/shader/validate`).
+- **`scripts/tv_smoke.ps1 -FullMetrics` :** **42/42**, PSS médian **`44 848 Ko`** (`60 965 / 44 848 / 44 820 Ko`), latence D-Pad **`11,6 ms`** (`12/10/11/13/12 ms`).
+
+## 7. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).

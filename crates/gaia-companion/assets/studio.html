@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GAIA-TV · Studio Créateur</title>
+<style>
+  :root{
+    --bg:#090b0f;--surface:#11141c;--surface2:#171b25;--line:rgba(255,255,255,0.09);--line2:rgba(255,255,255,0.16);
+    --txt:#eef2f7;--muted:#8d97aa;--amber:#e5a93c;--mint:#34d399;--red:#f87171;
+    --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);padding:24px 18px 48px}
+  .wrap{max-width:1060px;margin:0 auto}
+  header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px;padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:20px}
+  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:var(--amber);margin-bottom:4px}
+  h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-0.02em}
+  nav{display:flex;gap:8px;flex-wrap:wrap}
+  nav a,button{font-family:var(--sans);font-size:12.5px;font-weight:600;color:var(--txt);background:var(--surface);border:1px solid var(--line2);padding:8px 12px;border-radius:8px;text-decoration:none;cursor:pointer}
+  nav a:hover,button:hover{background:var(--surface2)}
+  button.primary{background:var(--amber);color:#111;border-color:var(--amber)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  h2{margin:0;font-size:14px;font-weight:700}
+  textarea{width:100%;min-height:165px;background:#0b0e14;color:#e2e8f0;border:1px solid var(--line2);border-radius:8px;padding:11px;font-family:var(--mono);font-size:12px;line-height:1.45;resize:vertical;outline:none}
+  textarea:focus{border-color:var(--amber)}
+  .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .swatch{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#0d1016;font-family:var(--mono);font-size:11.5px}
+  .dot{width:18px;height:18px;border-radius:4px;border:1px solid rgba(255,255,255,0.22);background:#38bdf8}
+  canvas{width:100%;aspect-ratio:16/9;background:#05070b;border:1px solid var(--line2);border-radius:8px;display:block}
+  pre{margin:0;background:#0b0e14;border:1px solid var(--line);border-radius:8px;padding:11px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;min-height:56px}
+  .ok{color:var(--mint)}.err{color:var(--red)}.muted{color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="kicker">GAIA-TV OS · .gaiatheme &amp; PowerVR SGX Shader Sandbox</div>
+      <h1>Studio Créateur</h1>
+    </div>
+    <nav>
+      <a href="/">← Télécommande</a>
+      <a href="/diag">Boîte Noire D3.js</a>
+      <a href="/gamepad">Gamepad</a>
+    </nav>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Manifeste <code>.gaiatheme</code> (JSON)</h2>
+        <span class="muted" style="font-family:var(--mono);font-size:11px">anti-traversal + contraste</span>
+      </div>
+      <textarea id="mf" oninput="updateSwatch()">{
+  "id": "kyoto-zen",
+  "name": "Kyoto Zen",
+  "author": "GAIA",
+  "version": "1.0",
+  "accent_hex": "#e5a93c",
+  "bg_asset": "textures/bg.ktx2"
+}</textarea>
+      <div class="swatch">
+        <span class="dot" id="sw_dot"></span>
+        <span id="sw_txt">Accent #e5a93c · WCAG vs #090b0f : —</span>
+      </div>
+      <div class="row">
+        <button class="primary" onclick="valTheme()">Valider Manifeste</button>
+      </div>
+      <pre id="out_theme" class="muted">Prêt pour /api/theme/validate.</pre>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Shader Fragment GLSL ES 3.00</h2>
+        <span id="gl_badge" class="muted" style="font-family:var(--mono);font-size:11px">WebGL2</span>
+      </div>
+      <canvas id="gl_cv" width="480" height="270"></canvas>
+      <textarea id="glsl" oninput="compilePreview()">#version 300 es
+precision mediump float;
+in vec2 v_uv;
+uniform float u_time;
+out vec4 o_col;
+void main() {
+  float wave = 0.5 + 0.5 * sin(v_uv.x * 6.0 + u_time * 1.4) * cos(v_uv.y * 4.0 - u_time);
+  vec3 a = vec3(0.06, 0.08, 0.13);
+  vec3 b = vec3(0.89, 0.66, 0.23);
+  o_col = vec4(mix(a, b, wave * 0.65), 1.0);
+}</textarea>
+      <div class="row">
+        <button class="primary" onclick="valShader()">Valider Guard PowerVR SGX</button>
+        <button onclick="compilePreview()">Recompiler Preview</button>
+      </div>
+      <pre id="out_shader" class="muted">Prêt pour /api/shader/validate (0 discard, mediump, <= 8 samplers).</pre>
+    </section>
+  </div>
+</div>
+
+<script>
+function lum(hex){
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
+  if(!m) return null;
+  const n = parseInt(m[1], 16);
+  const ch = [(n>>16)&255, (n>>8)&255, n&255].map(v => {
+    const s = v/255; return s <= 0.03928 ? s/12.92 : Math.pow((s+0.055)/1.055, 2.4);
+  });
+  return 0.2126*ch[0] + 0.7152*ch[1] + 0.0722*ch[2];
+}
+function updateSwatch(){
+  try {
+    const j = JSON.parse(document.getElementById('mf').value);
+    const hex = j.accent_hex || '#38bdf8';
+    document.getElementById('sw_dot').style.background = hex;
+    const l1 = lum(hex), l2 = lum('#090b0f');
+    if (l1 !== null && l2 !== null) {
+      const ratio = (Math.max(l1,l2)+0.05) / (Math.min(l1,l2)+0.05);
+      const grade = ratio >= 7 ? 'AAA' : (ratio >= 4.5 ? 'AA' : 'Faible');
+      document.getElementById('sw_txt').textContent = `Accent ${hex} · WCAG vs #090b0f : ${ratio.toFixed(2)}:1 (${grade})`;
+    }
+  } catch (_) {}
+}
+async function valTheme(){
+  const pre = document.getElementById('out_theme');
+  try {
+    const r = await fetch('/api/theme/validate', {method:'POST', body:document.getElementById('mf').value});
+    const d = await r.json();
+    pre.className = d.ok ? 'ok' : 'err';
+    pre.textContent = JSON.stringify(d, null, 2);
+  } catch (e) { pre.className = 'err'; pre.textContent = String(e); }
+}
+async function valShader(){
+  const pre = document.getElementById('out_shader');
+  try {
+    const r = await fetch('/api/shader/validate', {method:'POST', body:document.getElementById('glsl').value});
+    const d = await r.json();
+    pre.className = d.ok ? 'ok' : 'err';
+    pre.textContent = JSON.stringify(d, null, 2);
+  } catch (e) { pre.className = 'err'; pre.textContent = String(e); }
+}
+
+const cv = document.getElementById('gl_cv');
+const gl = cv.getContext('webgl2');
+let prog = null, uTime = null, startT = performance.now();
+const VS = `#version 300 es
+precision mediump float;
+out vec2 v_uv;
+void main(){
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  v_uv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+function compilePreview(){
+  const badge = document.getElementById('gl_badge');
+  const out = document.getElementById('out_shader');
+  if (!gl) { badge.textContent = 'WebGL2 indisponible'; return; }
+  const mk = (type, src) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(sh) || 'erreur compilation';
+      gl.deleteShader(sh);
+      throw new Error(log);
+    }
+    return sh;
+  };
+  try {
+    const vs = mk(gl.VERTEX_SHADER, VS);
+    const fs = mk(gl.FRAGMENT_SHADER, document.getElementById('glsl').value);
+    const p = gl.createProgram();
+    gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+    gl.deleteShader(vs); gl.deleteShader(fs);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'erreur link');
+    if (prog) gl.deleteProgram(prog);
+    prog = p;
+    uTime = gl.getUniformLocation(prog, 'u_time');
+    badge.textContent = 'WebGL2 · LIVE';
+    badge.className = 'ok';
+  } catch (e) {
+    badge.textContent = 'Erreur GLSL';
+    badge.className = 'err';
+    out.className = 'err';
+    out.textContent = String(e.message || e);
+  }
+}
+function loop(){
+  if (gl && prog) {
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.useProgram(prog);
+    if (uTime) gl.uniform1f(uTime, (performance.now() - startT) / 1000.0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  requestAnimationFrame(loop);
+}
+updateSwatch();
+compilePreview();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
