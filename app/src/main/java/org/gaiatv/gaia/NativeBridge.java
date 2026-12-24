@@ -12,4 +12,5 @@ public class NativeBridge {
     public static native int nativeEvaluateBoot(int prevCrashes, long lastBootEpochS);
     public static native boolean nativeTickStability();
     public static native boolean nativeOnKeyEvent(int keyCode, boolean isDown);
+    public static native String nativeDispatchVoiceIntent(String spoken);
 }

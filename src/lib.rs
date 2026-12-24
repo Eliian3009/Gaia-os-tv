@@ -78,6 +78,7 @@ pub use gaia_companion::{
 };
 pub use gaia_retro::{app_grid, libretro_bridge};
 pub mod vpn_tunnel;
+pub mod voice_local;
 pub mod accounts;
 pub mod hud_data;
 pub mod hud_overlay;

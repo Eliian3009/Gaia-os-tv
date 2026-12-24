@@ -290,24 +290,20 @@ public class MainActivity extends NativeActivity implements CommandDispatcher.Ac
         if (requestCode == 7742 && resultCode == RESULT_OK && data != null) {
             ArrayList<String> res = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (res != null && !res.isEmpty()) {
-                final String spoken = res.get(0).toLowerCase();
-                String route = "/nav/ok";
-                if (spoken.contains("doom")) route = "/nav/doom1";
-                else if (spoken.contains("globe") || spoken.contains("terre")) route = "/nav/globe";
-                else if (spoken.contains("syst")) route = "/solar?mode=system";
-                else if (spoken.contains("cin")) route = "/nav/scene/cinema";
-                else if (spoken.contains("nuit")) route = "/nav/scene/night";
-                else if (spoken.contains("ardoise") || spoken.contains("veille")) route = "/nav/chalk";
-                else if (spoken.contains("jeux") || spoken.contains("hub")) route = "/nav/hub";
-                else if (spoken.contains("module")) route = "/nav/menu";
-                final String fRoute = route;
-                new Thread(() -> {
+                int limit = Math.min(res.size(), 3);
+                for (int i = 0; i < limit; i++) {
+                    String cand = res.get(i);
+                    if (cand == null || cand.trim().isEmpty()) continue;
                     try {
-                        HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:8080" + fRoute).openConnection();
-                        c.getResponseCode();
-                        c.disconnect();
-                    } catch (Throwable ignored) {}
-                }, "gaia-voice-route").start();
+                        String json = NativeBridge.nativeDispatchVoiceIntent(cand);
+                        Log.i(TAG, "GAIA-VOICE-LOCAL : " + cand + " -> " + json);
+                        if (json != null && json.contains("\"ok\":true")) {
+                            break;
+                        }
+                    } catch (Throwable e) {
+                        Log.w(TAG, "GAIA-VOICE-LOCAL-ERR: " + e.getMessage());
+                    }
+                }
             }
         }
     }
@@ -434,7 +430,9 @@ public class MainActivity extends NativeActivity implements CommandDispatcher.Ac
                 Intent vi = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 vi.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 vi.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-CA");
-                vi.putExtra(RecognizerIntent.EXTRA_PROMPT, "GAIA-TV OS : Dites une commande (DOOM, Globe, Cinema, Nuit...)");
+                vi.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+                vi.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                vi.putExtra(RecognizerIntent.EXTRA_PROMPT, "GAIA-TV OS (Hors-ligne) : Dan Da Dan V2, Netflix, Veille 30 min, DOOM, Globe...");
                 startActivityForResult(vi, 7742);
             } catch (Throwable e) {
                 Toast.makeText(this, "Micro vocal non disponible sur cette TV", Toast.LENGTH_SHORT).show();

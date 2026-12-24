@@ -196,3 +196,20 @@ pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativeOnKeyEvent(
     }
     0
 }
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativeDispatchVoiceIntent(
+    mut env: JNIEnv,
+    _class: JClass,
+    spoken: jni::objects::JString,
+) -> jstring {
+    let text: String = env
+        .get_string(&spoken)
+        .map(|s| s.into())
+        .unwrap_or_default();
+    let json = crate::voice_local::execute_local_voice_query(&text).to_json();
+    env.new_string(&json)
+        .map(|s| s.into_raw())
+        .unwrap_or_else(|_| std::ptr::null_mut())
+}

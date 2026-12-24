@@ -14,6 +14,8 @@ pub enum LocalIntent {
     ResumeLast,
     LaunchApp(&'static str),
     LaunchCloudGaming(&'static str),
+    Navigate(&'static str),
+    SetProfile(u8),
     Unknown,
 }
 
@@ -40,6 +42,33 @@ pub fn parse_local_intent(raw: &str) -> LocalIntent {
     }
     if q.contains("continuer") || q.contains("reprendre") || q.contains("resume") {
         return LocalIntent::ResumeLast;
+    }
+    if q.contains("profil enfant") || q.contains("mode enfant") {
+        return LocalIntent::SetProfile(1);
+    }
+    if q.contains("profil adulte") || q.contains("mode adulte") {
+        return LocalIntent::SetProfile(0);
+    }
+    if q.contains("profil invit") || q.contains("mode invit") {
+        return LocalIntent::SetProfile(2);
+    }
+    if q.contains("système solaire") || q.contains("systeme solaire") || q.contains("solar") {
+        return LocalIntent::Navigate("solar");
+    }
+    if q.contains("globe") || q.contains("terre") {
+        return LocalIntent::Navigate("globe");
+    }
+    if q.contains("ardoise") || q.contains("tableau") {
+        return LocalIntent::Navigate("chalk");
+    }
+    if q.contains("hub jeux") || q.contains("hub") {
+        return LocalIntent::Navigate("hub");
+    }
+    if q.contains("module") {
+        return LocalIntent::Navigate("menu");
+    }
+    if q.contains("accueil") || q.contains("home") {
+        return LocalIntent::Navigate("home");
     }
     if q.contains("cinema") || q.contains("cinéma") || q.contains("film") {
         return LocalIntent::Ritual("cinema");
@@ -155,6 +184,13 @@ fn fuzzy_match_intent(q: &str) -> LocalIntent {
         ("continuer", LocalIntent::ResumeLast),
         ("reprendre", LocalIntent::ResumeLast),
         ("dandadan", LocalIntent::SetTheme(1)),
+        ("ardoise", LocalIntent::Navigate("chalk")),
+        ("globe", LocalIntent::Navigate("globe")),
+        ("solaire", LocalIntent::Navigate("solar")),
+        ("accueil", LocalIntent::Navigate("home")),
+        ("enfant", LocalIntent::SetProfile(1)),
+        ("adulte", LocalIntent::SetProfile(0)),
+        ("invite", LocalIntent::SetProfile(2)),
     ];
 
     let mut best: Option<(usize, LocalIntent)> = None;
@@ -252,5 +288,21 @@ mod tests {
         assert_eq!(parse_local_intent("veille stop"), LocalIntent::SleepMinutes(0));
         assert_eq!(parse_local_intent("volume 150"), LocalIntent::VolumePct(100));
         assert_eq!(parse_local_intent(""), LocalIntent::Unknown);
+    }
+
+    #[test]
+    fn parses_navigation_profiles_and_fuzzy_nav_typos() {
+        assert_eq!(parse_local_intent("profil enfant"), LocalIntent::SetProfile(1));
+        assert_eq!(parse_local_intent("mode adulte"), LocalIntent::SetProfile(0));
+        assert_eq!(parse_local_intent("profil invité"), LocalIntent::SetProfile(2));
+        assert_eq!(parse_local_intent("ouvre le système solaire"), LocalIntent::Navigate("solar"));
+        assert_eq!(parse_local_intent("affiche le globe"), LocalIntent::Navigate("globe"));
+        assert_eq!(parse_local_intent("mode ardoise"), LocalIntent::Navigate("chalk"));
+        assert_eq!(parse_local_intent("hub jeux"), LocalIntent::Navigate("hub"));
+        assert_eq!(parse_local_intent("ouvre les modules"), LocalIntent::Navigate("menu"));
+        assert_eq!(parse_local_intent("retour accueil"), LocalIntent::Navigate("home"));
+        assert_eq!(parse_local_intent("ardose"), LocalIntent::Navigate("chalk"));
+        assert_eq!(parse_local_intent("solair"), LocalIntent::Navigate("solar"));
+        assert_eq!(parse_local_intent("accuel"), LocalIntent::Navigate("home"));
     }
 }

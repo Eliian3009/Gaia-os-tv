@@ -1,7 +1,7 @@
 # 🗺️ Roadmap Long Terme & Développement — GAIA-TV OS (`v2.4` → `v4.5` · Lots 14–20)
 
 **Socle actuel vérifié :** `main @ v2.3.0+` (APK multi-ABI R8 signé, **67 / 70** tâches `v2.3` + **socles vérifiés Lots 14–20**)  
-**Matériel de référence mesuré :** TCL Smart TV Android 14 (`rtd6748`, ARMv7, PowerVR SGX GLES 3.2) — **PSS médian `102,4 Mo`**, **latence D-Pad `12,0 ms`**, **244 tests Rust (dont fuzzing 12 000 entrées) + 42 routes JVM + 5 golden PPM**, **0 warning Clippy**, **max fichier `1 365` lignes**, **42 / 42** `tv_smoke.ps1 -FullMetrics`.
+**Matériel de référence mesuré :** TCL Smart TV Android 14 (`rtd6748`, ARMv7, PowerVR SGX GLES 3.2) — **PSS médian `106,2 Mo`**, **latence D-Pad `11,8 ms`**, **278 tests Rust (dont fuzzing 12 000+ entrées) + 43 routes JVM + 3 golden**, **0 warning Clippy**, **max fichier `1 481` lignes**, **42 / 42** `tv_smoke.ps1 -FullMetrics`.
 
 > **Principes directeurs immuables (v2 → v4)**
 > 1. **100 % local & souverain par défaut** : zéro dépendance cloud obligatoire, zéro télémétrie sortante, secrets chiffrés matériellement (`AndroidKeyStore`).
@@ -63,7 +63,7 @@ flowchart LR
 
 | ID | Tâche | Modules / Fichiers | Critère de vérification |
 |---|---|---|---|
-| 16.1 | **Runtime Libretro complet** (`retro_init`, `retro_load_game`, `retro_run`, callbacks vidéo GLES `RGB565`/`XRGB8888`, audio AAudio lock-free, SRAM persistée) | `crates/gaia-retro/src/libretro_bridge.rs`, `src/retro_runtime.rs` | Lancement d'un core open-source (NES/GBA/SNES) à 60 FPS natif sans quitter GAIA |
+| 16.1 | [x] **Runtime Libretro complet** : conversion vidéo `RGB565`/`XRGB8888`/`0RGB1555` → `RGBA8888` avec `pitch`, anneau audio stéréo borné zéro-alloc `RetroAudioRing`, SRAM atomique anti-traversal `RetroSramStore` et trampolines C-ABI `dlsym` (`retro_set_*`, `retro_load_game`, `retro_get_memory_*`) | `crates/gaia-retro/src/libretro_bridge.rs` | ✅ 18/18 tests `gaia-retro` + `/api/retro/status` enrichi (`pixel_format`, `video_w/h`, `audio_frames`, `sram_bytes`) |
 | 16.2 | [x] **Rewind temps réel compressé RLE (`<= 16 Mo`)** : `RewindRingBuffer` borné + `rle_compress`/`rle_decompress` | `crates/gaia-retro/src/rewind.rs` | ✅ `rle_rewind_ring_enforces_memory_budget_and_restores_lifo` + fuzzé |
 | 16.3 | [x] **Multi-manettes (1 à 4 joueurs)** : `GamepadManager.SlotRegistry` isolant profil & anti-rebond analogique 130 ms par `InputDevice` ID, réutilisation des slots détachés & `summaryJson()` | `GamepadManager.java`, `GamepadSlotRegistryJvmTest.java` | ✅ `GAMEPAD_SLOT_REGISTRY_JVM_TEST_OK active=4` (isolation P1/P2 + détachement/réattribution) |
 | 16.4 | [x] **Shader Rétro CRT PowerVR SGX** : `retro_crt_sgx.frag.glsl` (`0 discard`, `mediump`) validé par `shader_guard` | `shaders/retro_crt_sgx.frag.glsl` | ✅ `retro_crt_sgx_shader_passes_strict_fragment_powervr_guard` |
@@ -76,7 +76,7 @@ flowchart LR
 | 17.1 | [x] **Format de pack `.gaiatheme` & validateur live** (`validate_theme_pack` anti-traversal + `shader_guard` + `POST /api/theme/validate`) | `crates/gaia-core/src/theme_pack.rs`, `src/http/handlers/files.rs` | ✅ tests unitaires + live TV `POST /api/theme/validate` (`ok: true`) |
 | 17.2 | [x] **Éditeur visuel de grille Bento & Profils complets** : `ProfilePolicy` isolé (`Adulte` / `Enfant` 55 % vol + couvre-feu 21h–6h + blocage jeux matures DOOM / `Invité` 75 % vol), persistance disque, sélecteur `prof-0/1/2` dans `remote.html` | `crates/gaia-core/src/profiles.rs`, `src/convars.rs`, `src/doom_fps.rs`, `remote.html` | ✅ live TV : `gaia_profile=1` → `[Profil Enfant] Accès restreint (DOOM)` |
 | 17.3 | [x] **WebRemote PWA v3** : `/diag` refondu en Boîte Noire **D3.js v7** (fallback SVG hors-ligne, 600 pts SoC/frame + filtre `ring_log`), `/studio` avec aperçu **WebGL2 GLSL ES 3.00** temps réel + badge WCAG `.gaiatheme`, pavé tactile swipe D-Pad dans `remote.html` | `crates/gaia-companion/assets/{diag,studio,remote}.html`, `web_remote_html.rs`, `handlers/{system,files}.rs` | ✅ vérifié live TV (`/` `71,7 Ko`, `/diag` `15,1 Ko`, `/studio` `8,7 Ko`, `tv_smoke.ps1` **42/42**, PSS **`44 848 Ko`**, D-Pad **`11,6 ms`**) |
-| 17.4 | **Migration texture KTX2 / Basis Universal + Backend GPU abstrait** : préparer une couche `GpuBackend` (GLES 3.2 par défaut + prototype Vulkan 1.1 pour SoC récents) | `src/render/backend.rs`, `src/bento_renderer.rs` | Zéro régression sur les 5 golden images + réduction taille packs textures de 30–50 % |
+| 17.4 | [x] **Migration texture KTX2 / Basis Universal + Backend GPU abstrait** : trait `GpuBackend` (`Gles32Backend` défaut + `Vulkan11PrototypeBackend`), détection profils GPU (`PowerVR`/`Adreno`/`Mali`/`Mesa`), parseur en-tête KTX2 pur Rust (`BasisLZ`/`Zstd`) fuzzé | `src/render/backend.rs`, `src/render/mod.rs`, `tests/parser_fuzz.rs` | ✅ tests unitaires profils GPU & KTX2 + fuzzing `12 000+` entrées (`0` panic) |
 
 ---
 
@@ -86,7 +86,7 @@ flowchart LR
 
 | ID | Tâche | Modules / Fichiers | Critère de vérification |
 |---|---|---|---|
-| 18.1 | **Commandes vocales hors-cloud** : moteur STT léger (Android `SpeechRecognizer` offline + option Whisper-tiny INT8 sur ARM64 / PC) connecté directement à `intent.rs` (Levenshtein) | `src/voice_local.rs`, `crates/gaia-companion/src/intent.rs`, `MainActivity.java` | Dictée « mets Dan Da Dan V2 » / « lance Netflix » / « veille 30 min » exécutée en `< 500 ms` hors-ligne |
+| 18.1 | [x] **Commandes vocales hors-cloud** : `RecognizerIntent.EXTRA_PREFER_OFFLINE` + pont JNI direct (`nativeDispatchVoiceIntent`) + exécuteur `src/voice_local.rs` relié à `intent.rs` (Levenshtein + navigation + profils + respect contrôle parental Enfant) partagé avec `/api/intent` | `src/voice_local.rs`, `crates/gaia-companion/src/intent.rs`, `src/jni_exports.rs`, `MainActivity.java` | ✅ tests unitaires (`< 500 ms`, blocage DOOM & plafond vol 55 % en profil Enfant) + vérification live TV `/api/intent` |
 | 18.2 | 🔄 **Home Assistant WebSocket bidirectionnel** : builders JSON-RPC (`auth`, `subscribe_events`, `call_service`) & parseur `state_changed` livrés | `crates/gaia-companion/src/ha_ws.rs` | ✅ `builds_and_parses_home_assistant_ws_events` (client WS persistant TV à raccorder) |
 | 18.3 | [x] **Garde RTSP PiP Caméras LAN (`POST /api/pip/camera`)** : anti-SSRF strict RFC 1918 / `.local` + dispatch `PIP_MEDIA:` | `crates/gaia-companion/src/ha_ws.rs`, `src/http/handlers/media.rs` | ✅ test unitaire + live TV `rtsp://8.8.8.8/live` → `400 Bad Request` (`lan_rtsp_only`) |
 | 18.4 | [x] **Moteur de scènes & automations chaînées** : `SceneContext` + `ScenePredicate` (ET logique) + `ChainedAction::TriggerRule` avec garde anti-boucle (`visited` + `max_steps`) | `crates/gaia-core/src/rituals.rs` | ✅ 3 nouveaux tests unitaires (ET logique, multi-saut, cycle `A→B→A` bloqué) |

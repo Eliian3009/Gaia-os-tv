@@ -64,7 +64,24 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
   - Interaction porte `USE` 3D (`trigger_use_3d` sur touches `23`/`66`/`96`/`99`, SFX `DSDOROPN`).
 - **Tests & TV :** Clippy Win + NDK **`0` warning**, **`271/271`** tests Rust, **`43/43`** routes JVM, `cargo-deny` `exit=0`, `wad_map.rs` **`1 481`** lignes (`< 1 500`), `tv_smoke.ps1 -FullMetrics` **`42/42`**, PSS médian **`106 179 Ko`** (`102 934 / 106 179 / 106 662`), D-Pad **`11,8 ms`** (`12/12/12/11/12`).
 
-## 8. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 8. Qualification Lots 18.1 (Voix locale), 16.1 (Libretro) & 17.4 (`GpuBackend` / KTX2 — 2026-12-24)
+- **Lot 18.1 — Voix 100 % locale hors-cloud (`src/voice_local.rs`, `intent.rs`, `jni_exports.rs`, `MainActivity.java`) :**
+  - `RecognizerIntent.EXTRA_PREFER_OFFLINE` + pont JNI direct `NativeBridge.nativeDispatchVoiceIntent` + route `GET /api/intent` unifiée.
+  - Vérifié live TV (`192.168.2.16:8080`) :
+    - `active dan da dan v2` → `{"ok":true,"action":"theme:2","latency_us":943,"offline":true,"engine":"gaia-intent-local-v1"}`
+    - `profil enfant` → `{"ok":true,"action":"profile:1","latency_us":726,"offline":true}`
+    - `lance doom` (Enfant) → `{"ok":false,"action":"blocked:kid_profile","latency_us":24,"offline":true}`
+    - `volume 90` (Enfant) → `{"ok":true,"action":"volume:55","latency_us":20,"offline":true}` (plafond 55 %)
+    - `profil adulte` → `{"ok":true,"action":"profile:0","latency_us":245,"offline":true}`
+    - `ardoise` → `{"ok":true,"action":"nav:chalk","latency_us":11,"offline":true}`
+- **Lot 16.1 — Runtime Libretro complet (`crates/gaia-retro/src/libretro_bridge.rs`) :**
+  - Conversion vidéo `RGB565`/`XRGB8888`/`0RGB1555` → `RGBA8888` avec gestion du `pitch`, anneau audio borné `RetroAudioRing`, SRAM atomique anti-traversal `RetroSramStore`, trampolines C-ABI `dlsym`.
+  - Vérifié live TV : `GET /api/retro/status` → `{"ok":true,"core_loaded":false,"api_version":1,"frames_run":0,"rewind_slots":0,"rewind_used_bytes":0,"rewind_requests":0,"pixel_format":"RGB565","video_w":0,"video_h":0,"audio_frames":0,"sram_bytes":0}`.
+- **Lot 17.4 — Couche `GpuBackend`, profils GPU & parseur KTX2 (`src/render/backend.rs`, `tests/parser_fuzz.rs`) :**
+  - `Gles32Backend` (défaut) + `Vulkan11PrototypeBackend`, profils `PowerVR`/`Adreno`/`Mali`/`Mesa`, parseur en-tête KTX2 (`BasisLZ`/`Zstd`) fuzzé dans `parser_fuzz.rs` (`0` panic).
+- **Tests & TV :** Clippy Win + NDK **`0` warning**, **`278/278`** tests Rust, **`43/43`** routes JVM, `cargo-deny` `exit=0`, `wad_map.rs` **`1 481`** lignes (`< 1 500`), `tv_smoke.ps1 -FullMetrics` **`42/42`**, PSS médian **`105 447 Ko`** (`126 498 / 105 275 / 105 447`), D-Pad **`12,2 ms`** (`16/11/11/11/12`).
+
+## 9. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).

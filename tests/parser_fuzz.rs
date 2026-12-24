@@ -85,15 +85,21 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
         let _ = gaia_companion::local_drop::scrub_jpeg_exif(&bytes);
         let _ = gaia_companion::local_drop::scrub_png_metadata(&bytes);
 
-        // Netplay packet & Rewind RLE decompressor
+        // Netplay packet, Rewind RLE decompressor & KTX2 header parser
         let _ = gaia_retro::netplay::NetplayInputPacket::decode(&bytes);
         let _ = gaia_retro::rewind::rle_decompress(&bytes, 4096);
+        let _ = gaia::render::backend::parse_ktx2_header(&bytes);
 
-        // Mutated WAD/ZIP prefixes
+        // Mutated WAD/ZIP/KTX2 prefixes
         if i % 5 == 0 {
             let mut prefixed = b"IWAD".to_vec();
             prefixed.extend_from_slice(&bytes);
             let _ = gaia::wad_textures::validate_wad_bytes(&prefixed);
+        }
+        if i % 7 == 0 {
+            let mut ktx = gaia::render::backend::KTX2_MAGIC.to_vec();
+            ktx.extend_from_slice(&bytes);
+            let _ = gaia::render::backend::parse_ktx2_header(&ktx);
         }
     }
 
