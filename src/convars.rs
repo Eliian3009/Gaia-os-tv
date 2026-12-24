@@ -411,6 +411,8 @@ pub fn apply_convar(name: &str, val_str: &str) -> &'static str {
                     _ => crate::profiles::UserProfile::Adult,
                 };
                 crate::profiles::set_user_profile(p);
+                crate::profiles::save_active_profile_to_disk();
+                crate::notif_toast::push(p.label(), crate::notif_toast::NotifKind::Info);
                 return p.label();
             }
             "valeur invalide (0..2)"

@@ -278,9 +278,157 @@ pub fn rules_json() -> String {
     out
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SceneContext {
+    pub hour: u8,
+    pub temp_c: f32,
+    pub media_playing: bool,
+    pub sun_below_horizon: bool,
+    pub active_profile: u8,
+    pub hdmi_active: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ScenePredicate {
+    AfterHour(u8),
+    BeforeHour(u8),
+    TempAbove(f32),
+    MediaPlaying(bool),
+    SunBelowHorizon(bool),
+    ProfileIs(u8),
+    HdmiActive(bool),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChainedAction {
+    EnableNightDrc,
+    SetTargetFps(u32),
+    SetTheme(u8),
+    SetProfile(u8),
+    CapVolume(u8),
+    TriggerWled(&'static str),
+    TriggerRule(&'static str),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ChainedSceneRule {
+    pub id: &'static str,
+    pub all_predicates: &'static [ScenePredicate],
+    pub actions: &'static [ChainedAction],
+}
+
+fn predicate_matches(p: ScenePredicate, ctx: SceneContext) -> bool {
+    match p {
+        ScenePredicate::AfterHour(h) => ctx.hour >= h,
+        ScenePredicate::BeforeHour(h) => ctx.hour < h,
+        ScenePredicate::TempAbove(t) => ctx.temp_c >= t,
+        ScenePredicate::MediaPlaying(m) => ctx.media_playing == m,
+        ScenePredicate::SunBelowHorizon(s) => ctx.sun_below_horizon == s,
+        ScenePredicate::ProfileIs(id) => ctx.active_profile == id,
+        ScenePredicate::HdmiActive(h) => ctx.hdmi_active == h,
+    }
+}
+
+fn collect_rule_actions<'a>(
+    rules: &'a [ChainedSceneRule],
+    rule: &'a ChainedSceneRule,
+    visited: &mut Vec<&'a str>,
+    out: &mut Vec<ChainedAction>,
+    steps: &mut usize,
+    max_steps: usize,
+) {
+    if *steps >= max_steps || visited.contains(&rule.id) {
+        return;
+    }
+    visited.push(rule.id);
+    for &act in rule.actions {
+        if *steps >= max_steps {
+            break;
+        }
+        *steps += 1;
+        match act {
+            ChainedAction::TriggerRule(target_id) => {
+                if let Some(target) = rules.iter().find(|r| r.id == target_id) {
+                    collect_rule_actions(rules, target, visited, out, steps, max_steps);
+                }
+            }
+            leaf => out.push(leaf),
+        }
+    }
+}
+
+/// Évalue un ensemble de scènes composées (ET logique) et résout les déclenchements chaînés
+/// avec garde anti-boucle (`visited`) et plafond strict (`max_steps`, Lot 18.4).
+pub fn eval_chained_rules_bounded(
+    rules: &[ChainedSceneRule],
+    ctx: SceneContext,
+    max_steps: usize,
+) -> Vec<ChainedAction> {
+    let mut visited: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    let mut steps = 0usize;
+    for rule in rules {
+        if steps >= max_steps {
+            break;
+        }
+        if rule.all_predicates.iter().all(|&p| predicate_matches(p, ctx)) {
+            collect_rule_actions(rules, rule, &mut visited, &mut out, &mut steps, max_steps);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compound_and_scene_matches_only_when_all_predicates_hold() {
+        static PREDS: [ScenePredicate; 3] = [
+            ScenePredicate::SunBelowHorizon(true),
+            ScenePredicate::HdmiActive(true),
+            ScenePredicate::ProfileIs(0),
+        ];
+        static ACTS: [ChainedAction; 2] = [ChainedAction::SetTheme(2), ChainedAction::TriggerWled("cinema")];
+        let rules = [ChainedSceneRule { id: "cinema_auto", all_predicates: &PREDS, actions: &ACTS }];
+
+        let ok = SceneContext { sun_below_horizon: true, hdmi_active: true, active_profile: 0, ..Default::default() };
+        assert_eq!(eval_chained_rules_bounded(&rules, ok, 16), vec![ChainedAction::SetTheme(2), ChainedAction::TriggerWled("cinema")]);
+
+        let miss = SceneContext { sun_below_horizon: true, hdmi_active: false, active_profile: 0, ..Default::default() };
+        assert!(eval_chained_rules_bounded(&rules, miss, 16).is_empty());
+    }
+
+    #[test]
+    fn chained_scene_resolves_multi_hop_without_duplication() {
+        static P_CINEMA: [ScenePredicate; 1] = [ScenePredicate::MediaPlaying(true)];
+        static A_CINEMA: [ChainedAction; 2] = [ChainedAction::SetTheme(2), ChainedAction::TriggerRule("night_audio")];
+        static A_AUDIO: [ChainedAction; 2] = [ChainedAction::EnableNightDrc, ChainedAction::CapVolume(55)];
+        static P_NEVER: [ScenePredicate; 1] = [ScenePredicate::AfterHour(25)];
+        let rules = [
+            ChainedSceneRule { id: "cinema", all_predicates: &P_CINEMA, actions: &A_CINEMA },
+            ChainedSceneRule { id: "night_audio", all_predicates: &P_NEVER, actions: &A_AUDIO },
+        ];
+        let ctx = SceneContext { media_playing: true, ..Default::default() };
+        assert_eq!(
+            eval_chained_rules_bounded(&rules, ctx, 16),
+            vec![ChainedAction::SetTheme(2), ChainedAction::EnableNightDrc, ChainedAction::CapVolume(55)]
+        );
+    }
+
+    #[test]
+    fn cyclic_chained_rules_halt_safely_via_anti_loop_guard() {
+        static P_ON: [ScenePredicate; 1] = [ScenePredicate::AfterHour(0)];
+        static A_LOOP_A: [ChainedAction; 2] = [ChainedAction::SetTargetFps(30), ChainedAction::TriggerRule("loop_b")];
+        static A_LOOP_B: [ChainedAction; 2] = [ChainedAction::EnableNightDrc, ChainedAction::TriggerRule("loop_a")];
+        let rules = [
+            ChainedSceneRule { id: "loop_a", all_predicates: &P_ON, actions: &A_LOOP_A },
+            ChainedSceneRule { id: "loop_b", all_predicates: &P_ON, actions: &A_LOOP_B },
+        ];
+        let ctx = SceneContext { hour: 22, ..Default::default() };
+        let res = eval_chained_rules_bounded(&rules, ctx, 16);
+        assert_eq!(res, vec![ChainedAction::SetTargetFps(30), ChainedAction::EnableNightDrc]);
+    }
 
     #[test]
     fn markov_learns_dominant_transition() {

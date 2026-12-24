@@ -128,6 +128,8 @@ mod tests {
             );
         }
         assert!(html.contains("/studio"));
+        assert!(html.contains("id='prof-0'"));
+        assert!(html.contains("gaia_profile"));
     }
 
     #[test]

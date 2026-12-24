@@ -11,7 +11,7 @@ use gaia_retro::wad_map::{self, Doom3dMap, VERTEX_STRIDE_FLOATS};
 use glow::HasContext;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const WORLD_VS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_3d_world.vert.glsl"));
 const WORLD_FS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_3d_world.frag.glsl"));
@@ -20,6 +20,11 @@ const WORLD_FS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shader
 static INPUT_BITS: AtomicU32 = AtomicU32::new(0);
 static PULSE_FRAMES: [AtomicU32; 9] = [const { AtomicU32::new(0) }; 9];
 static MUZZLE_FLASH_TICKS: AtomicU32 = AtomicU32::new(0);
+static USE_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+pub fn trigger_use_3d() {
+    USE_REQUESTED.store(true, Ordering::Relaxed);
+}
 
 pub const BIT_FWD: u32 = 1 << 0;
 pub const BIT_BACK: u32 = 1 << 1;
@@ -209,14 +214,24 @@ impl Doom3dRenderer {
     pub unsafe fn ensure_map_loaded(
         &mut self,
         gl: &glow::Context,
+        wad_tex_array: glow::Texture,
         wad_path: Option<&str>,
-        name_to_layer: &HashMap<String, u8>,
+        name_to_layer: &mut HashMap<String, u8>,
     ) {
         let pending_map = doom_config::take_pending_3d_map();
         let wad_changed = wad_path.is_some() && self.loaded_wad.as_deref() != wad_path;
 
         if pending_map.is_some() || wad_changed || !self.gpu_uploaded {
             if let Some(wp) = wad_path {
+                if pending_map.is_some() || wad_changed {
+                    crate::wad_textures::DoomWadTextureManager::reload_wad_atlas_for_map(
+                        gl,
+                        wad_tex_array,
+                        wp,
+                        pending_map.as_deref(),
+                        name_to_layer,
+                    );
+                }
                 match wad_map::load_wad_3d_map(Path::new(wp), pending_map.as_deref(), name_to_layer) {
                     Ok(loaded) => {
                         log::info!(
@@ -320,6 +335,31 @@ impl Doom3dRenderer {
             let target_y = fy + 41.0 * gaia_retro::wad_map::DOOM_SCALE;
             self.cam_pos[1] += (target_y - self.cam_pos[1]) * (dt * 12.0).min(1.0);
         }
+        // Interaction porte USE en 3D (ouvre le linedef porte bloquant le plus proche <= 3.0 m)
+        if USE_REQUESTED.swap(false, Ordering::Relaxed) {
+            let (cx, cz) = (self.cam_pos[0], self.cam_pos[2]);
+            let mut best: Option<(f32, usize)> = None;
+            for (i, w) in self.map.walls.iter().enumerate() {
+                if !w.blocking || !w.is_door {
+                    continue;
+                }
+                let vx = w.x2 - w.x1;
+                let vz = w.z2 - w.z1;
+                let l2 = vx * vx + vz * vz;
+                let t = if l2 < 1e-6 { 0.0 } else { (((cx - w.x1) * vx + (cz - w.z1) * vz) / l2).clamp(0.0, 1.0) };
+                let dx = cx - (w.x1 + t * vx);
+                let dz = cz - (w.z1 + t * vz);
+                let d2 = dx * dx + dz * dz;
+                if d2 < 9.0 && best.is_none_or(|(bd, _)| d2 < bd) {
+                    best = Some((d2, i));
+                }
+            }
+            if let Some((_, idx)) = best {
+                self.map.walls[idx].blocking = false;
+                let _ = crate::doom_sfx::play("DSDOROPN", 0.80);
+                crate::notif_toast::push("[GZDoom] Porte ouverte", crate::notif_toast::NotifKind::Success);
+            }
+        }
     }
 
     fn collides(&self, x: f32, z: f32) -> bool {
@@ -356,9 +396,9 @@ impl Doom3dRenderer {
         time: f32,
         wad_tex_array: glow::Texture,
         wad_path: Option<&str>,
-        name_to_layer: &HashMap<String, u8>,
+        name_to_layer: &mut HashMap<String, u8>,
     ) {
-        self.ensure_map_loaded(gl, wad_path, name_to_layer);
+        self.ensure_map_loaded(gl, wad_tex_array, wad_path, name_to_layer);
 
         let dt = if self.last_time > 0.0 {
             (time - self.last_time).clamp(0.001, 0.05)

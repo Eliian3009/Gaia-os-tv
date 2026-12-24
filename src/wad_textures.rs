@@ -171,6 +171,7 @@ impl DoomWadTextureManager {
         if let Some(path) = wad_candidates.iter().find(|p| Path::new(p).exists()) {
             if Self::load_authentic_wad_assets(
                 path,
+                None,
                 &mut palette,
                 &mut name_to_layer,
                 &mut all_layers_rgba,
@@ -242,8 +243,58 @@ impl DoomWadTextureManager {
         }
     }
 
+    /// Recharge à chaud l'atlas 128 couches existant en priorisant les textures de `map_name` (zéro fuite GPU).
+    ///
+    /// # Safety
+    /// Le contexte OpenGL ES 3.0 `gl` doit être courant et `gl_tex_array` valide.
+    pub unsafe fn reload_wad_atlas_for_map(
+        gl: &glow::Context,
+        gl_tex_array: glow::Texture,
+        wad_path: &str,
+        map_name: Option<&str>,
+        name_to_layer: &mut HashMap<String, u8>,
+    ) -> bool {
+        let mut palette = [[0u8; 3]; 256];
+        let mut new_map = HashMap::with_capacity(256);
+        let mut all_layers_rgba = vec![0u8; TEX_WIDTH * TEX_HEIGHT * 4 * MAX_TEX_LAYERS];
+        Self::generate_fallback_layers(&mut all_layers_rgba);
+        if !Self::load_authentic_wad_assets(
+            wad_path,
+            map_name,
+            &mut palette,
+            &mut new_map,
+            &mut all_layers_rgba,
+        ) {
+            return false;
+        }
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(gl_tex_array));
+        gl.tex_sub_image_3d(
+            glow::TEXTURE_2D_ARRAY,
+            0,
+            0,
+            0,
+            0,
+            TEX_WIDTH as i32,
+            TEX_HEIGHT as i32,
+            MAX_TEX_LAYERS as i32,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(&all_layers_rgba),
+        );
+        gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+        *name_to_layer = new_map;
+        log::info!(
+            "GAIA-WAD-TEX : Atlas 128 couches rechargé pour '{}' ({} textures mappées)",
+            map_name.unwrap_or("defaut"),
+            name_to_layer.len()
+        );
+        true
+    }
+
     fn load_authentic_wad_assets(
         wad_path: &str,
+        target_map: Option<&str>,
         palette: &mut [[u8; 3]; 256],
         name_to_layer: &mut HashMap<String, u8>,
         all_layers_rgba: &mut [u8],
@@ -302,7 +353,8 @@ impl DoomWadTextureManager {
 
         let Some(pnames_raw) = read_lump("PNAMES", &mut file) else { return false };
         let pnames = Self::parse_pnames(&pnames_raw);
-        let (priority_walls, priority_flats) = Self::collect_priority_map_textures(&mut file, &directory);
+        let (priority_walls, priority_flats) =
+            Self::collect_priority_map_textures(&mut file, &directory, target_map);
 
         let mut all_defs: Vec<CompositeTextureDef> = Vec::new();
         for tex_lump_name in ["TEXTURE1", "TEXTURE2"] {
@@ -383,19 +435,32 @@ impl DoomWadTextureManager {
         String::from_utf8_lossy(&bytes[..end]).trim().to_uppercase()
     }
 
-    /// Extrait les noms de murs (`SIDEDEFS`) et flats (`SECTORS`) utilisés par la première carte du WAD.
+    /// Extrait les noms de murs (`SIDEDEFS`) et flats (`SECTORS`) de `target_map` (ou la première carte du WAD).
     fn collect_priority_map_textures(
         file: &mut File,
         directory: &[LumpEntry],
+        target_map: Option<&str>,
     ) -> (HashSet<String>, HashSet<String>) {
         let mut priority_walls = HashSet::new();
         let mut priority_flats = HashSet::new();
-        let Some(map_idx) = directory
-            .iter()
-            .enumerate()
-            .find(|(idx, e)| Self::is_map_marker_name(&e.name) && idx + 5 < directory.len())
-            .map(|(idx, _)| idx)
-        else {
+        let req_upper = target_map.map(|s| s.to_ascii_uppercase());
+        let map_idx = req_upper
+            .as_deref()
+            .and_then(|req| {
+                directory
+                    .iter()
+                    .enumerate()
+                    .find(|(idx, e)| e.name == req && idx + 5 < directory.len())
+                    .map(|(idx, _)| idx)
+            })
+            .or_else(|| {
+                directory
+                    .iter()
+                    .enumerate()
+                    .find(|(idx, e)| Self::is_map_marker_name(&e.name) && idx + 5 < directory.len())
+                    .map(|(idx, _)| idx)
+            });
+        let Some(map_idx) = map_idx else {
             return (priority_walls, priority_flats);
         };
 
@@ -832,7 +897,7 @@ mod tests {
         let path = std::env::temp_dir().join("gaia_test_prio_tex.wad");
         std::fs::write(&path, &wad).expect("write temp wad");
         let mut f = File::open(&path).expect("open temp wad");
-        let (walls, flats) = DoomWadTextureManager::collect_priority_map_textures(&mut f, &dir);
+        let (walls, flats) = DoomWadTextureManager::collect_priority_map_textures(&mut f, &dir, None);
         let _ = std::fs::remove_file(&path);
 
         assert!(walls.contains("STEP1"));
@@ -840,5 +905,44 @@ mod tests {
         assert!(!walls.contains("-"));
         assert!(flats.contains("FLOOR4_8"));
         assert!(!flats.contains("F_SKY1"));
+    }
+
+    #[test]
+    fn collect_priority_map_textures_targets_requested_map() {
+        let mut sd1 = [0u8; 30];
+        sd1[20..28].copy_from_slice(b"STARTAN2");
+        let mut sec1 = [0u8; 26];
+        sec1[4..12].copy_from_slice(b"FLOOR4_8");
+
+        let mut sd2 = [0u8; 30];
+        sd2[20..28].copy_from_slice(b"TEKWALL4");
+        let mut sec2 = [0u8; 26];
+        sec2[4..12].copy_from_slice(b"NUKAGE1\0");
+
+        let lumps: [(&str, &[u8]); 12] = [
+            ("E1M1", &[]), ("THINGS", &[]), ("LINEDEFS", &[]), ("SIDEDEFS", &sd1), ("VERTEXES", &[]), ("SECTORS", &sec1),
+            ("E1M2", &[]), ("THINGS", &[]), ("LINEDEFS", &[]), ("SIDEDEFS", &sd2), ("VERTEXES", &[]), ("SECTORS", &sec2),
+        ];
+        let mut wad = Vec::new();
+        wad.extend_from_slice(b"IWAD");
+        wad.extend_from_slice(&(lumps.len() as u32).to_le_bytes());
+        wad.extend_from_slice(&0u32.to_le_bytes());
+        let mut dir = Vec::new();
+        for (name, data) in &lumps {
+            let off = wad.len() as u64;
+            wad.extend_from_slice(data);
+            dir.push(LumpEntry { name: (*name).to_string(), offset: off, size: data.len() });
+        }
+
+        let path = std::env::temp_dir().join("gaia_test_prio_e1m2.wad");
+        std::fs::write(&path, &wad).expect("write temp wad");
+        let mut f = File::open(&path).expect("open temp wad");
+        let (walls, flats) = DoomWadTextureManager::collect_priority_map_textures(&mut f, &dir, Some("E1M2"));
+        let _ = std::fs::remove_file(&path);
+
+        assert!(walls.contains("TEKWALL4"));
+        assert!(!walls.contains("STARTAN2"));
+        assert!(flats.contains("NUKAGE1"));
+        assert!(!flats.contains("FLOOR4_8"));
     }
 }

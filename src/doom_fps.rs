@@ -162,6 +162,14 @@ pub fn next_music_track() {
 
 /// Lance DOOM nativement sur l'Écran-Titre avec menus complets et sauvegardes persistantes
 pub fn launch_wad(wad_path: &str) -> bool {
+    if !crate::profiles::get_user_profile().allow_mature_games() {
+        log::warn!("GAIA-DOOM-FPS : [Profil Enfant] Accès restreint (DOOM) sur '{}'", wad_path);
+        crate::notif_toast::push(
+            "[Profil Enfant] Accès restreint (DOOM)",
+            crate::notif_toast::NotifKind::Warning,
+        );
+        return false;
+    }
     let Some(real_path) = resolve_readable_wad(wad_path) else {
         log::error!("GAIA-DOOM-FPS : Aucun fichier WAD lisible pour '{}'", wad_path);
         return false;
@@ -698,7 +706,7 @@ impl DoomFpsRenderer {
                 time,
                 wad_tex_array,
                 wp.as_deref(),
-                &self.wad_name_to_layer,
+                &mut self.wad_name_to_layer,
             );
             return;
         }

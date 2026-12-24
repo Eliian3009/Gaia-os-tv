@@ -46,6 +46,7 @@ pub struct WadLinedef {
     pub v1: usize,
     pub v2: usize,
     pub flags: u16,
+    pub special: u16,
     pub right_side: Option<usize>,
     pub left_side: Option<usize>,
 }
@@ -66,6 +67,7 @@ pub struct CollisionWall {
     pub z2: f32,
     pub blocking: bool,
     pub floor_diff: f32,
+    pub is_door: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -816,6 +818,7 @@ pub fn load_wad_3d_map(
                 v1: u16::from_le_bytes([c[0], c[1]]) as usize,
                 v2: u16::from_le_bytes([c[2], c[3]]) as usize,
                 flags: u16::from_le_bytes([c[4], c[5]]),
+                special: u16::from_le_bytes([c[6], c[7]]),
                 right_side: if r == 0xFFFF { None } else { Some(r as usize) },
                 left_side: if l == 0xFFFF { None } else { Some(l as usize) },
             }
@@ -916,6 +919,7 @@ fn build_mesh_from_parsed(
                         z2: p2.y,
                         blocking: true,
                         floor_diff: 999.0,
+                        is_door: false,
                     });
                 }
             }
@@ -1013,6 +1017,9 @@ fn build_mesh_from_parsed(
                     }
                     let impassable = (ld.flags & 1) != 0;
                     let diff = (rsec.floor_h - lsec.floor_h).abs();
+                    let is_door = matches!(ld.special, 1 | 26 | 27 | 28 | 31 | 32 | 33 | 34 | 117 | 118)
+                        || (rsec.ceil_h - rsec.floor_h).abs() <= 0.1
+                        || (lsec.ceil_h - lsec.floor_h).abs() <= 0.1;
                     walls.push(CollisionWall {
                         x1: p1.x,
                         z1: p1.y,
@@ -1020,6 +1027,7 @@ fn build_mesh_from_parsed(
                         z2: p2.y,
                         blocking: impassable || diff > 24.0 * DOOM_SCALE,
                         floor_diff: diff,
+                        is_door,
                     });
                 }
             }
@@ -1119,7 +1127,7 @@ pub fn build_procedural_hangar_map() -> Doom3dMap {
         let (x1, z1) = corners[i];
         let (x2, z2) = corners[(i + 1) % 4];
         push_wall_quad(&mut gpu, x1, z1, x2, z2, 0.0, h, 0.0, 6.0, 2.0, 0.0, 1.0, 0.72, if i % 2 == 0 { 1.08 } else { 0.88 }, 0.0);
-        walls.push(CollisionWall { x1, z1, x2, z2, blocking: true, floor_diff: 999.0 });
+        walls.push(CollisionWall { x1, z1, x2, z2, blocking: true, floor_diff: 999.0, is_door: false });
     }
     // 2 piliers centraux
     for px in [-4.5f32, 4.5f32] {
@@ -1129,7 +1137,7 @@ pub fn build_procedural_hangar_map() -> Doom3dMap {
             let (x1, z1) = pc[i];
             let (x2, z2) = pc[(i + 1) % 4];
             push_wall_quad(&mut gpu, x2, z2, x1, z1, 0.0, h, 0.0, 1.0, 2.0, 0.0, 2.0, 0.82, 1.0, 0.0);
-            walls.push(CollisionWall { x1, z1, x2, z2, blocking: true, floor_diff: 999.0 });
+            walls.push(CollisionWall { x1, z1, x2, z2, blocking: true, floor_diff: 999.0, is_door: false });
         }
     }
     // Sol principal + bassin Nukage central (flags = 1.0)
@@ -1323,6 +1331,7 @@ mod tests {
                 v1: i,
                 v2: (i + 1) % 6,
                 flags: 1,
+                special: 0,
                 right_side: Some(0),
                 left_side: None,
             })
@@ -1366,6 +1375,7 @@ mod tests {
                 v1: i,
                 v2: (i + 1) % 4,
                 flags: 1,
+                special: 0,
                 right_side: Some(0),
                 left_side: None,
             })
@@ -1375,6 +1385,7 @@ mod tests {
                 v1: 4 + i,
                 v2: 4 + (i + 1) % 4,
                 flags: 1,
+                special: 0,
                 right_side: Some(0),
                 left_side: None,
             });
@@ -1424,17 +1435,17 @@ mod tests {
         let sidedefs = vec![make_test_sidedef(0), make_test_sidedef(1)];
         let linedefs = vec![
             // Sector 0 outer
-            WadLinedef { v1: 0, v2: 1, flags: 1, right_side: Some(0), left_side: None },
-            WadLinedef { v1: 2, v2: 3, flags: 1, right_side: Some(0), left_side: None },
-            WadLinedef { v1: 3, v2: 0, flags: 1, right_side: Some(0), left_side: None },
+            WadLinedef { v1: 0, v2: 1, flags: 1, special: 0, right_side: Some(0), left_side: None },
+            WadLinedef { v1: 2, v2: 3, flags: 1, special: 0, right_side: Some(0), left_side: None },
+            WadLinedef { v1: 3, v2: 0, flags: 1, special: 0, right_side: Some(0), left_side: None },
             // Shared edge (right=0, left=1)
-            WadLinedef { v1: 1, v2: 2, flags: 4, right_side: Some(0), left_side: Some(1) },
+            WadLinedef { v1: 1, v2: 2, flags: 4, special: 0, right_side: Some(0), left_side: Some(1) },
             // Sector 1 outer
-            WadLinedef { v1: 1, v2: 4, flags: 1, right_side: Some(1), left_side: None },
-            WadLinedef { v1: 4, v2: 5, flags: 1, right_side: Some(1), left_side: None },
-            WadLinedef { v1: 5, v2: 2, flags: 1, right_side: Some(1), left_side: None },
+            WadLinedef { v1: 1, v2: 4, flags: 1, special: 0, right_side: Some(1), left_side: None },
+            WadLinedef { v1: 4, v2: 5, flags: 1, special: 0, right_side: Some(1), left_side: None },
+            WadLinedef { v1: 5, v2: 2, flags: 1, special: 0, right_side: Some(1), left_side: None },
             // Self-referencing linedef inside sector 1 (both sides sector 1)
-            WadLinedef { v1: 1, v2: 5, flags: 4, right_side: Some(1), left_side: Some(1) },
+            WadLinedef { v1: 1, v2: 5, flags: 4, special: 0, right_side: Some(1), left_side: Some(1) },
         ];
         // Player 1 spawn inside elevated sector 1 at doom (64, 0) -> world (2.0, 0.0)
         let mut things = Vec::new();

@@ -56,7 +56,15 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
   - `GET /studio` (`8 675` o) : validateur `.gaiatheme` (swatch + contraste WCAG) + **aperçu WebGL2 GLSL ES 3.00 temps réel** + garde PowerVR SGX (`/api/shader/validate`).
 - **`scripts/tv_smoke.ps1 -FullMetrics` :** **42/42**, PSS médian **`44 848 Ko`** (`60 965 / 44 848 / 44 820 Ko`), latence D-Pad **`11,6 ms`** (`12/10/11/13/12 ms`).
 
-## 7. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 7. Qualification Lots 17.2, 18.4 & GAIA-GZDoom Étape 4 (`E1M2` — 2026-12-24)
+- **Lot 17.2 (Profils isolés) :** `ProfilePolicy` (`Adulte` / `Enfant` / `Invité`), persistance `gaia_profile.txt`, sélecteur `prof-0/1/2` dans `remote.html`. Vérifié live TV : `gaia_profile=1` bloque `/nav/doom1` (`[Profil Enfant] Accès restreint (DOOM)`).
+- **Lot 18.4 (Automations chaînées) :** `eval_chained_rules_bounded` (ET logique + déclenchement multi-saut + garde anti-boucle `visited` & `max_steps`, 3 nouveaux tests unitaires).
+- **GAIA-GZDoom Étape 4 (Atlas dynamique 128 couches & portes `USE`) :**
+  - `reload_wad_atlas_for_map` recharge à chaud les 128 couches (`glTexSubImage3D`, zéro fuite GPU) : vérifié live sur **`E1M2`** (`94` murs + `32` sols authentiques chargés, **`126` textures mappées**, `24 654` sommets, `380` secteurs, `34` lumières dynamiques, capture `tv_gzdoom_e1m2_dynamic_atlas.png`).
+  - Interaction porte `USE` 3D (`trigger_use_3d` sur touches `23`/`66`/`96`/`99`, SFX `DSDOROPN`).
+- **Tests & TV :** Clippy Win + NDK **`0` warning**, **`271/271`** tests Rust, **`43/43`** routes JVM, `cargo-deny` `exit=0`, `wad_map.rs` **`1 481`** lignes (`< 1 500`), `tv_smoke.ps1 -FullMetrics` **`42/42`**, PSS médian **`106 179 Ko`** (`102 934 / 106 179 / 106 662`), D-Pad **`11,8 ms`** (`12/12/12/11/12`).
+
+## 8. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).
