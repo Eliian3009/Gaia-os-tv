@@ -33,6 +33,7 @@ pub fn dispatch(
         RouteId::ManifestWebmanifest => system::handle_manifest(),
         RouteId::GamepadHtml => system::handle_gamepad_html(),
         RouteId::DiagHtml => system::handle_diag_html(),
+        RouteId::NetstreamHtml => media::handle_netstream_html(),
 
         // Auth & Kiosque
         RouteId::ApiPinGetNotAllowed => auth::handle_pin_get_not_allowed(),
@@ -72,6 +73,9 @@ pub fn dispatch(
         RouteId::ApiRaopArtwork => media::handle_raop_artwork(),
         RouteId::ApiDlnaDiscover => media::handle_dlna_discover(),
         RouteId::ApiDlnaBrowse => media::handle_dlna_browse(req),
+        RouteId::ApiNetstreamSubnets => media::handle_netstream_subnets(),
+        RouteId::ApiNetstreamScan => media::handle_netstream_scan(req),
+        RouteId::ApiNetstreamProbe => media::handle_netstream_probe(req),
         RouteId::ApiAudioContent => media::handle_audio_content(req),
         RouteId::ApiAudioSweep => media::handle_audio_sweep(),
         RouteId::ApiAudioGlobalDrc => media::handle_audio_global_drc(req),

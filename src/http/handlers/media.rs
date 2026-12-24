@@ -99,6 +99,88 @@ pub fn handle_dlna_discover() -> Response {
     Response::json_public_ro(gaia_companion::upnp_dlna::servers_json(&servers))
 }
 
+/// Page web sobre NetStream (`/netstream`, zéro CDN externe).
+pub fn handle_netstream_html() -> Response {
+    Response::html(gaia_companion::netstream_html::render_netstream_page())
+}
+
+/// Retourne les sous-réseaux locaux privés (RFC 1918) détectés immédiatement.
+pub fn handle_netstream_subnets() -> Response {
+    let subnets = gaia_companion::netstream_auto::detect_accessible_subnets();
+    let arr = subnets
+        .iter()
+        .map(|s| format!("\"{}\"", s.cidr()))
+        .collect::<Vec<_>>()
+        .join(",");
+    Response::json_public_ro(format!("{{\"ok\":true,\"subnets\":[{arr}]}}"))
+}
+
+static NETSTREAM_SCAN_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct ScanBusyGuard;
+
+impl Drop for ScanBusyGuard {
+    fn drop(&mut self) {
+        NETSTREAM_SCAN_BUSY.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Lance un scan borné ONVIF + réseaux privés RFC 1918 + sondage RTSP `OPTIONS`.
+/// Protégé par verrou single-flight (`429 Too Many Requests` si un scan tourne déjà).
+pub fn handle_netstream_scan(req: &Request) -> Response {
+    if NETSTREAM_SCAN_BUSY
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return Response::json(
+            "429 Too Many Requests",
+            "{\"ok\":false,\"error\":\"scan_in_progress\"}",
+        );
+    }
+    let _guard = ScanBusyGuard;
+    let timeout_secs = req
+        .query_param("timeout")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(2)
+        .clamp(1, 3);
+    let max_subnets = req
+        .query_param("max_subnets")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(3)
+        .clamp(1, 4);
+    let report = gaia_companion::netstream_auto::auto_discover_streams(timeout_secs, max_subnets);
+    Response::json_public_ro(gaia_companion::netstream_auto::report_to_json(&report))
+}
+
+/// Sonde une URL RTSP LAN (anti-SSRF RFC 1918, zéro fuite d'identifiants).
+pub fn handle_netstream_probe(req: &Request) -> Response {
+    let url = req.query_param_decoded("url").unwrap_or_default();
+    if !gaia_companion::ha_ws::is_safe_lan_rtsp_url(&url) {
+        return Response::json(
+            "400 Bad Request",
+            "{\"ok\":false,\"error\":\"lan_rtsp_only\"}",
+        );
+    }
+    match gaia_companion::netstream_auto::probe_rtsp_stream(&url, 600) {
+        Ok(res) => {
+            let safe = res.url.replace('\\', "\\\\").replace('"', "\\\"");
+            Response::json_public_ro(format!(
+                "{{\"ok\":true,\"url\":\"{safe}\",\"status\":{},\"auth_required\":{},\"latency_ms\":{}}}",
+                res.status_code, res.auth_required, res.latency_ms
+            ))
+        }
+        Err(e) => {
+            let msg = e.to_string().replace('\\', "\\\\").replace('"', "\\\"");
+            Response::json("502 Bad Gateway", format!("{{\"ok\":false,\"error\":\"{msg}\"}}"))
+        }
+    }
+}
+
 pub fn handle_dlna_browse(req: &Request) -> Response {
     let dec_url = req.query_param_decoded("url").unwrap_or_default();
     let obj_id = req.query_param("id").unwrap_or("0");
@@ -378,4 +460,18 @@ pub fn handle_cloud_gamepass(req: &Request) -> Response {
     crate::ipc_ram::send_abstract_ipc(&format!("CLOUD_GAME:{}", clean));
     crate::notif_toast::push("[CLOUD] Xbox Game Pass", crate::notif_toast::NotifKind::Success);
     Response::json_ok(format!("{{\"ok\":true,\"provider\":\"{}\"}}", clean))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn netstream_probe_rejects_public_ip_ssrf() {
+        let raw = b"GET /api/netstream/probe?url=rtsp%3A%2F%2F8.8.8.8%3A554%2Flive HTTP/1.1\r\nHost: tv\r\n\r\n";
+        let (req, _) = Request::parse_head(raw).expect("parse request head");
+        let resp = handle_netstream_probe(&req);
+        assert_eq!(resp.status, "400 Bad Request");
+        assert!(String::from_utf8_lossy(&resp.body).contains("lan_rtsp_only"));
+    }
 }

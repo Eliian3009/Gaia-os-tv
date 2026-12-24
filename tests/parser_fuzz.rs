@@ -93,6 +93,13 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
         let _ = gaia_retro::rewind::rle_decompress(&bytes, 4096);
         let _ = gaia::render::backend::parse_ktx2_header(&bytes);
 
+        // NetStream RTSP interleaved, RTP & H.264 depacketizer
+        let _ = gaia_companion::netstream::demux_interleaved(&bytes);
+        let mut h264_dep = gaia_companion::netstream::H264RtpDepacketizer::new();
+        let _ = h264_dep.push_rtp_payload(&bytes);
+        let _ = gaia_companion::netstream::annexb_to_avcc(&bytes);
+        let _ = gaia_companion::netstream_auto::parse_rtp_packet(&bytes);
+
         // Mutated WAD/ZIP/KTX2 prefixes
         if i % 5 == 0 {
             let mut prefixed = b"IWAD".to_vec();
@@ -132,6 +139,13 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
         let _ = gaia_core::vault_backup::unseal_vault(&text, "fuzz-key");
         let _ = gaia_core::theme_pack::validate_theme_pack(&text, Some(&text));
         let _ = gaia_core::diag_bundle::sanitize_pii(&text);
+
+        // NetStream RTSP URL, SOAP ONVIF & header parsers
+        let _ = gaia_companion::netstream_auto::parse_rtsp_url(&text);
+        let _ = gaia_companion::netstream::extract_xaddr_from_soap(&text);
+        let _ = gaia_companion::netstream::extract_session_id(&text);
+        let _ = gaia_companion::netstream::parse_interleaved_channel(&text);
+        let _ = gaia_companion::netstream_auto::parse_private_ipv4s_from_text(&text);
     }
 }
 

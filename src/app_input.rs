@@ -399,6 +399,12 @@ impl GaiaApp {
                     self.shell.solar.auto_rotate = true;
                 } else if act == "gaia_second_screen" {
                     self.shell.toggle_qr_modal();
+                } else if act == "netstream" {
+                    self.shell.toggle_qr_modal();
+                    crate::notif_toast::push(
+                        "NetStream RTSP : ouvrez /netstream sur :8080",
+                        crate::notif_toast::NotifKind::Info,
+                    );
                 } else if act == "gaia_solar_tour" {
                     self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
                     self.shell.trigger_solar_tour();

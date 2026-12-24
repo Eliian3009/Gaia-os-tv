@@ -1,7 +1,7 @@
 # 🗺️ Roadmap Long Terme & Développement — GAIA-TV OS (`v2.4` → `v4.5` · Lots 14–20)
 
 **Socle actuel vérifié :** `main @ v2.3.0+` (APK multi-ABI R8 signé, **67 / 70** tâches `v2.3` + **socles vérifiés Lots 14–20**)  
-**Matériel de référence mesuré :** TCL Smart TV Android 14 (`rtd6748`, ARMv7, PowerVR SGX GLES 3.2) — **PSS médian `105,4 Mo`**, **latence D-Pad `12,2 ms`**, **293 tests Rust (dont fuzzing 12 000+ entrées) + 43 routes JVM + 3 golden**, **0 warning Clippy**, **max fichier `1 481` lignes**, **42 / 42** `tv_smoke.ps1 -FullMetrics`.
+**Matériel de référence mesuré :** TCL Smart TV Android 14 (`rtd6748`, ARMv7, PowerVR SGX GLES 3.2) — **PSS médian `105,4 Mo`**, **latence D-Pad `12,2 ms`**, **294 tests Rust (dont fuzzing 12 000+ entrées) + 43 routes JVM + 3 golden**, **0 warning Clippy**, **max fichier `1 481` lignes**, **42 / 42** `tv_smoke.ps1 -FullMetrics`.
 
 > **Principes directeurs immuables (v2 → v4)**
 > 1. **100 % local & souverain par défaut** : zéro dépendance cloud obligatoire, zéro télémétrie sortante, secrets chiffrés matériellement (`AndroidKeyStore`).
@@ -88,7 +88,7 @@ flowchart LR
 |---|---|---|---|
 | 18.1 | [x] **Commandes vocales hors-cloud** : `RecognizerIntent.EXTRA_PREFER_OFFLINE` + pont JNI direct (`nativeDispatchVoiceIntent`) + exécuteur `src/voice_local.rs` relié à `intent.rs` (Levenshtein + navigation + profils + respect contrôle parental Enfant) partagé avec `/api/intent` | `src/voice_local.rs`, `crates/gaia-companion/src/intent.rs`, `src/jni_exports.rs`, `MainActivity.java` | ✅ tests unitaires (`< 500 ms`, blocage DOOM & plafond vol 55 % en profil Enfant) + vérification live TV `/api/intent` |
 | 18.2 | [x] **Home Assistant WebSocket bidirectionnel** : primitives client RFC 6455 (`build_client_upgrade_request`, `encode_masked_client_text_frame`, `decode_server_frame`), machine à états `HaWsSession`, garde LAN anti-SSRF, backoff `1s..60s` et client TCP `connect_and_pump_ha_ws_tcp` | `crates/gaia-companion/src/ha_ws.rs`, `crates/gaia-companion/src/ws_rfc6455.rs` | ✅ test d'intégration loopback TCP (upgrade `101`, `auth_required` → `auth_ok` → `subscribe_events` → `state_changed`) |
-| 18.3 | [x] **Garde RTSP PiP Caméras LAN (`POST /api/pip/camera`)** : anti-SSRF strict RFC 1918 / `.local` + dispatch `PIP_MEDIA:` | `crates/gaia-companion/src/ha_ws.rs`, `src/http/handlers/media.rs` | ✅ test unitaire + live TV `rtsp://8.8.8.8/live` → `400 Bad Request` (`lan_rtsp_only`) |
+| 18.3 | [x] **Garde RTSP PiP Caméras LAN (`POST /api/pip/camera`) & NetStream (`/netstream`)** : anti-SSRF strict RFC 1918 / `.local`, découverte ONVIF/RTSP LAN bornée + dépaqueteur H.264 TCP + verrou single-flight `429` | `crates/gaia-companion/src/{ha_ws,netstream,netstream_auto}.rs`, `assets/netstream.html`, `src/http/handlers/media.rs` | ✅ tests unitaires + fuzzing `12 000+` entrées + `unslop-anything` `0` finding + live TV `rtsp://8.8.8.8/live` → `400 Bad Request` (`lan_rtsp_only`) |
 | 18.4 | [x] **Moteur de scènes & automations chaînées** : `SceneContext` + `ScenePredicate` (ET logique) + `ChainedAction::TriggerRule` avec garde anti-boucle (`visited` + `max_steps`) | `crates/gaia-core/src/rituals.rs` | ✅ 3 nouveaux tests unitaires (ET logique, multi-saut, cycle `A→B→A` bloqué) |
 
 ### 🌍 Lot 19 — Multi-TV LAN, Certification ARM64 & Plugins WASM (`v4.0`, ≈ 1–2 mois)

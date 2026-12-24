@@ -188,6 +188,7 @@ pub const SETTINGS_ITEMS: &[FolderItem] = &[
 pub const GAIA_TOOLS_ITEMS: &[FolderItem] = &[
     FolderItem { title: "Télémétrie SoC Realtek", target: LaunchTarget::SystemAction("telemetry_soc") },
     FolderItem { title: "Vérifier Quota 11 Go", target: LaunchTarget::SystemAction("check_quota") },
+    FolderItem { title: "NetStream (RTSP / ONVIF)", target: LaunchTarget::SystemAction("netstream") },
 ];
 
 pub const CATEGORIES: [CategoryFolder; 8] = [

@@ -99,7 +99,19 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
 - **Tests & Build :** Clippy Win + NDK **`0` warning**, **`293/293`** tests Rust (`104` `gaia` + `3` golden + `3` `parser_fuzz` + `30` `gaia-audio` + `65` `gaia-companion` + `67` `gaia-core` + `21` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 685 263` octets, SHA-256 `2656f628bd3c5fe42bc6d21aec10977d7823f6f84de04caaaf1445f55ab5f7a0`), installé sur TV (`adb install -r` → `Success`).
 - **Note honnête TV live :** `org.smarttube.stable` (`PlaybackActivity`) étant actif au premier plan pendant la vérification, `tv_smoke.ps1 -FullMetrics` et les captures visuelles live (`DLNA D-Pad` + `GZDoom E1M1 billboards`) n'ont pas été déclenchés pour ne pas interrompre la lecture en cours.
 
-## 11. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 11. Finalisation NetStream (`ONVIF / RTSP / H.264 / :8080/netstream` — 2026-12-24)
+- **Moteur pur Rust (`crates/gaia-companion/src/{netstream,netstream_auto,netstream_html}.rs`) :**
+  - Encapsulation RTSP/RTP-over-TCP interleaved (RFC 2326 §10.12), dépaqueteur H.264 FU-A/NALU (RFC 6184), conversion Annex-B → AVCC, horloge RTP 90 kHz, découverte ONVIF WS-Discovery en lecture seule.
+  - Durcissement réseau : `connect_with_timeout` (`ToSocketAddrs` + `TcpStream::connect_timeout`) dans `probe_rtsp_stream` et `RtspStreamReceiver::connect_and_play` (zéro blocage long du pool HTTP), rejet `rtsps://` propre et test `probe_rtsp_rejects_tls_and_fails_fast_on_closed_port`.
+  - Protection anti-SSRF RFC 1918 sur `/api/netstream/probe` (`lan_rtsp_only`) + verrou single-flight `NETSTREAM_SCAN_BUSY` (`429 Too Many Requests` si un scan tourne déjà) sur `/api/netstream/scan`.
+  - Action `tool:netstream` / `LaunchTarget::SystemAction("netstream")` câblée dans `folder_catalog.rs`, `spatial_os.rs` et `app_input.rs` (ouvre la modale QR + toast `:8080/netstream`).
+- **Interface web (`assets/netstream.html` & `assets/remote.html`) :**
+  - `unslop-anything` **`detect.js` : `13` → `0` findings** (et **`0` finding** sur `remote.html`), `record.js --check` **`100 %` intact** (`1/1` lien, `20/20` handlers, `36/36` ids).
+  - Corrections : `:hover` isolés dans `@media (hover: hover)`, `:focus-visible`, `prefers-reduced-motion`, `aria-label` sur tous les champs, pastilles texte `.st-tag` (`OK` / `401` / `HS`), renommage inline (plus de `prompt()`), `aria-live="polite"`, gestion explicite `401` / `429`, et bouton **Caméras** ajouté dans `remote.html`.
+- **Tests & Build :** Clippy Win + NDK **`0` warning**, **`294/294`** tests Rust (`104` `gaia`, `3` golden, `3` `parser_fuzz` couvrant désormais aussi NetStream binaire/texte, `30` `gaia-audio`, `66` `gaia-companion`, `67` `gaia-core`, `21` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 693 023` octets, SHA-256 `43fb29859064bac305cd4ecb3a47996ffdc286cb8d10c0bc1a6df4e796856e3c`) installé sur TV (`adb install -r` → `Success`).
+- **Note honnête TV live :** **SmartTube** (`org.smarttube.stable/...PlaybackActivity`) étant resté actif au premier plan, GAIA n'a pas été relancé (`:8080` injoignable en arrière-plan) pour ne pas interrompre la lecture.
+
+## 12. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).

@@ -95,6 +95,7 @@ pub enum RouteId {
     ManifestWebmanifest,
     GamepadHtml,
     DiagHtml,
+    NetstreamHtml,
 
     // Auth & Kiosque
     ApiPinGetNotAllowed,
@@ -135,6 +136,9 @@ pub enum RouteId {
     ApiRaopArtwork,
     ApiDlnaDiscover,
     ApiDlnaBrowse,
+    ApiNetstreamSubnets,
+    ApiNetstreamScan,
+    ApiNetstreamProbe,
     ApiAudioContent,
     ApiAudioSweep,
     ApiAudioGlobalDrc,
@@ -309,6 +313,7 @@ impl Router {
         add(Method::Get, "/manifest.webmanifest", RouteId::ManifestWebmanifest, ro);
         add(Method::Get, "/gamepad", RouteId::GamepadHtml, ro);
         add(Method::Get, "/diag", RouteId::DiagHtml, ro);
+        add(Method::Get, "/netstream", RouteId::NetstreamHtml, ro);
 
         // Auth & Kiosque
         add(Method::Get, "/api/pin", RouteId::ApiPinGetNotAllowed, ro);
@@ -373,6 +378,9 @@ impl Router {
         add(Method::Get, "/api/raop/artwork", RouteId::ApiRaopArtwork, ro);
         add(Method::Get, "/api/dlna", RouteId::ApiDlnaDiscover, ro);
         add(Method::Get, "/api/dlna/browse", RouteId::ApiDlnaBrowse, ro);
+        add(Method::Get, "/api/netstream/subnets", RouteId::ApiNetstreamSubnets, ro);
+        add(Method::Get, "/api/netstream/scan", RouteId::ApiNetstreamScan, ro);
+        add(Method::Get, "/api/netstream/probe", RouteId::ApiNetstreamProbe, ro);
         add(Method::Get, "/api/audio/content", RouteId::ApiAudioContent, mg);
         add(Method::Get, "/api/audio/sweep", RouteId::ApiAudioSweep, mg);
         add(Method::Get, "/api/audio/global_drc", RouteId::ApiAudioGlobalDrc, mg);

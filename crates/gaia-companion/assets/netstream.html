@@ -1,0 +1,856 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NetStream : Caméras</title>
+<style>
+  :root {
+    --bg: #f6f6f4;
+    --sidebar: #eeeeea;
+    --card: #ffffff;
+    --hover: #e5e5e0;
+    --border: #dadad4;
+    --text: #1c1c1a;
+    --muted: #66665f;
+    --accent: #1f5f5b;
+    --accent-fg: #ffffff;
+    --ok: #1f7a4d;
+    --warn: #a16207;
+    --err: #b42318;
+    --stage: #e9e9e3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141517;
+      --sidebar: #1b1d20;
+      --card: #202327;
+      --hover: #292d32;
+      --border: #2f3339;
+      --text: #eceee8;
+      --muted: #98a0aa;
+      --accent: #3fa39b;
+      --accent-fg: #0b1615;
+      --ok: #4cc38a;
+      --warn: #e5a93c;
+      --err: #ef6a5b;
+      --stage: #1a1c20;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141517;
+    --sidebar: #1b1d20;
+    --card: #202327;
+    --hover: #292d32;
+    --border: #2f3339;
+    --text: #eceee8;
+    --muted: #98a0aa;
+    --accent: #3fa39b;
+    --accent-fg: #0b1615;
+    --ok: #4cc38a;
+    --warn: #e5a93c;
+    --err: #ef6a5b;
+    --stage: #1a1c20;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+  .app { display: flex; min-height: 100vh; }
+  .sidebar {
+    width: 280px;
+    flex-shrink: 0;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+  }
+  .sb-top { padding: 18px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; }
+  .sb-head h1 { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+  .link-btn { background: none; border: 0; color: var(--accent); font-size: 12.5px; font-weight: 500; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+  .link-btn:active { opacity: 0.72; }
+  .search {
+    width: 100%;
+    padding: 7px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 13px;
+  }
+  .search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .nav { padding: 0 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .nav button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13.5px;
+    cursor: pointer;
+  }
+  .nav button:active { background: var(--hover); color: var(--text); }
+  .nav button.active { background: var(--hover); color: var(--text); font-weight: 600; }
+  .sep { height: 1px; background: var(--border); margin: 0 12px; }
+  .cam-list { padding: 10px 8px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .cam-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    padding: 8px 10px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+    cursor: pointer;
+    font-size: 13.5px;
+  }
+  .cam-item:active { background: var(--hover); }
+  .cam-item.active { background: var(--hover); font-weight: 600; }
+  .cam-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .cam-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cam-meta { font-size: 11.5px; color: var(--muted); flex-shrink: 0; }
+  .st-tag {
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 3px 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    background: var(--bg);
+  }
+  .st-tag.ok { color: var(--ok); border-color: var(--ok); }
+  .st-tag.auth { color: var(--warn); border-color: var(--warn); }
+  .st-tag.err { color: var(--err); border-color: var(--err); }
+  .sb-foot { padding: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .primary {
+    width: 100%;
+    padding: 9px 14px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .15s;
+  }
+  .primary:active { opacity: .84; }
+  .primary:disabled { opacity: .55; cursor: wait; }
+  .sb-note { font-size: 12px; color: var(--muted); text-align: center; min-height: 16px; }
+  .sb-links { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .sb-links a { color: var(--muted); text-decoration: none; }
+  .sb-links a:active { color: var(--text); text-decoration: underline; }
+
+  .main { flex: 1; min-width: 0; padding: 28px 34px; }
+  .container { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .head h2 { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; }
+  .sub { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+  .ghost {
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .ghost:active { background: var(--hover); color: var(--text); }
+
+  .stage {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--stage);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .stage svg { width: 100%; height: 100%; display: block; }
+  .stage-caption {
+    position: absolute;
+    bottom: 12px;
+    right: 14px;
+    font-size: 11.5px;
+    color: var(--muted);
+    background: var(--card);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 6px;
+    opacity: .9;
+  }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn {
+    padding: 8px 15px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn:active { background: var(--hover); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-accent { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .btn-accent:active { opacity: .85; background: var(--accent); }
+  .rename-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .rename-row .field { flex: 1; min-width: 180px; }
+  @media (hover: hover) {
+    .link-btn:hover { text-decoration: underline; }
+    .nav button:hover, .cam-item:hover, .ghost:hover, .btn:hover { background: var(--hover); color: var(--text); }
+    .primary:hover, .btn-accent:hover { opacity: .92; }
+    .btn-accent:hover { background: var(--accent); color: var(--accent-fg); }
+    .sb-links a:hover { color: var(--text); text-decoration: underline; }
+  }
+
+  .note {
+    padding: 12px 15px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .panel {
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; font-size: 13px; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; }
+  .kv span:first-child { color: var(--muted); }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; word-break: break-all; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 8px; }
+  .field {
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-size: 13px;
+  }
+  .rows { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 2px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .row:last-child { border-bottom: 0; }
+  .row-title { font-size: 14px; font-weight: 550; }
+  .row-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .empty {
+    padding: 36px 18px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13.5px;
+    border: 1px dashed var(--border);
+    border-radius: 14px;
+    line-height: 1.6;
+  }
+  .feedback { min-height: 20px; font-size: 12.5px; color: var(--muted); }
+  .danger { color: var(--err); }
+  .hidden { display: none !important; }
+
+  @media (max-width: 780px) {
+    .app { flex-direction: column; }
+    .sidebar { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
+    .nav { flex-direction: row; overflow-x: auto; padding-bottom: 8px; }
+    .nav button { width: auto; white-space: nowrap; }
+    .cam-list { flex-direction: row; overflow-x: auto; padding: 8px; }
+    .cam-item { width: auto; flex-shrink: 0; }
+    .cam-meta { display: none; }
+    .sep { display: none; }
+    .main { padding: 18px 16px; }
+    .kv-grid, .form-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="sb-top">
+      <div class="sb-head">
+        <h1>NetStream</h1>
+        <button class="link-btn" onclick="openAdd()">+ Ajouter</button>
+      </div>
+      <input id="search" class="search" type="search" aria-label="Filtrer les caméras" placeholder="Filtrer…" oninput="renderSidebar()" />
+    </div>
+
+    <div class="nav">
+      <button data-view="cam" class="active" onclick="setView('cam')">Direct</button>
+      <button data-view="networks" onclick="setView('networks')"><span>Réseaux</span><span id="net-count"></span></button>
+      <button data-view="history" onclick="setView('history')">Dernier scan</button>
+    </div>
+
+    <div class="sep"></div>
+    <div id="cam-list" class="cam-list"></div>
+
+    <div class="sb-foot">
+      <button id="scan-btn" class="primary" onclick="runScan()">Rechercher sur le réseau</button>
+      <div id="sb-note" class="sb-note" aria-live="polite"></div>
+      <div class="sb-links">
+        <a href="/">← Retour télécommande</a>
+        <button class="link-btn" style="color:var(--muted)" onclick="toggleTheme()" id="theme-btn">Thème</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- VUE DIRECT -->
+    <section id="view-cam" class="container">
+      <div id="empty-cams" class="empty hidden">
+        Aucune caméra enregistrée pour l'instant.<br />
+        Clique sur <strong>Rechercher sur le réseau</strong> pour découvrir tes caméras ONVIF/RTSP locales, ou sur <strong>+ Ajouter</strong> pour saisir une adresse <span class="mono">rtsp://</span>.
+      </div>
+
+      <div id="cam-content" class="container" style="margin:0;gap:18px;">
+        <div class="head">
+          <div>
+            <h2 id="cam-title">Caméra</h2>
+            <div id="cam-sub" class="sub"></div>
+          </div>
+          <button class="ghost" onclick="toggleDetails()">Détails</button>
+        </div>
+
+        <div class="stage">
+          <div id="stage-art" style="width:100%;height:100%"></div>
+          <div id="stage-caption" class="stage-caption">Flux RTSP prêt</div>
+        </div>
+
+        <div class="actions">
+          <div class="btn-group">
+            <button id="btn-probe" class="btn" onclick="probeCurrent()">Vérifier le flux</button>
+            <button id="btn-tv" class="btn btn-accent" onclick="sendToTv()">Afficher sur la TV</button>
+            <button class="btn" onclick="copyUrl()">Copier l'adresse</button>
+          </div>
+          <button id="btn-fav" class="link-btn" style="color:var(--muted)" onclick="toggleFav()">☆ Favori</button>
+        </div>
+
+        <div id="auth-note" class="note hidden">
+          Cette caméra demande un mot de passe (réponse RTSP 401). NetStream ne tente jamais de contourner l'authentification : configure un accès autorisé sur ta caméra ou dans les réglages sécurisés de Gaia.
+        </div>
+
+        <div id="details-panel" class="panel hidden">
+          <div class="kv-grid">
+            <div class="kv"><span>Adresse</span><span id="det-url" class="mono"></span></div>
+            <div class="kv"><span>Source</span><span id="det-src"></span></div>
+            <div class="kv"><span>Statut</span><span id="det-status"></span></div>
+            <div class="kv"><span>Latence</span><span id="det-lat"></span></div>
+          </div>
+          <div style="display:flex;gap:14px;padding-top:4px;">
+            <button class="link-btn" onclick="renameCurrent()">Renommer</button>
+            <button class="link-btn danger" onclick="removeCurrent()">Retirer de la liste</button>
+          </div>
+          <div id="rename-row" class="rename-row hidden">
+            <input id="rename-input" class="field" aria-label="Nouveau nom de la caméra" placeholder="Nouveau nom" />
+            <button class="btn btn-accent" onclick="confirmRename()">Valider</button>
+            <button class="btn" onclick="cancelRename()">Annuler</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ajout manuel inline -->
+      <div id="add-panel" class="panel hidden">
+        <div style="font-size:14px;font-weight:600;">Ajouter une caméra ou un flux</div>
+        <div class="form-row">
+          <input id="new-name" class="field" aria-label="Nom de la caméra" placeholder="Nom (ex. Entrée)" />
+          <input id="new-room" class="field" aria-label="Zone de la caméra" placeholder="Zone (ex. Extérieur)" />
+          <input id="new-url" class="field mono" aria-label="Adresse RTSP ou HTTP de la caméra" placeholder="rtsp://192.168.2.50:554/stream1" />
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-accent" onclick="saveNewCam()">Ajouter</button>
+          <button class="btn" onclick="closeAdd()">Annuler</button>
+        </div>
+      </div>
+
+      <div id="offline-note" class="note hidden">
+        Page ouverte hors serveur (<span class="mono">file://</span>) : la recherche réseau réelle est active dès que la page est servie par GAIA-TV OS (<span class="mono">http://&lt;ip-tv&gt;:8080/netstream</span>). Tu peux quand même préparer et organiser ta liste ici.
+      </div>
+
+      <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+    </section>
+
+    <!-- VUE RÉSEAUX -->
+    <section id="view-networks" class="container hidden">
+      <div class="head">
+        <div>
+          <h2>Réseaux accessibles</h2>
+          <div class="sub">Uniquement les sous-réseaux locaux privés (RFC 1918), jamais Internet.</div>
+        </div>
+        <button class="ghost" onclick="loadSubnets()">Actualiser</button>
+      </div>
+      <div id="nets-list" class="rows"></div>
+      <div id="hosts-wrap" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+        <div style="font-size:14px;font-weight:600;">Appareils vidéo / média trouvés</div>
+        <div id="hosts-list" class="rows"></div>
+      </div>
+    </section>
+
+    <!-- VUE DERNIER SCAN -->
+    <section id="view-history" class="container hidden">
+      <div class="head">
+        <div>
+          <h2>Dernier scan</h2>
+          <div id="scan-meta" class="sub">Aucun scan lancé dans cette session.</div>
+        </div>
+        <button class="ghost" onclick="exportList()">Exporter (.json)</button>
+      </div>
+      <div id="scan-results" class="rows"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+const STORAGE_KEY = 'gaia_netstream_cams_v1';
+const IS_LIVE = location.protocol === 'http:' || location.protocol === 'https:';
+
+let cams = loadCams();
+let selectedId = cams.length ? cams[0].id : null;
+let view = 'cam';
+let subnets = [];
+let lastReport = null;
+let feedbackTimer = null;
+
+function loadCams() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (_) {}
+  return [];
+}
+
+function saveCams() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cams)); } catch (_) {}
+}
+
+function say(msg) {
+  const el = document.getElementById('feedback');
+  el.textContent = msg;
+  clearTimeout(feedbackTimer);
+  feedbackTimer = setTimeout(() => { el.textContent = ''; }, 3500);
+}
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function sceneSvg(cam) {
+  const kind = (cam.room || '').toLowerCase();
+  const isAuth = cam.status === 'auth';
+  let art = `
+    <rect x="0" y="0" width="800" height="450" fill="var(--stage)"/>
+    <rect x="0" y="325" width="800" height="125" fill="var(--bg)" opacity="0.5"/>
+    <rect x="295" y="105" width="210" height="220" rx="6" fill="var(--card)" stroke="var(--border)" stroke-width="3"/>
+    <rect x="330" y="140" width="140" height="185" rx="3" fill="var(--bg)" opacity="0.55"/>
+    <circle cx="448" cy="238" r="6" fill="var(--muted)"/>`;
+  if (kind.includes('garage')) {
+    art = `
+      <rect x="0" y="0" width="800" height="450" fill="var(--stage)"/>
+      <rect x="0" y="335" width="800" height="115" fill="var(--bg)" opacity="0.5"/>
+      <rect x="170" y="110" width="460" height="225" rx="6" fill="var(--card)" stroke="var(--border)" stroke-width="3"/>
+      <line x1="170" y1="166" x2="630" y2="166" stroke="var(--border)" stroke-width="2"/>
+      <line x1="170" y1="222" x2="630" y2="222" stroke="var(--border)" stroke-width="2"/>
+      <line x1="170" y1="278" x2="630" y2="278" stroke="var(--border)" stroke-width="2"/>`;
+  } else if (kind.includes('atelier') || kind.includes('bureau')) {
+    art = `
+      <rect x="0" y="0" width="800" height="450" fill="var(--stage)"/>
+      <rect x="160" y="300" width="480" height="18" rx="4" fill="var(--card)" stroke="var(--border)" stroke-width="2"/>
+      <rect x="305" y="135" width="190" height="165" rx="6" fill="var(--card)" stroke="var(--border)" stroke-width="3"/>
+      <rect x="330" y="160" width="140" height="115" fill="var(--bg)" opacity="0.55"/>`;
+  } else if (kind.includes('jardin') || kind.includes('terrasse')) {
+    art = `
+      <rect x="0" y="0" width="800" height="450" fill="var(--stage)"/>
+      <rect x="0" y="295" width="800" height="155" fill="var(--bg)" opacity="0.5"/>
+      <circle cx="215" cy="240" r="64" fill="var(--card)" stroke="var(--border)" stroke-width="2"/>
+      <rect x="207" y="274" width="16" height="44" fill="var(--muted)" opacity="0.45"/>
+      <circle cx="585" cy="252" r="50" fill="var(--card)" stroke="var(--border)" stroke-width="2"/>
+      <rect x="578" y="276" width="14" height="38" fill="var(--muted)" opacity="0.45"/>`;
+  }
+  const msg = isAuth
+    ? `<rect x="0" y="0" width="800" height="450" fill="var(--bg)" opacity="0.68"/>
+       <text x="400" y="220" text-anchor="middle" fill="var(--text)" font-size="22" font-weight="600" font-family="system-ui,sans-serif">Mot de passe requis (401)</text>
+       <text x="400" y="250" text-anchor="middle" fill="var(--muted)" font-size="14" font-family="system-ui,sans-serif">Accès protégé par la caméra</text>`
+    : `<text x="400" y="405" text-anchor="middle" fill="var(--muted)" font-size="14" font-family="system-ui,sans-serif">${esc(cam.name)} : clique « Afficher sur la TV » pour ouvrir le flux</text>`;
+  return `<svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice">${art}${msg}</svg>`;
+}
+
+function setView(v) {
+  view = v;
+  ['cam', 'networks', 'history'].forEach(k => {
+    document.getElementById('view-' + k).classList.toggle('hidden', k !== v);
+  });
+  document.querySelectorAll('.nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === v);
+  });
+}
+
+function renderSidebar() {
+  const q = (document.getElementById('search').value || '').trim().toLowerCase();
+  const list = cams
+    .filter(c => !q || (`${c.name} ${c.room || ''} ${c.url}`).toLowerCase().includes(q))
+    .sort((a, b) => Number(!!b.fav) - Number(!!a.fav));
+
+  document.getElementById('cam-list').innerHTML = list.map(c => {
+    const stCls = c.status === 'ok' ? 'ok' : (c.status === 'auth' ? 'auth' : (c.status === 'err' ? 'err' : ''));
+    const stLbl = c.status === 'ok' ? 'OK' : (c.status === 'auth' ? '401' : (c.status === 'err' ? 'HS' : '·'));
+    const active = c.id === selectedId && view === 'cam' ? 'active' : '';
+    return `<button class="cam-item ${active}" onclick="pickCam('${esc(c.id)}')">
+      <span class="cam-left">
+        <span class="st-tag ${stCls}">${stLbl}</span>
+        <span class="cam-name">${esc(c.name)}</span>
+      </span>
+      <span class="cam-meta">${c.fav ? '★' : esc(c.room || '')}</span>
+    </button>`;
+  }).join('');
+}
+
+function renderCurrent() {
+  const has = cams.length > 0;
+  document.getElementById('empty-cams').classList.toggle('hidden', has);
+  document.getElementById('cam-content').classList.toggle('hidden', !has);
+  if (!has) { renderSidebar(); return; }
+
+  const cam = cams.find(c => c.id === selectedId) || cams[0];
+  selectedId = cam.id;
+
+  const stText = cam.status === 'ok' ? 'En ligne' : (cam.status === 'auth' ? 'Mot de passe requis' : (cam.status === 'err' ? 'Hors ligne' : 'Non vérifiée'));
+  document.getElementById('cam-title').textContent = cam.name;
+  document.getElementById('cam-sub').textContent = `${cam.room || 'Maison'} · ${stText}`;
+  document.getElementById('stage-art').innerHTML = sceneSvg(cam);
+  document.getElementById('stage-caption').textContent = cam.latency_ms != null ? `${cam.latency_ms} ms` : (cam.source || 'RTSP');
+  document.getElementById('auth-note').classList.toggle('hidden', cam.status !== 'auth');
+  document.getElementById('btn-fav').textContent = cam.fav ? '★ Favori' : '☆ Favori';
+  document.getElementById('btn-tv').disabled = !IS_LIVE || !String(cam.url || '').startsWith('rtsp');
+
+  document.getElementById('det-url').textContent = cam.url;
+  document.getElementById('det-src').textContent = cam.source || 'Manuel';
+  document.getElementById('det-status').textContent = stText;
+  document.getElementById('det-lat').textContent = cam.latency_ms != null ? `${cam.latency_ms} ms` : '—';
+  renderSidebar();
+}
+
+function pickCam(id) {
+  selectedId = id;
+  setView('cam');
+  renderCurrent();
+}
+
+function toggleDetails() {
+  document.getElementById('details-panel').classList.toggle('hidden');
+}
+
+function openAdd() {
+  setView('cam');
+  document.getElementById('add-panel').classList.remove('hidden');
+  document.getElementById('new-name').focus();
+}
+
+function closeAdd() {
+  document.getElementById('add-panel').classList.add('hidden');
+}
+
+function saveNewCam() {
+  const name = document.getElementById('new-name').value.trim();
+  const room = document.getElementById('new-room').value.trim() || 'Maison';
+  const url = document.getElementById('new-url').value.trim();
+  if (!name || (!url.startsWith('rtsp://') && !url.startsWith('rtsps://') && !url.startsWith('http://'))) {
+    say('Indique un nom et une adresse rtsp:// ou http:// valide.');
+    return;
+  }
+  const id = 'cam_' + Date.now();
+  cams.unshift({ id, name, room, url, status: 'unknown', fav: false, source: 'Manuel', latency_ms: null });
+  selectedId = id;
+  saveCams();
+  document.getElementById('new-name').value = '';
+  document.getElementById('new-room').value = '';
+  document.getElementById('new-url').value = '';
+  closeAdd();
+  renderCurrent();
+  say(`« ${name} » ajoutée.`);
+}
+
+function toggleFav() {
+  const cam = cams.find(c => c.id === selectedId);
+  if (!cam) return;
+  cam.fav = !cam.fav;
+  saveCams();
+  renderCurrent();
+}
+
+function renameCurrent() {
+  const cam = cams.find(c => c.id === selectedId);
+  if (!cam) return;
+  const row = document.getElementById('rename-row');
+  const inp = document.getElementById('rename-input');
+  inp.value = cam.name;
+  row.classList.remove('hidden');
+  inp.focus();
+}
+
+function confirmRename() {
+  const cam = cams.find(c => c.id === selectedId);
+  if (!cam) return;
+  const next = document.getElementById('rename-input').value.trim();
+  if (next) {
+    cam.name = next;
+    saveCams();
+    renderCurrent();
+    say(`Renommée en « ${next} ».`);
+  }
+  document.getElementById('rename-row').classList.add('hidden');
+}
+
+function cancelRename() {
+  document.getElementById('rename-row').classList.add('hidden');
+}
+
+function removeCurrent() {
+  cams = cams.filter(c => c.id !== selectedId);
+  selectedId = cams.length ? cams[0].id : null;
+  saveCams();
+  document.getElementById('details-panel').classList.add('hidden');
+  renderCurrent();
+  say('Caméra retirée.');
+}
+
+async function copyUrl() {
+  const cam = cams.find(c => c.id === selectedId);
+  if (!cam) return;
+  try {
+    await navigator.clipboard.writeText(cam.url);
+    say('Adresse copiée.');
+  } catch (_) {
+    say(cam.url);
+  }
+}
+
+async function probeCurrent() {
+  const cam = cams.find(c => c.id === selectedId);
+  if (!cam) return;
+  if (!IS_LIVE) { say('Ouvre /netstream depuis la TV pour tester le flux en direct.'); return; }
+  if (!cam.url.startsWith('rtsp://')) { say('La vérification directe concerne les adresses rtsp://.'); return; }
+  say('Vérification du flux…');
+  try {
+    const r = await fetch('/api/netstream/probe?url=' + encodeURIComponent(cam.url));
+    const d = await r.json();
+    if (d.ok) {
+      cam.url = d.url || cam.url;
+      cam.latency_ms = d.latency_ms;
+      cam.status = d.auth_required ? 'auth' : (d.status >= 200 && d.status < 300 ? 'ok' : 'err');
+      saveCams();
+      renderCurrent();
+      say(d.auth_required ? 'Authentification requise (401).' : `Réponse RTSP ${d.status} (${d.latency_ms} ms).`);
+    } else {
+      cam.status = 'err';
+      saveCams();
+      renderCurrent();
+      say(d.error || 'Flux injoignable.');
+    }
+  } catch (_) {
+    say('Impossible de joindre le serveur GAIA-TV OS.');
+  }
+}
+
+async function sendToTv() {
+  const cam = cams.find(c => c.id === selectedId);
+  if (!cam) return;
+  if (!IS_LIVE) { say('Ouvre /netstream depuis la TV pour envoyer un flux.'); return; }
+  try {
+    const r = await fetch('/api/pip/camera?url=' + encodeURIComponent(cam.url), { method: 'POST' });
+    if (r.status === 401) {
+      say('Session PIN requise (401) : déverrouille dans la télécommande.');
+      return;
+    }
+    const d = await r.json();
+    if (d && d.ok) say(`Flux envoyé en incrustation sur la TV : ${cam.name}.`);
+    else say(`Refusé par la TV (${d && d.error ? d.error : r.status}).`);
+  } catch (_) {
+    say('Impossible d\'envoyer le flux à la TV.');
+  }
+}
+
+async function loadSubnets() {
+  const list = document.getElementById('nets-list');
+  if (!IS_LIVE) {
+    list.innerHTML = `<div class="row"><div><div class="row-title">Mode hors serveur</div><div class="row-sub">Connecte-toi à http://&lt;ip-tv&gt;:8080/netstream pour voir tes réseaux privés détectés.</div></div></div>`;
+    return;
+  }
+  try {
+    const r = await fetch('/api/netstream/subnets');
+    const d = await r.json();
+    subnets = d.subnets || [];
+    document.getElementById('net-count').textContent = subnets.length ? String(subnets.length) : '';
+    if (!subnets.length) {
+      list.innerHTML = `<div class="row"><div class="row-sub">Aucun sous-réseau privé IPv4 détecté.</div></div>`;
+      return;
+    }
+    list.innerHTML = subnets.map(s => `
+      <div class="row">
+        <div>
+          <div class="row-title mono">${esc(s)}</div>
+          <div class="row-sub">Réseau privé local (RFC 1918)</div>
+        </div>
+        <button class="ghost" onclick="runScan()">Scanner</button>
+      </div>`).join('');
+  } catch (_) {
+    list.innerHTML = `<div class="row"><div class="row-sub">Erreur de lecture des réseaux.</div></div>`;
+  }
+}
+
+function mergeScanReport(d) {
+  let added = 0;
+  (d.onvif || []).forEach(c => {
+    if (!cams.some(x => x.url === c.xaddr)) {
+      cams.push({ id: 'onvif_' + Date.now() + '_' + added, name: `Caméra ${c.ip}`, room: 'ONVIF', url: c.xaddr, status: 'ok', fav: false, source: 'ONVIF', latency_ms: null });
+      added++;
+    }
+  });
+  (d.rtsp || []).forEach(s => {
+    const st = s.auth_required ? 'auth' : (s.status >= 200 && s.status < 300 ? 'ok' : 'err');
+    const existing = cams.find(x => x.url === s.url);
+    if (existing) {
+      existing.status = st;
+      existing.latency_ms = s.latency_ms;
+    } else {
+      const host = (s.url.split('://')[1] || '').split('/')[0] || s.url;
+      cams.push({ id: 'rtsp_' + Date.now() + '_' + added, name: `Flux ${host}`, room: 'Réseau local', url: s.url, status: st, fav: false, source: 'Scan RTSP', latency_ms: s.latency_ms });
+      added++;
+    }
+  });
+  if (!selectedId && cams.length) selectedId = cams[0].id;
+  saveCams();
+
+  // Met à jour la vue Réseaux (hôtes)
+  const hosts = d.hosts || [];
+  const wrap = document.getElementById('hosts-wrap');
+  const hList = document.getElementById('hosts-list');
+  wrap.classList.toggle('hidden', hosts.length === 0);
+  hList.innerHTML = hosts.map(h => {
+    const ports = (h.ports || []).map(p => `${p.port} (${p.kind})`).join(', ');
+    return `<div class="row">
+      <div>
+        <div class="row-title mono">${esc(h.ip)}</div>
+        <div class="row-sub">${esc(ports)}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  // Met à jour la vue Dernier scan
+  document.getElementById('scan-meta').textContent =
+    `${(d.subnets || []).length} réseau(x) · ${(d.onvif || []).length} ONVIF · ${(d.rtsp || []).length} RTSP · ${d.elapsed_ms || 0} ms`;
+  const rows = [];
+  (d.onvif || []).forEach(c => rows.push(`<div class="row"><div><div class="row-title">ONVIF · ${esc(c.ip)}</div><div class="row-sub mono">${esc(c.xaddr)}</div></div></div>`));
+  (d.rtsp || []).forEach(s => rows.push(`<div class="row"><div><div class="row-title mono">${esc(s.url)}</div><div class="row-sub">Statut ${s.status}${s.auth_required ? ' · mot de passe requis' : ''} · ${s.latency_ms} ms</div></div></div>`));
+  document.getElementById('scan-results').innerHTML = rows.length
+    ? rows.join('')
+    : `<div class="row"><div class="row-sub">Aucun flux ONVIF ou RTSP trouvé lors de ce scan.</div></div>`;
+
+  return added;
+}
+
+async function runScan() {
+  if (!IS_LIVE) {
+    say('Ouvre cette page via http://<ip-tv>:8080/netstream pour lancer un scan réel.');
+    return;
+  }
+  const btn = document.getElementById('scan-btn');
+  const note = document.getElementById('sb-note');
+  btn.disabled = true;
+  btn.textContent = 'Recherche…';
+  note.textContent = 'ONVIF et réseaux locaux…';
+  try {
+    const r = await fetch('/api/netstream/scan?timeout=2&max_subnets=3');
+    if (r.status === 429) {
+      note.textContent = 'Scan déjà en cours.';
+      say('Un scan réseau est déjà en cours, patiente un instant.');
+      return;
+    }
+    const d = await r.json();
+    lastReport = d;
+    if (d.subnets) {
+      subnets = d.subnets;
+      document.getElementById('net-count').textContent = subnets.length ? String(subnets.length) : '';
+    }
+    const added = mergeScanReport(d);
+    note.textContent = added > 0 ? `${added} nouveau(x) flux ajouté(s).` : 'Scan terminé.';
+    renderCurrent();
+    say(`Scan terminé en ${d.elapsed_ms || 0} ms (${(d.rtsp || []).length} RTSP, ${(d.onvif || []).length} ONVIF).`);
+  } catch (_) {
+    note.textContent = 'Erreur réseau.';
+    say('Le scan a échoué (vérifie la connexion à GAIA-TV OS).');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Rechercher sur le réseau';
+  }
+}
+
+function exportList() {
+  const blob = new Blob([JSON.stringify({ cameras: cams, last_scan: lastReport }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'netstream_cameras.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  say('Export JSON téléchargé.');
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const cur = root.getAttribute('data-theme');
+  const next = cur === 'dark' ? 'light' : (cur === 'light' ? 'dark' : 'dark');
+  root.setAttribute('data-theme', next);
+  try { localStorage.setItem('gaia_netstream_theme', next); } catch (_) {}
+}
+
+(function init() {
+  try {
+    const saved = localStorage.getItem('gaia_netstream_theme');
+    if (saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-theme', saved);
+  } catch (_) {}
+  if (!IS_LIVE) document.getElementById('offline-note').classList.remove('hidden');
+  renderCurrent();
+  loadSubnets();
+})();
+</script>
+</body>
+</html>

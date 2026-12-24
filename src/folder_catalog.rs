@@ -259,7 +259,7 @@ pub const SETTINGS_ITEMS: [StaticCatalogItem; 4] = [
     },
 ];
 
-pub const GAIA_TOOLS_ITEMS: [StaticCatalogItem; 5] = [
+pub const GAIA_TOOLS_ITEMS: [StaticCatalogItem; 6] = [
     StaticCatalogItem {
         title: "Télémétrie SoC Realtek & RAM",
         subtitle: "Température, RAM (< 35 Mo cible) & sockets réseau",
@@ -294,6 +294,13 @@ pub const GAIA_TOOLS_ITEMS: [StaticCatalogItem; 5] = [
         meta_tag: "POWERVR",
         target_id: "tool:shader_cache",
         accent_rgb: [0.68, 0.52, 0.94],
+    },
+    StaticCatalogItem {
+        title: "NetStream (Caméras & Flux RTSP)",
+        subtitle: "Découverte ONVIF & flux H.264/RTSP (gaia-companion)",
+        meta_tag: "RTSP",
+        target_id: "tool:netstream",
+        accent_rgb: [0.24, 0.80, 0.88],
     },
 ];
 
