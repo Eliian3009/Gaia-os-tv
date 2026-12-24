@@ -213,3 +213,23 @@ pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativeDispatchVoiceInte
         .map(|s| s.into_raw())
         .unwrap_or_else(|_| std::ptr::null_mut())
 }
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_gaiatv_gaia_NativeBridge_nativeNotifyOesFrame(
+    _env: JNIEnv,
+    _class: JClass,
+    width: jint,
+    height: jint,
+    pos_ms: jlong,
+    dur_ms: jlong,
+    playing: jboolean,
+) {
+    crate::media_oes::notify_oes_frame(
+        width.max(0) as u32,
+        height.max(0) as u32,
+        pos_ms.max(0) as u64,
+        dur_ms.max(0) as u64,
+        playing != 0,
+    );
+}

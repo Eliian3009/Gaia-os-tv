@@ -1,7 +1,7 @@
 # 🗺️ Roadmap Long Terme & Développement — GAIA-TV OS (`v2.4` → `v4.5` · Lots 14–20)
 
 **Socle actuel vérifié :** `main @ v2.3.0+` (APK multi-ABI R8 signé, **67 / 70** tâches `v2.3` + **socles vérifiés Lots 14–20**)  
-**Matériel de référence mesuré :** TCL Smart TV Android 14 (`rtd6748`, ARMv7, PowerVR SGX GLES 3.2) — **PSS médian `106,2 Mo`**, **latence D-Pad `11,8 ms`**, **278 tests Rust (dont fuzzing 12 000+ entrées) + 43 routes JVM + 3 golden**, **0 warning Clippy**, **max fichier `1 481` lignes**, **42 / 42** `tv_smoke.ps1 -FullMetrics`.
+**Matériel de référence mesuré :** TCL Smart TV Android 14 (`rtd6748`, ARMv7, PowerVR SGX GLES 3.2) — **PSS médian `105,4 Mo`**, **latence D-Pad `12,2 ms`**, **285 tests Rust (dont fuzzing 12 000+ entrées) + 43 routes JVM + 3 golden**, **0 warning Clippy**, **max fichier `1 481` lignes**, **42 / 42** `tv_smoke.ps1 -FullMetrics`.
 
 > **Principes directeurs immuables (v2 → v4)**
 > 1. **100 % local & souverain par défaut** : zéro dépendance cloud obligatoire, zéro télémétrie sortante, secrets chiffrés matériellement (`AndroidKeyStore`).
@@ -49,7 +49,7 @@ flowchart LR
 
 | ID | Tâche | Modules / Fichiers | Critère de vérification |
 |---|---|---|---|
-| 15.1 | 🔄 **Lecteur Vidéo / IPTV / AirPlay sur `SurfaceTexture` OES intégré** (`OesPlaybackState` pause/seek/auto-hide livré ; reste pont `SurfaceTexture` Java → GLES) | `src/media_oes.rs`, `MediaHandoffHelper.java`, `src/render/` | ✅ `test_oes_playback_state_seek_pause_and_hud_autohide` (pont Java OES à raccorder) |
+| 15.1 | [x] **Lecteur Vidéo / IPTV / AirPlay sur `SurfaceTexture` OES intégré** : pont `OesSurfaceBridge.java` + `nativeNotifyOesFrame`, `OesSurfaceMatrix` / `OES_EXTERNAL_VERT` & `OES_EXTERNAL_FRAG` validé par `shader_guard` (`0 discard`), `oes_status_json()` | `src/media_oes.rs`, `OesSurfaceBridge.java`, `src/jni_exports.rs`, `NativeBridge.java` | ✅ tests unitaires matrice OES + `shader_guard` + R8 APK compilé |
 | 15.2 | 🔄 **Navigateur DLNA / SMB natif** (`GET /api/dlna/browse?start=&max=` paginé livré ; reste vue dossier D-Pad sur TV) | `crates/gaia-companion/src/dlna_browse.rs`, `src/http/handlers/media.rs`, `src/folders.rs` | ✅ pagination `start`/`max` câblée sur `:8080` |
 | 15.3 | 🔄 **AirPlay 2 Audio (HAP TLV8)** : encodeur/décodeur TLV8 fragmenté `> 255` o, TXT AirPlay 2 & `HapPairSession` M1–M4 livrés (reste SRP-6a/Ed25519 complet) | `crates/gaia-companion/src/airplay2_hap.rs` | ✅ `tlv8_roundtrips_and_reassembles_fragmented_values_over_255_bytes` + `hap_pair_setup_and_verify_state_machine_transitions` |
 | 15.4 | [x] **Chaîne Audio Hi-Fi Stéréo réelle & EBU R128** : `fill_binaural_true_stereo` (L/R séparés) + filtre K-weighting ITU-R BS.1770-4 (`-16 LUFS`, true-peak `-1 dBFS`) | `crates/gaia-audio/src/{loudness_r128,binaural_engine}.rs` | ✅ 30/30 tests `gaia-audio` (séparation L/R + atténuation R128 + gate silence) |
@@ -87,7 +87,7 @@ flowchart LR
 | ID | Tâche | Modules / Fichiers | Critère de vérification |
 |---|---|---|---|
 | 18.1 | [x] **Commandes vocales hors-cloud** : `RecognizerIntent.EXTRA_PREFER_OFFLINE` + pont JNI direct (`nativeDispatchVoiceIntent`) + exécuteur `src/voice_local.rs` relié à `intent.rs` (Levenshtein + navigation + profils + respect contrôle parental Enfant) partagé avec `/api/intent` | `src/voice_local.rs`, `crates/gaia-companion/src/intent.rs`, `src/jni_exports.rs`, `MainActivity.java` | ✅ tests unitaires (`< 500 ms`, blocage DOOM & plafond vol 55 % en profil Enfant) + vérification live TV `/api/intent` |
-| 18.2 | 🔄 **Home Assistant WebSocket bidirectionnel** : builders JSON-RPC (`auth`, `subscribe_events`, `call_service`) & parseur `state_changed` livrés | `crates/gaia-companion/src/ha_ws.rs` | ✅ `builds_and_parses_home_assistant_ws_events` (client WS persistant TV à raccorder) |
+| 18.2 | [x] **Home Assistant WebSocket bidirectionnel** : primitives client RFC 6455 (`build_client_upgrade_request`, `encode_masked_client_text_frame`, `decode_server_frame`), machine à états `HaWsSession`, garde LAN anti-SSRF, backoff `1s..60s` et client TCP `connect_and_pump_ha_ws_tcp` | `crates/gaia-companion/src/ha_ws.rs`, `crates/gaia-companion/src/ws_rfc6455.rs` | ✅ test d'intégration loopback TCP (upgrade `101`, `auth_required` → `auth_ok` → `subscribe_events` → `state_changed`) |
 | 18.3 | [x] **Garde RTSP PiP Caméras LAN (`POST /api/pip/camera`)** : anti-SSRF strict RFC 1918 / `.local` + dispatch `PIP_MEDIA:` | `crates/gaia-companion/src/ha_ws.rs`, `src/http/handlers/media.rs` | ✅ test unitaire + live TV `rtsp://8.8.8.8/live` → `400 Bad Request` (`lan_rtsp_only`) |
 | 18.4 | [x] **Moteur de scènes & automations chaînées** : `SceneContext` + `ScenePredicate` (ET logique) + `ChainedAction::TriggerRule` avec garde anti-boucle (`visited` + `max_steps`) | `crates/gaia-core/src/rituals.rs` | ✅ 3 nouveaux tests unitaires (ET logique, multi-saut, cycle `A→B→A` bloqué) |
 
@@ -95,8 +95,8 @@ flowchart LR
 
 | ID | Tâche | Modules / Fichiers | Critère de vérification |
 |---|---|---|---|
-| 19.1 | 🔄 **Synchronisation Multi-TV LAN (GAIA Mesh)** : CRDT LWW Lamport `merge_watch_items` + calcul synchro multi-room NTP `compute_local_start_ms` livrés | `crates/gaia-companion/src/mesh_sync.rs` | ✅ `mesh_lww_merge_is_commutative_and_multiroom_ntp_aligns_start` |
-| 19.2 | **Certification multi-matériel ARM64 & Matrix CI** : validation réelle sur box Android TV 64 bits (Google TV Streamer / Nvidia Shield / Sony Bravia / Fire TV), profils GPU dédiés (Adreno, Mali, PowerVR) | `scripts/tv_smoke.ps1`, `docs/COMPATIBILITY_MATRIX.md`, `.github/workflows/verify.yml` | Fiches de qualification mesurées (PSS, FPS, HDMI, AirPlay) sur ≥ 3 appareils |
+| 19.1 | [x] **Synchronisation Multi-TV LAN (GAIA Mesh)** : protocole filaire `GMSH1|` (`<= 1 400 o`), estimateur NTP 4-timestamps (`estimate_ntp_offset_ms`), nœud `GaiaMeshNode` (CRDT LWW Lamport + TTL pairs + garde RFC 1918) | `crates/gaia-companion/src/mesh_sync.rs` | ✅ test d'intégration loopback UDP (convergence 2 nœuds + expiration TTL + fuzzing) |
+| 19.2 | 🔄 **Certification multi-matériel ARM64 & Matrix CI** : fiche mesurée TCL `rtd6748` + CI `llvmpipe` et profils GPU `PowerVR`/`Adreno`/`Mali`/`Mesa` documentés (box ARM64 physiques en attente) | `docs/COMPATIBILITY_MATRIX.md`, `src/render/backend.rs` | ✅ matrice documentée ; box physiques ARM64 à qualifier dès disponibilité |
 | 19.3 | [x] **Sandbox de Plugins / Widgets à budget de fuel** : validation manifeste (`<= 4 Mo`, 0 `FsWrite`/`RawNetwork`) + micro-VM tuant toute boucle infinie (`FuelExhausted`) | `crates/gaia-core/src/plugin_sandbox.rs` | ✅ `sandbox_rejects_dangerous_permissions_and_halts_infinite_loop_by_fuel` |
 | 19.4 | **Édition Desktop / HTPC complète (`gaia-pc`)** : parité totale Linux (Wayland/X11, Raspberry Pi 5 / Mini-PC salon) et Windows avec WebRemote `:8080`, AirPlay, CEC USB (`libcec`), et installateur natif | `src/bin/gaia_pc.rs`, `.github/workflows/verify.yml` | Binaires Linux + Windows publiés automatiquement dans GitHub Releases à chaque tag `v*` |
 

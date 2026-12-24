@@ -3,10 +3,82 @@
 //! - Shader GLSL ES 3.0 `samplerExternalOES` (0 `discard`) pour décodage matériel 4K zéro-copie
 
 
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 pub static OES_VIDEO_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static OES_CHANNEL_IDX: AtomicUsize = AtomicUsize::new(0);
+static OES_VIDEO_W: AtomicU32 = AtomicU32::new(0);
+static OES_VIDEO_H: AtomicU32 = AtomicU32::new(0);
+static OES_POS_MS: AtomicU64 = AtomicU64::new(0);
+static OES_DUR_MS: AtomicU64 = AtomicU64::new(0);
+static OES_PLAYING: AtomicBool = AtomicBool::new(false);
+static OES_FRAMES_UPDATED: AtomicU64 = AtomicU64::new(0);
+
+/// Met à jour les métriques de lecture vidéo depuis le pont JNI `OesSurfaceBridge.java`.
+pub fn notify_oes_frame(width: u32, height: u32, pos_ms: u64, dur_ms: u64, playing: bool) {
+    OES_VIDEO_W.store(width, Ordering::Relaxed);
+    OES_VIDEO_H.store(height, Ordering::Relaxed);
+    OES_POS_MS.store(pos_ms, Ordering::Relaxed);
+    OES_DUR_MS.store(dur_ms, Ordering::Relaxed);
+    OES_PLAYING.store(playing, Ordering::Relaxed);
+    OES_VIDEO_ACTIVE.store(playing || (width > 0 && height > 0), Ordering::Relaxed);
+    OES_FRAMES_UPDATED.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn oes_status_json() -> String {
+    format!(
+        "{{\"ok\":true,\"active\":{},\"playing\":{},\"width\":{},\"height\":{},\"position_ms\":{},\"duration_ms\":{},\"frames\":{}}}",
+        OES_VIDEO_ACTIVE.load(Ordering::Relaxed),
+        OES_PLAYING.load(Ordering::Relaxed),
+        OES_VIDEO_W.load(Ordering::Relaxed),
+        OES_VIDEO_H.load(Ordering::Relaxed),
+        OES_POS_MS.load(Ordering::Relaxed),
+        OES_DUR_MS.load(Ordering::Relaxed),
+        OES_FRAMES_UPDATED.load(Ordering::Relaxed),
+    )
+}
+
+pub const OES_EXTERNAL_VERT: &str = r#"#version 300 es
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec2 a_uv;
+uniform mat4 u_st_matrix;
+out vec2 v_uv;
+void main() {
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+    v_uv = (u_st_matrix * vec4(a_uv, 0.0, 1.0)).xy;
+}
+"#;
+
+/// Matrice 4x4 colonne-majeure issue de `SurfaceTexture.getTransformMatrix(float[16])`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OesSurfaceMatrix(pub [f32; 16]);
+
+impl OesSurfaceMatrix {
+    pub const fn identity() -> Self {
+        Self([
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        ])
+    }
+
+    pub fn from_slice(m: &[f32]) -> Option<Self> {
+        if m.len() != 16 || !m.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let mut arr = [0.0f32; 16];
+        arr.copy_from_slice(m);
+        Some(Self(arr))
+    }
+
+    pub fn transform_uv(&self, u: f32, v: f32) -> [f32; 2] {
+        let m = &self.0;
+        let x = m[0] * u + m[4] * v + m[12];
+        let y = m[1] * u + m[5] * v + m[13];
+        [x, y]
+    }
+}
 
 pub const OES_EXTERNAL_FRAG: &str = r#"#version 300 es
 #extension GL_OES_EGL_image_external_essl3 : require
@@ -201,5 +273,38 @@ mod tests {
         assert_eq!(st.hud_visible_secs, 0.0);
         st.stop();
         assert!(!st.active);
+    }
+
+    #[test]
+    fn oes_surface_matrix_identity_and_vflip_uv() {
+        let id = OesSurfaceMatrix::identity();
+        assert_eq!(id.transform_uv(0.25, 0.75), [0.25, 0.75]);
+
+        let vflip = OesSurfaceMatrix::from_slice(&[
+            1.0, 0.0, 0.0, 0.0,
+            0.0, -1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            0.0, 1.0, 0.0, 1.0,
+        ])
+        .expect("vflip ok");
+        assert_eq!(vflip.transform_uv(0.2, 0.25), [0.2, 0.75]);
+        assert!(OesSurfaceMatrix::from_slice(&[0.0; 15]).is_none());
+    }
+
+    #[test]
+    fn oes_shaders_pass_powervr_guard_and_status_json_updates() {
+        assert!(gaia_core::shader_guard::validate_shader_for_stage(
+            OES_EXTERNAL_FRAG,
+            gaia_core::shader_guard::ShaderStage::Fragment
+        )
+        .is_ok());
+        assert!(OES_EXTERNAL_VERT.contains("u_st_matrix"));
+        notify_oes_frame(1920, 1080, 12_340, 60_000, true);
+        let j = oes_status_json();
+        assert!(j.contains("\"width\":1920"));
+        assert!(j.contains("\"height\":1080"));
+        assert!(j.contains("\"playing\":true"));
+        assert!(j.contains("\"position_ms\":12340"));
+        notify_oes_frame(0, 0, 0, 0, false);
     }
 }

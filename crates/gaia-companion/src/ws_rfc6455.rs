@@ -163,6 +163,111 @@ pub fn encode_control_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
     frame
 }
 
+/// Construit une requête HTTP/1.1 Upgrade RFC 6455 côté client.
+pub fn build_client_upgrade_request(host_port: &str, path: &str, key_b64: &str) -> String {
+    let safe_path = if path.starts_with('/') { path } else { "/" };
+    format!(
+        "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        safe_path,
+        host_port.trim(),
+        key_b64.trim()
+    )
+}
+
+/// Valide la réponse HTTP `101 Switching Protocols` d'un serveur WebSocket RFC 6455.
+pub fn verify_server_upgrade_response(resp_headers: &str, expected_key_b64: &str) -> bool {
+    let mut lines = resp_headers.lines();
+    let Some(status) = lines.next() else {
+        return false;
+    };
+    if !status.contains(" 101 ") && !status.ends_with(" 101") {
+        return false;
+    }
+    let mut has_upgrade = false;
+    let mut accept_ok = false;
+    let expected_accept = compute_accept_key(expected_key_b64);
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            let kl = k.trim().to_ascii_lowercase();
+            let vt = v.trim();
+            if kl == "upgrade" && vt.eq_ignore_ascii_case("websocket") {
+                has_upgrade = true;
+            } else if kl == "sec-websocket-accept" && vt == expected_accept {
+                accept_ok = true;
+            }
+        }
+    }
+    has_upgrade && accept_ok
+}
+
+/// Encode une trame texte client RFC 6455 masquée (`MASK=0x80` obligatoire client -> serveur).
+pub fn encode_masked_client_text_frame(payload: &str, mask: [u8; 4]) -> Vec<u8> {
+    let bytes = payload.as_bytes();
+    let mut frame = Vec::with_capacity(bytes.len() + 14);
+    frame.push(0x81);
+    if bytes.len() <= 125 {
+        frame.push(0x80 | (bytes.len() as u8));
+    } else if bytes.len() <= 65535 {
+        frame.push(0x80 | 126);
+        frame.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+    } else {
+        let truncated = &bytes[..65535];
+        frame.push(0x80 | 126);
+        frame.extend_from_slice(&(truncated.len() as u16).to_be_bytes());
+        frame.extend_from_slice(&mask);
+        for (i, b) in truncated.iter().enumerate() {
+            frame.push(b ^ mask[i % 4]);
+        }
+        return frame;
+    }
+    frame.extend_from_slice(&mask);
+    for (i, b) in bytes.iter().enumerate() {
+        frame.push(b ^ mask[i % 4]);
+    }
+    frame
+}
+
+/// Décode une trame serveur (non masquée ou masquée) et retourne `(opcode, payload, bytes_consumed)`.
+pub fn decode_server_frame(raw: &[u8]) -> Option<(u8, Vec<u8>, usize)> {
+    if raw.len() < 2 {
+        return None;
+    }
+    let opcode = raw[0] & 0x0F;
+    let masked = (raw[1] & 0x80) != 0;
+    let mut len = (raw[1] & 0x7F) as usize;
+    let mut idx = 2usize;
+    if len == 126 {
+        if raw.len() < 4 {
+            return None;
+        }
+        len = u16::from_be_bytes([raw[2], raw[3]]) as usize;
+        idx = 4;
+    } else if len == 127 {
+        return None;
+    }
+    let mask = if masked {
+        if raw.len() < idx + 4 {
+            return None;
+        }
+        let m = [raw[idx], raw[idx + 1], raw[idx + 2], raw[idx + 3]];
+        idx += 4;
+        Some(m)
+    } else {
+        None
+    };
+    let end = idx.checked_add(len)?;
+    if raw.len() < end {
+        return None;
+    }
+    let mut payload = raw[idx..end].to_vec();
+    if let Some(m) = mask {
+        for (i, b) in payload.iter_mut().enumerate() {
+            *b ^= m[i % 4];
+        }
+    }
+    Some((opcode, payload, end))
+}
+
 pub fn encode_ping_frame(payload: &[u8]) -> Vec<u8> {
     encode_control_frame(WS_OPCODE_PING, payload)
 }
@@ -256,5 +361,32 @@ mod tests {
         assert_eq!(pong[0], 0x8A);
         assert_eq!(pong[1], 125);
         assert_eq!(pong.len(), 127);
+    }
+
+    #[test]
+    fn client_upgrade_and_masked_frame_roundtrip() {
+        let key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let req = build_client_upgrade_request("192.168.2.50:8123", "/api/websocket", key);
+        assert!(req.starts_with("GET /api/websocket HTTP/1.1\r\n"));
+        assert!(req.contains("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=="));
+
+        let ok_resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+        assert!(verify_server_upgrade_response(ok_resp, key));
+        assert!(!verify_server_upgrade_response("HTTP/1.1 403 Forbidden\r\n\r\n", key));
+        assert!(!verify_server_upgrade_response(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: bad=\r\n\r\n",
+            key
+        ));
+
+        let masked = encode_masked_client_text_frame("{\"type\":\"auth\"}", [0x12, 0x34, 0x56, 0x78]);
+        let (op, dec) = decode_client_frame(&masked).expect("client decode ok");
+        assert_eq!(op, WS_OPCODE_TEXT);
+        assert_eq!(dec, b"{\"type\":\"auth\"}");
+
+        let srv = encode_text_frame("hello");
+        let (sop, spayload, consumed) = decode_server_frame(&srv).expect("server decode ok");
+        assert_eq!(sop, WS_OPCODE_TEXT);
+        assert_eq!(spayload, b"hello");
+        assert_eq!(consumed, srv.len());
     }
 }

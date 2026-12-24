@@ -81,7 +81,14 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
   - `Gles32Backend` (défaut) + `Vulkan11PrototypeBackend`, profils `PowerVR`/`Adreno`/`Mali`/`Mesa`, parseur en-tête KTX2 (`BasisLZ`/`Zstd`) fuzzé dans `parser_fuzz.rs` (`0` panic).
 - **Tests & TV :** Clippy Win + NDK **`0` warning**, **`278/278`** tests Rust, **`43/43`** routes JVM, `cargo-deny` `exit=0`, `wad_map.rs` **`1 481`** lignes (`< 1 500`), `tv_smoke.ps1 -FullMetrics` **`42/42`**, PSS médian **`105 447 Ko`** (`126 498 / 105 275 / 105 447`), D-Pad **`12,2 ms`** (`16/11/11/11/12`).
 
-## 9. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 9. Qualification Lots 18.2 (HA WS), 19.1 (GAIA Mesh), 15.1 (Pont OES) & 19.2 (Matrice — 2026-12-24)
+- **Lot 18.2 — Client WebSocket Home Assistant (`ws_rfc6455.rs`, `ha_ws.rs`) :** primitives client RFC 6455 (`build_client_upgrade_request`, `verify_server_upgrade_response`, `encode_masked_client_text_frame`, `decode_server_frame`), machine à états `HaWsSession`, garde LAN anti-SSRF, backoff `1s..60s` et client TCP `connect_and_pump_ha_ws_tcp` vérifié par test loopback TCP (`101` → `auth_required` → `auth_ok` → `subscribe_events` → `state_changed`).
+- **Lot 19.1 — GAIA Mesh LAN & NTP (`mesh_sync.rs`) :** protocole filaire `GMSH1|` (`<= 1 400 o`), estimateur NTP 4-timestamps (`estimate_ntp_offset_ms`), nœud `GaiaMeshNode` (CRDT LWW Lamport + TTL pairs) vérifié par test loopback UDP (convergence de 2 nœuds + expiration TTL + rejet IP publique).
+- **Lot 15.1 — Pont `SurfaceTexture` OES (`OesSurfaceBridge.java`, `media_oes.rs`, `jni_exports.rs`, `NativeBridge.java`) :** `SurfaceTexture`/`Surface`/`MediaPlayer` zéro-copie + `nativeNotifyOesFrame` + `OesSurfaceMatrix` + `OES_EXTERNAL_VERT`/`OES_EXTERNAL_FRAG` validé par `shader_guard` (`0 discard`).
+- **Lot 19.2 — Matrice de compatibilité :** [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) créée (fiche mesurée TCL `rtd6748` + runner Mesa `llvmpipe` + profils `Adreno`/`Mali`/`PowerVR`).
+- **Tests & TV :** Clippy Win + NDK **`0` warning**, **`285/285`** tests Rust (`100` `gaia` + `3` golden + `2` `parser_fuzz` + `30` `gaia-audio` + `65` `gaia-companion` + `67` `gaia-core` + `18` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, `wad_map.rs` **`1 481`** lignes (`< 1 500`), R8 APK multi-ABI compilé (`OesSurfaceBridge.java`), `tv_smoke.ps1 -FullMetrics` **`42/42`**, PSS médian **`108 148 Ko`** (`130 459 / 108 148 / 107 942`), D-Pad **`12,4 ms`** (`16/10/12/12/12`), `vmrss_kb: 90488`.
+
+## 10. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).

@@ -13,4 +13,5 @@ public class NativeBridge {
     public static native boolean nativeTickStability();
     public static native boolean nativeOnKeyEvent(int keyCode, boolean isDown);
     public static native String nativeDispatchVoiceIntent(String spoken);
+    public static native void nativeNotifyOesFrame(int width, int height, long posMs, long durMs, boolean playing);
 }

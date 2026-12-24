@@ -71,8 +71,10 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
             router.body_policy_for(m, p)
         });
 
-        // WebSocket RFC 6455
+        // WebSocket RFC 6455 & GAIA Mesh beacons
         let _ = gaia_companion::ws_rfc6455::classify_client_frame(&bytes);
+        let _ = gaia_companion::ws_rfc6455::decode_server_frame(&bytes);
+        let _ = gaia_companion::mesh_sync::decode_mesh_beacon(&bytes);
 
         // AirPlay 2 TLV8
         let _ = gaia_companion::airplay2_hap::decode_tlv8(&bytes);
@@ -101,6 +103,11 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
             ktx.extend_from_slice(&bytes);
             let _ = gaia::render::backend::parse_ktx2_header(&ktx);
         }
+        if i % 11 == 0 {
+            let mut mb = b"GMSH1|".to_vec();
+            mb.extend_from_slice(&bytes);
+            let _ = gaia_companion::mesh_sync::decode_mesh_beacon(&mb);
+        }
     }
 
     // 2. Parseurs texte (6 000 entrées) : DLNA/DIDL, RSS/Atom, SRT/VTT, Intentions, Shaders GLSL, Vault, ThemePack, HA WS
@@ -114,6 +121,7 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
         let _ = gaia_companion::intent::parse_local_intent(&text);
         let _ = gaia_companion::ha_ws::parse_ha_state_changed(&text);
         let _ = gaia_companion::ha_ws::is_safe_lan_rtsp_url(&text);
+        let _ = gaia_companion::ha_ws::is_safe_lan_ha_ws_url(&text);
         let _ = gaia::chalkboard_news::parse_rss_or_atom(&text, 8);
         let _ = gaia_core::subtitles::parse_subtitles(&text);
         let _ = gaia_core::shader_guard::validate_shader_for_stage(
