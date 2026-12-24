@@ -22,6 +22,7 @@ pub enum ActiveFolderKind {
     CalendarDetail,
     Apps,
     Settings,
+    DlnaBrowser,
 }
 
 #[derive(Clone, Debug)]
@@ -384,6 +385,7 @@ impl FolderNavigationState {
             ActiveFolderKind::CalendarDetail => (6, 2),
             ActiveFolderKind::Apps => (with_apps_and_store_items(|l| l.len()) as i32, 4),
             ActiveFolderKind::Settings => (8, 2),
+            ActiveFolderKind::DlnaBrowser => (crate::dlna_tv::item_count() as i32, 2),
         };
         if len <= 0 { return; }
         if cols == len && drow != 0 && dcol == 0 {
@@ -429,6 +431,12 @@ impl FolderNavigationState {
             ActiveFolderKind::Settings => {
                 self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(8) as usize;
             }
+            ActiveFolderKind::DlnaBrowser => {
+                let len = crate::dlna_tv::item_count() as i32;
+                if len > 0 {
+                    self.selected_idx = (self.selected_idx as i32 + delta).rem_euclid(len) as usize;
+                }
+            }
         }
     }
 
@@ -456,8 +464,12 @@ impl FolderNavigationState {
         match self.active_folder {
             ActiveFolderKind::None => LaunchTarget::None,
             ActiveFolderKind::Video => {
-                let app = self.current_video_app();
-                LaunchTarget::AndroidApp(app.package_target)
+                if self.selected_idx == 5 && !is_video_app_available(5) {
+                    LaunchTarget::SystemAction("gaia_dlna_browser")
+                } else {
+                    let app = self.current_video_app();
+                    LaunchTarget::AndroidApp(app.package_target)
+                }
             }
             ActiveFolderKind::Games => {
                 let game = self.current_game();
@@ -482,6 +494,7 @@ impl FolderNavigationState {
             }
             ActiveFolderKind::WeatherDetail => LaunchTarget::None,
             ActiveFolderKind::CalendarDetail => LaunchTarget::None,
+            ActiveFolderKind::DlnaBrowser => LaunchTarget::None,
             ActiveFolderKind::Settings => {
                 match self.selected_idx {
                     0 => {

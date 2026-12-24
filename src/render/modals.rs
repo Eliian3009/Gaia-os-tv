@@ -299,7 +299,7 @@ pub unsafe fn render_folder_modal<FText>(
 
         }
 
-        ActiveFolderKind::TvInputs | ActiveFolderKind::WeatherDetail | ActiveFolderKind::CalendarDetail | ActiveFolderKind::Apps | ActiveFolderKind::Settings => {}
+        ActiveFolderKind::TvInputs | ActiveFolderKind::WeatherDetail | ActiveFolderKind::CalendarDetail | ActiveFolderKind::Apps | ActiveFolderKind::Settings | ActiveFolderKind::DlnaBrowser => {}
         ActiveFolderKind::None => {}
     }
 
@@ -541,13 +541,22 @@ pub unsafe fn render_large_glass_folder_modal(
                 let x = grid_x0 + (c as f32) * (cw + gx);
                 let y = grid_y0 + (r as f32) * (ch + gy) - lift;
                 let avail = crate::folders::is_video_app_available(i);
-                let tag = if avail { VIDEO_TAGS[i.min(5)] } else { "ABSENT" };
+                let is_dlna_fallback = i == 5 && !avail;
+                let tag = if avail {
+                    VIDEO_TAGS[i.min(5)]
+                } else if is_dlna_fallback {
+                    "DLNA"
+                } else {
+                    "ABSENT"
+                };
                 let tag_col = if avail {
                     [app.accent_rgb[0], app.accent_rgb[1], app.accent_rgb[2], 0.98]
+                } else if is_dlna_fallback {
+                    [0.35, 0.82, 1.0, 0.98]
                 } else {
                     [0.60, 0.64, 0.70, 0.72]
                 };
-                let title_a = if avail { 0.98 } else { 0.52 };
+                let title_a = if avail || is_dlna_fallback { 0.98 } else { 0.52 };
 
                 let bx = x + cw - 88.0 * sx;
                 let bw = 74.0 * sx;
@@ -559,10 +568,12 @@ pub unsafe fn render_large_glass_folder_modal(
                 fonts.queue_text(app.title, x + 102.0 * sx, y + 44.0 * sy, 20.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, title_a]);
                 fonts.queue_text(app.subtitle, x + 102.0 * sx, y + 74.0 * sy, 13.5 * sy, vp_w, vp_h, [0.78, 0.84, 0.92, title_a * 0.85]);
 
-                if !avail {
+                if is_dlna_fallback {
+                    fonts.queue_text("Navigateur LAN · OK", x + 102.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.45, 0.88, 1.0, 0.95]);
+                } else if !avail {
                     fonts.queue_text("NON INSTALLE", x + 102.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [0.58, 0.62, 0.68, 0.75]);
                 } else if i == sel {
-                    fonts.queue_text(">> [OK] LANCER <<", x + 102.0 * sx, y + ch - 26.0 * sy, 13.5 * sy, vp_w, vp_h, [app.accent_rgb[0] * 0.45 + 0.55, app.accent_rgb[1] * 0.45 + 0.55, app.accent_rgb[2] * 0.45 + 0.55, 1.0]);
+                    fonts.queue_text("Lancer · OK", x + 102.0 * sx, y + ch - 26.0 * sy, 13.5 * sy, vp_w, vp_h, [app.accent_rgb[0] * 0.45 + 0.55, app.accent_rgb[1] * 0.45 + 0.55, app.accent_rgb[2] * 0.45 + 0.55, 1.0]);
                 } else {
                     let status = match i {
                         0 => "4K Dolby Vision",
@@ -785,9 +796,9 @@ pub unsafe fn render_large_glass_folder_modal(
 
                 if i == sel {
                     let prompt = match i {
-                        4 => ">> [OK] GLOBE 3D <<",
-                        6 => ">> [OK] ROMS <<",
-                        _ => ">> [OK] OUVRIR <<",
+                        4 => "Globe 3D · OK",
+                        6 => "ROMs · OK",
+                        _ => "Ouvrir · OK",
                     };
                     fonts.queue_text(prompt, x + 16.0 * sx, y + ch - 26.0 * sy, 12.5 * sy, vp_w, vp_h, [m.accent_rgb[0] * 0.45 + 0.55, m.accent_rgb[1] * 0.45 + 0.55, m.accent_rgb[2] * 0.45 + 0.55, 1.0]);
                 } else {
@@ -833,6 +844,12 @@ pub unsafe fn render_large_glass_folder_modal(
 
         ActiveFolderKind::Settings => {
             crate::panel_details::render_settings_detail(
+                gl, batcher, fonts, &draw_glass_card, px0, py0, panel_w, sx, sy, vp_w, vp_h, sel,
+            );
+        }
+
+        ActiveFolderKind::DlnaBrowser => {
+            crate::panel_details::render_dlna_browser_detail(
                 gl, batcher, fonts, &draw_glass_card, px0, py0, panel_w, sx, sy, vp_w, vp_h, sel,
             );
         }

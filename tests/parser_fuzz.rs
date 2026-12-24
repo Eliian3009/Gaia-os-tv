@@ -79,8 +79,9 @@ fn fuzz_all_network_and_binary_parsers_12000_inputs_zero_panic() {
         // AirPlay 2 TLV8
         let _ = gaia_companion::airplay2_hap::decode_tlv8(&bytes);
 
-        // DOOM WAD binary validator
+        // DOOM WAD binary validator & THINGS entities lump parser
         let _ = gaia::wad_textures::validate_wad_bytes(&bytes);
+        let _ = gaia_retro::wad_entities::parse_things_lump_bytes(&bytes, |_, _| 0.0);
 
         // OTA APK verifier & JPEG/PNG scrubbers
         let _ = gaia_core::ota_verify::verify_apk_bytes(&bytes, &"0".repeat(64), None, 32);
@@ -139,6 +140,16 @@ fn retro_crt_sgx_shader_passes_strict_fragment_powervr_guard() {
     let crt = include_str!("../shaders/retro_crt_sgx.frag.glsl");
     assert!(gaia_core::shader_guard::validate_shader_for_stage(
         crt,
+        gaia_core::shader_guard::ShaderStage::Fragment
+    )
+    .is_ok());
+}
+
+#[test]
+fn doom_3d_sprite_shader_passes_strict_fragment_powervr_guard() {
+    let sprite_fs = include_str!("../shaders/doom_3d_sprite.frag.glsl");
+    assert!(gaia_core::shader_guard::validate_shader_for_stage(
+        sprite_fs,
         gaia_core::shader_guard::ShaderStage::Fragment
     )
     .is_ok());

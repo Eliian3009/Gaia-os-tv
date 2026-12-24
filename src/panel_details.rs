@@ -498,3 +498,123 @@ pub unsafe fn render_settings_detail(
     }
     fonts.flush(gl);
 }
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub unsafe fn render_dlna_browser_detail(
+    gl: &glow::Context,
+    batcher: &mut crate::renderer::ZeroAllocUiBatcher,
+    fonts: &mut crate::font_renderer::FontRenderer,
+    draw_glass_card: DrawGlassCardFn<'_>,
+    px0: f32,
+    py0: f32,
+    panel_w: f32,
+    sx: f32,
+    sy: f32,
+    vp_w: f32,
+    vp_h: f32,
+    sel: usize,
+) {
+    let snap = crate::dlna_tv::snapshot();
+    const PAGE_SIZE: usize = 8;
+    let total = snap.entries.len();
+    let total_pages = total.max(1).div_ceil(PAGE_SIZE);
+    let sel_clamped = sel.min(total.saturating_sub(1));
+    let page = (sel_clamped / PAGE_SIZE).min(total_pages.saturating_sub(1));
+    let start = page * PAGE_SIZE;
+
+    let cols = 2usize;
+    let cw = 468.0 * sx;
+    let ch = 82.0 * sy;
+    let gx = 20.0 * sx;
+    let gy = 14.0 * sy;
+    let gx0 = px0 + (panel_w - (cw * 2.0 + gx)) * 0.5;
+    let gy0 = py0 + 92.0 * sy;
+
+    for slot in 0..PAGE_SIZE {
+        let idx = start + slot;
+        if idx >= total {
+            break;
+        }
+        let ent = &snap.entries[idx];
+        let c = slot % cols;
+        let r = slot / cols;
+        let lift = if idx == sel_clamped { 5.0 * sy } else { 0.0 };
+        let x = gx0 + (c as f32) * (cw + gx);
+        let y = gy0 + (r as f32) * (ch + gy) - lift;
+        let acc = if ent.is_action {
+            [0.98, 0.74, 0.24]
+        } else if ent.is_folder {
+            [0.24, 0.78, 0.98]
+        } else {
+            [0.26, 0.92, 0.58]
+        };
+        draw_glass_card(batcher, x, y, cw, ch, 14.0 * sy, idx == sel_clamped, acc);
+        draw_glass_card(
+            batcher,
+            x + cw - 102.0 * sx,
+            y + 14.0 * sy,
+            88.0 * sx,
+            24.0 * sy,
+            8.0 * sy,
+            idx == sel_clamped,
+            acc,
+        );
+    }
+
+    fonts.begin();
+    let crumb_short: String = snap.breadcrumb.chars().take(34).collect();
+    let hdr = format!("MÉDIATHÈQUE DLNA LAN  ·  {}", crumb_short);
+    fonts.queue_text(&hdr, px0 + 36.0 * sx, py0 + 24.0 * sy, 22.0 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+    let status_short: String = if snap.loading {
+        "Scan LAN...".to_string()
+    } else if total_pages > 1 {
+        format!("{} · p.{}/{}", snap.status_msg.chars().take(28).collect::<String>(), page + 1, total_pages)
+    } else {
+        snap.status_msg.chars().take(38).collect()
+    };
+    fonts.queue_text(&status_short, px0 + 36.0 * sx, py0 + 54.0 * sy, 13.5 * sy, vp_w, vp_h, [0.55, 0.85, 1.0, 0.92]);
+    fonts.queue_text(
+        "[OK] Ouvrir / Lire   [B] Remonter / Fermer",
+        px0 + panel_w - 400.0 * sx,
+        py0 + 30.0 * sy,
+        15.0 * sy,
+        vp_w,
+        vp_h,
+        [0.90, 0.93, 0.98, 0.88],
+    );
+
+    for slot in 0..PAGE_SIZE {
+        let idx = start + slot;
+        if idx >= total {
+            break;
+        }
+        let ent = &snap.entries[idx];
+        let c = slot % cols;
+        let r = slot / cols;
+        let lift = if idx == sel_clamped { 5.0 * sy } else { 0.0 };
+        let x = gx0 + (c as f32) * (cw + gx);
+        let y = gy0 + (r as f32) * (ch + gy) - lift;
+        let bcol = if ent.is_action {
+            [1.0, 0.86, 0.42, 0.98]
+        } else if ent.is_folder {
+            [0.52, 0.88, 1.0, 0.98]
+        } else {
+            [0.44, 0.98, 0.72, 0.98]
+        };
+        let bw = fonts.measure_text(ent.badge, 11.5 * sy);
+        fonts.queue_text(
+            ent.badge,
+            x + cw - 102.0 * sx + (88.0 * sx - bw) * 0.5,
+            y + 20.0 * sy,
+            11.5 * sy,
+            vp_w,
+            vp_h,
+            bcol,
+        );
+        let t_short: String = ent.title.chars().take(30).collect();
+        let s_short: String = ent.subtitle.chars().take(40).collect();
+        fonts.queue_text(&t_short, x + 18.0 * sx, y + 18.0 * sy, 16.5 * sy, vp_w, vp_h, [1.0, 1.0, 1.0, 0.98]);
+        fonts.queue_text(&s_short, x + 18.0 * sx, y + 48.0 * sy, 12.5 * sy, vp_w, vp_h, [0.76, 0.84, 0.94, 0.85]);
+    }
+    fonts.flush(gl);
+}

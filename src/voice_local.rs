@@ -151,6 +151,7 @@ pub fn execute_local_voice_query(raw: &str) -> VoiceExecReport {
                 "chalk" => 17,
                 "globe" => 24,
                 "solar" => 31,
+                "dlna" => 38,
                 _ => 9,
             };
             set_pending_nav_cmd(cmd);
@@ -210,6 +211,11 @@ mod tests {
         assert!(r_chalk.ok);
         assert_eq!(r_chalk.action, "nav:chalk");
         assert_eq!(HOST_PENDING_CMD.load(Ordering::Relaxed), 17);
+
+        let r_dlna = execute_local_voice_query("ouvre dlna");
+        assert!(r_dlna.ok);
+        assert_eq!(r_dlna.action, "nav:dlna");
+        assert_eq!(HOST_PENDING_CMD.load(Ordering::Relaxed), 38);
 
         let r_sleep = execute_local_voice_query("veille 30 min");
         assert!(r_sleep.ok);

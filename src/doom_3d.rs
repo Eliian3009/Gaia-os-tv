@@ -7,6 +7,7 @@
 //! - Collision glissante contre les linedefs + contrôle manette/D-Pad fluide 60 FPS
 
 use gaia_retro::doom_config;
+use gaia_retro::wad_entities::{self, Doom3dEntity, BILLBOARD_STRIDE_FLOATS};
 use gaia_retro::wad_map::{self, Doom3dMap, VERTEX_STRIDE_FLOATS};
 use glow::HasContext;
 use std::collections::HashMap;
@@ -15,6 +16,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const WORLD_VS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_3d_world.vert.glsl"));
 const WORLD_FS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_3d_world.frag.glsl"));
+const SPRITE_VS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_3d_sprite.vert.glsl"));
+const SPRITE_FS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/doom_3d_sprite.frag.glsl"));
 
 /// État d'entrée temps réel partagé pour le mode 3D Hardware (bitmask D-Pad/manette + flash tir).
 static INPUT_BITS: AtomicU32 = AtomicU32::new(0);
@@ -127,6 +130,18 @@ pub struct Doom3dRenderer {
     u_render_opts: Option<glow::UniformLocation>,
     u_light_pos: [Option<glow::UniformLocation>; 8],
     u_light_col: [Option<glow::UniformLocation>; 8],
+    sprite_prog: glow::Program,
+    sprite_vao: glow::VertexArray,
+    sprite_vbo: glow::Buffer,
+    u_sp_view_proj: Option<glow::UniformLocation>,
+    u_sp_cam_pos: Option<glow::UniformLocation>,
+    u_sp_time: Option<glow::UniformLocation>,
+    u_sp_render_opts: Option<glow::UniformLocation>,
+    entities: Vec<Doom3dEntity>,
+    sprite_verts: Vec<f32>,
+    sprite_order: Vec<(f32, usize)>,
+    pickup_count: u32,
+    doors_opened: u32,
     map: Doom3dMap,
     loaded_wad: Option<String>,
     cam_pos: [f32; 3],
@@ -137,7 +152,7 @@ pub struct Doom3dRenderer {
 }
 
 impl Doom3dRenderer {
-    /// Initialise le pipeline GLES 3.0 3D natif.
+    /// Initialise le pipeline GLES 3.0 3D natif (monde triangulé + billboards d'entités).
     ///
     /// # Safety
     /// Le contexte OpenGL ES 3.0 `gl` doit être courant sur le thread appelant.
@@ -145,9 +160,15 @@ impl Doom3dRenderer {
         let vs = gl.create_shader(glow::VERTEX_SHADER).expect("doom3d vs");
         gl.shader_source(vs, WORLD_VS);
         gl.compile_shader(vs);
+        if !gl.get_shader_compile_status(vs) {
+            log::error!("GAIA-DOOM-3D world VS: {}", gl.get_shader_info_log(vs));
+        }
         let fs = gl.create_shader(glow::FRAGMENT_SHADER).expect("doom3d fs");
         gl.shader_source(fs, WORLD_FS);
         gl.compile_shader(fs);
+        if !gl.get_shader_compile_status(fs) {
+            log::error!("GAIA-DOOM-3D world FS: {}", gl.get_shader_info_log(fs));
+        }
         let program = gl.create_program().expect("doom3d prog");
         gl.attach_shader(program, vs);
         gl.attach_shader(program, fs);
@@ -183,7 +204,51 @@ impl Doom3dRenderer {
         gl.vertex_attrib_pointer_f32(2, 4, glow::FLOAT, false, stride, 5 * 4);
         gl.bind_vertex_array(None);
 
+        // Pipeline billboards d'entités 3D (torches, barils, ennemis, items, décors)
+        let svs = gl.create_shader(glow::VERTEX_SHADER).expect("doom3d sprite vs");
+        gl.shader_source(svs, SPRITE_VS);
+        gl.compile_shader(svs);
+        if !gl.get_shader_compile_status(svs) {
+            log::error!("GAIA-DOOM-3D sprite VS: {}", gl.get_shader_info_log(svs));
+        }
+        let sfs = gl.create_shader(glow::FRAGMENT_SHADER).expect("doom3d sprite fs");
+        gl.shader_source(sfs, SPRITE_FS);
+        gl.compile_shader(sfs);
+        if !gl.get_shader_compile_status(sfs) {
+            log::error!("GAIA-DOOM-3D sprite FS: {}", gl.get_shader_info_log(sfs));
+        }
+        let sprite_prog = gl.create_program().expect("doom3d sprite prog");
+        gl.attach_shader(sprite_prog, svs);
+        gl.attach_shader(sprite_prog, sfs);
+        gl.link_program(sprite_prog);
+        if !gl.get_program_link_status(sprite_prog) {
+            log::error!("GAIA-DOOM-3D sprite link: {}", gl.get_program_info_log(sprite_prog));
+        }
+        gl.delete_shader(svs);
+        gl.delete_shader(sfs);
+
+        let u_sp_view_proj = gl.get_uniform_location(sprite_prog, "u_view_proj");
+        let u_sp_cam_pos = gl.get_uniform_location(sprite_prog, "u_cam_pos");
+        let u_sp_time = gl.get_uniform_location(sprite_prog, "u_time");
+        let u_sp_render_opts = gl.get_uniform_location(sprite_prog, "u_render_opts");
+
+        let sprite_vao = gl.create_vertex_array().expect("doom3d sprite vao");
+        let sprite_vbo = gl.create_buffer().expect("doom3d sprite vbo");
+        gl.bind_vertex_array(Some(sprite_vao));
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(sprite_vbo));
+        let sp_stride = (BILLBOARD_STRIDE_FLOATS * std::mem::size_of::<f32>()) as i32;
+        gl.enable_vertex_attrib_array(0);
+        gl.vertex_attrib_pointer_f32(0, 3, glow::FLOAT, false, sp_stride, 0);
+        gl.enable_vertex_attrib_array(1);
+        gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, sp_stride, 3 * 4);
+        gl.enable_vertex_attrib_array(2);
+        gl.vertex_attrib_pointer_f32(2, 3, glow::FLOAT, false, sp_stride, 5 * 4);
+        gl.enable_vertex_attrib_array(3);
+        gl.vertex_attrib_pointer_f32(3, 2, glow::FLOAT, false, sp_stride, 8 * 4);
+        gl.bind_vertex_array(None);
+
         let map = wad_map::build_procedural_hangar_map();
+        let entities = wad_entities::build_procedural_hangar_entities();
         let cam_pos = map.spawn_pos;
         let cam_yaw = map.spawn_yaw;
 
@@ -197,6 +262,18 @@ impl Doom3dRenderer {
             u_render_opts,
             u_light_pos,
             u_light_col,
+            sprite_prog,
+            sprite_vao,
+            sprite_vbo,
+            u_sp_view_proj,
+            u_sp_cam_pos,
+            u_sp_time,
+            u_sp_render_opts,
+            entities,
+            sprite_verts: Vec::with_capacity(64 * 6 * BILLBOARD_STRIDE_FLOATS),
+            sprite_order: Vec::with_capacity(64),
+            pickup_count: 0,
+            doors_opened: 0,
             map,
             loaded_wad: None,
             cam_pos,
@@ -234,24 +311,41 @@ impl Doom3dRenderer {
                 }
                 match wad_map::load_wad_3d_map(Path::new(wp), pending_map.as_deref(), name_to_layer) {
                     Ok(loaded) => {
+                        let fallback_y = loaded.floor_tris.first().map(|t| t.y).unwrap_or(0.0);
+                        let entities = wad_entities::load_wad_entities_for_map(
+                            Path::new(wp),
+                            &loaded.map_name,
+                            |x, z| loaded.floor_height_at(x, z).unwrap_or(fallback_y),
+                        )
+                        .unwrap_or_else(|e| {
+                            log::warn!("GAIA-DOOM-3D : Entités WAD indisponibles ({}), repli vide", e);
+                            Vec::new()
+                        });
                         log::info!(
-                            "GAIA-DOOM-3D : Carte '{}' chargée ({} sommets, {} secteurs, {} lumières dynamiques)",
+                            "GAIA-DOOM-3D : Carte '{}' chargée ({} sommets, {} secteurs, {} lumières dynamiques, {} entités 3D)",
                             loaded.map_name,
                             loaded.vertex_count,
                             loaded.sector_count,
-                            loaded.lights.len()
+                            loaded.lights.len(),
+                            entities.len()
                         );
                         doom_config::set_active_map_label(&loaded.map_name);
                         self.cam_pos = loaded.spawn_pos;
                         self.cam_yaw = loaded.spawn_yaw;
                         self.cam_pitch = 0.0;
                         self.map = loaded;
+                        self.entities = entities;
+                        self.pickup_count = 0;
+                        self.doors_opened = 0;
                         self.loaded_wad = Some(wp.to_string());
                     }
                     Err(e) => {
                         log::warn!("GAIA-DOOM-3D : Repli arène Hangar 3D ({})", e);
                         if !self.gpu_uploaded {
                             self.map = wad_map::build_procedural_hangar_map();
+                            self.entities = wad_entities::build_procedural_hangar_entities();
+                            self.pickup_count = 0;
+                            self.doors_opened = 0;
                             self.cam_pos = self.map.spawn_pos;
                             self.cam_yaw = self.map.spawn_yaw;
                         }
@@ -335,9 +429,25 @@ impl Doom3dRenderer {
             let target_y = fy + 41.0 * gaia_retro::wad_map::DOOM_SCALE;
             self.cam_pos[1] += (target_y - self.cam_pos[1]) * (dt * 12.0).min(1.0);
         }
+        // Collecte automatique des pickups 3D proches (rayon < 0.95 m)
+        let (cx, cz) = (self.cam_pos[0], self.cam_pos[2]);
+        for ent in &mut self.entities {
+            if !ent.collected && ent.kind.is_pickup() {
+                let dx = cx - ent.pos[0];
+                let dz = cz - ent.pos[2];
+                if dx * dx + dz * dz < 0.95 * 0.95 {
+                    ent.collected = true;
+                    self.pickup_count = self.pickup_count.saturating_add(1);
+                    let _ = crate::doom_sfx::play("DSITEMUP", 0.70);
+                    crate::notif_toast::push(
+                        &format!("[GZDoom] Objet récupéré ({})", self.pickup_count),
+                        crate::notif_toast::NotifKind::Success,
+                    );
+                }
+            }
+        }
         // Interaction porte USE en 3D (ouvre le linedef porte bloquant le plus proche <= 3.0 m)
         if USE_REQUESTED.swap(false, Ordering::Relaxed) {
-            let (cx, cz) = (self.cam_pos[0], self.cam_pos[2]);
             let mut best: Option<(f32, usize)> = None;
             for (i, w) in self.map.walls.iter().enumerate() {
                 if !w.blocking || !w.is_door {
@@ -356,8 +466,12 @@ impl Doom3dRenderer {
             }
             if let Some((_, idx)) = best {
                 self.map.walls[idx].blocking = false;
+                self.doors_opened = self.doors_opened.saturating_add(1);
                 let _ = crate::doom_sfx::play("DSDOROPN", 0.80);
-                crate::notif_toast::push("[GZDoom] Porte ouverte", crate::notif_toast::NotifKind::Success);
+                crate::notif_toast::push(
+                    &format!("[GZDoom] Porte ouverte ({})", self.doors_opened),
+                    crate::notif_toast::NotifKind::Success,
+                );
             }
         }
     }
@@ -493,5 +607,50 @@ impl Doom3dRenderer {
         gl.bind_vertex_array(Some(self.vao));
         gl.draw_arrays(glow::TRIANGLES, 0, self.map.vertex_count as i32);
         gl.bind_vertex_array(None);
+
+        // Passe billboards 3D (entités triées back-to-front, alpha blending sans discard)
+        let sp_count = wad_entities::build_billboard_vertices(
+            &self.entities,
+            self.cam_pos,
+            self.cam_yaw,
+            time,
+            &mut self.sprite_verts,
+            &mut self.sprite_order,
+        );
+        if sp_count > 0 {
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            gl.depth_mask(false);
+            gl.use_program(Some(self.sprite_prog));
+            if let Some(loc) = &self.u_sp_view_proj {
+                gl.uniform_matrix_4_f32_slice(Some(loc), false, &vp);
+            }
+            if let Some(loc) = &self.u_sp_cam_pos {
+                gl.uniform_3_f32(Some(loc), self.cam_pos[0], self.cam_pos[1], self.cam_pos[2]);
+            }
+            if let Some(loc) = &self.u_sp_time {
+                gl.uniform_1_f32(Some(loc), time);
+            }
+            if let Some(loc) = &self.u_sp_render_opts {
+                gl.uniform_4_f32(
+                    Some(loc),
+                    cfg.bloom_pct as f32 / 100.0,
+                    cfg.gamma_pct as f32 / 100.0,
+                    if cfg.dyn_lights { 1.0 } else { 0.0 },
+                    if cfg.fog { 1.0 } else { 0.0 },
+                );
+            }
+            gl.bind_vertex_array(Some(self.sprite_vao));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.sprite_vbo));
+            let sp_bytes = std::slice::from_raw_parts(
+                self.sprite_verts.as_ptr() as *const u8,
+                self.sprite_verts.len() * std::mem::size_of::<f32>(),
+            );
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, sp_bytes, glow::STREAM_DRAW);
+            gl.draw_arrays(glow::TRIANGLES, 0, sp_count as i32);
+            gl.bind_vertex_array(None);
+            gl.depth_mask(true);
+            gl.disable(glow::BLEND);
+        }
     }
 }

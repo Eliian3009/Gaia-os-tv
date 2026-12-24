@@ -174,6 +174,20 @@ fn hit_test_modal_card(folder: ActiveFolderKind, selected: usize, lx: f32, ly: f
                 }
             }
         }
+        ActiveFolderKind::DlnaBrowser => {
+            let page = selected / 8;
+            let (cw, ch, gx, gy, gy0) = (468.0, 82.0, 20.0, 14.0, py0 + 92.0);
+            let gx0 = px0 + (panel_w - (cw * 2.0 + gx)) * 0.5;
+            for idx_in_page in 0..8 {
+                let c = (idx_in_page % 2) as f32;
+                let r = (idx_in_page / 2) as f32;
+                let x = gx0 + c * (cw + gx);
+                let y = gy0 + r * (ch + gy);
+                if lx >= x && lx <= x + cw && ly >= y && ly <= y + ch {
+                    return Some(page * 8 + idx_in_page);
+                }
+            }
+        }
         ActiveFolderKind::None => {}
     }
     None

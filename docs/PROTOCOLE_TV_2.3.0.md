@@ -88,7 +88,18 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
 - **Lot 19.2 — Matrice de compatibilité :** [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) créée (fiche mesurée TCL `rtd6748` + runner Mesa `llvmpipe` + profils `Adreno`/`Mali`/`PowerVR`).
 - **Tests & TV :** Clippy Win + NDK **`0` warning**, **`285/285`** tests Rust (`100` `gaia` + `3` golden + `2` `parser_fuzz` + `30` `gaia-audio` + `65` `gaia-companion` + `67` `gaia-core` + `18` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, `wad_map.rs` **`1 481`** lignes (`< 1 500`), R8 APK multi-ABI compilé (`OesSurfaceBridge.java`), `tv_smoke.ps1 -FullMetrics` **`42/42`**, PSS médian **`108 148 Ko`** (`130 459 / 108 148 / 107 942`), D-Pad **`12,4 ms`** (`16/10/12/12/12`), `vmrss_kb: 90488`.
 
-## 10. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 10. Qualification GAIA-GZDoom Étape 5 (Billboards 3D), Lot 15.2 (DLNA D-Pad) & Polish Modales (2026-12-24)
+- **GAIA-GZDoom Étape 5 (`wad_entities.rs`, `doom_3d.rs`, `shaders/doom_3d_sprite.{vert,frag}.glsl`) :**
+  - Parseur `THINGS` autonome sans toucher `wad_map.rs` (`1 481` lignes inchangées) : torches, barils nukage, ennemis, soins, munitions, armures, armes, clés et décors (`MAX_ENTITIES = 256`, tri back-to-front zéro-alloc après warmup).
+  - Shaders billboards **PowerVR SGX stricts** (`precision mediump float;`, `0 discard`, `0 highp` en fragment, `0 while`) validés par `shader_guard` (`doom_3d_sprite_shader_passes_strict_fragment_powervr_guard`) et fuzzés dans `parser_fuzz.rs`.
+  - Collecte automatique des pickups (`< 0,95 m`, SFX `DSITEMUP`) + compteur de portes ouvertes `USE` (`DSDOROPN`).
+- **Lot 15.2 — Navigateur DLNA natif au D-Pad (`src/dlna_tv.rs`, `folders.rs`, `panel_details.rs`, `modals.rs`, `intent.rs`, `voice_local.rs`) :**
+  - Découverte SSDP asynchrone (`gaia-dlna-scan`) + navigation `ContentDirectory:Browse` (`gaia-dlna-browse`) avec fil d'Ariane 2×4 Liquid Glass, repli automatique depuis la tuile `Jellyfin / Plex` si absente, et intent vocal `"dlna"` / `"médiathèque"`.
+- **Polish Modales (`src/render/modals.rs`) :** remplacement des invites `>> [OK] LANCER <<` / `>> [OK] GLOBE 3D <<` / `>> [OK] ROMS <<` / `>> [OK] OUVRIR <<` par `"Lancer · OK"`, `"Globe 3D · OK"`, `"ROMs · OK"`, `"Ouvrir · OK"`.
+- **Tests & Build :** Clippy Win + NDK **`0` warning**, **`293/293`** tests Rust (`104` `gaia` + `3` golden + `3` `parser_fuzz` + `30` `gaia-audio` + `65` `gaia-companion` + `67` `gaia-core` + `21` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 685 263` octets, SHA-256 `2656f628bd3c5fe42bc6d21aec10977d7823f6f84de04caaaf1445f55ab5f7a0`), installé sur TV (`adb install -r` → `Success`).
+- **Note honnête TV live :** `org.smarttube.stable` (`PlaybackActivity`) étant actif au premier plan pendant la vérification, `tv_smoke.ps1 -FullMetrics` et les captures visuelles live (`DLNA D-Pad` + `GZDoom E1M1 billboards`) n'ont pas été déclenchés pour ne pas interrompre la lecture en cours.
+
+## 11. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).

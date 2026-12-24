@@ -813,7 +813,31 @@ impl AppShellState {
             }
         }
         if self.folders.is_open() {
+            if self.folders.active_folder == ActiveFolderKind::DlnaBrowser {
+                match crate::dlna_tv::activate_index(self.folders.selected_idx) {
+                    crate::dlna_tv::DlnaActivateResult::EnteredFolder
+                    | crate::dlna_tv::DlnaActivateResult::Refreshing => {
+                        self.folders.selected_idx = 0;
+                    }
+                    crate::dlna_tv::DlnaActivateResult::PlayMedia { title, url } => {
+                        crate::ipc_ram::send_abstract_ipc(&format!("PLAY_MEDIA:{}", url));
+                        crate::notif_toast::push(
+                            &format!("Lecture DLNA : {}", title),
+                            crate::notif_toast::NotifKind::Success,
+                        );
+                        self.folders.close();
+                    }
+                    crate::dlna_tv::DlnaActivateResult::Noop => {}
+                }
+                return LaunchTarget::None;
+            }
             let target = self.folders.current_launch_target();
+            if target == LaunchTarget::SystemAction("gaia_dlna_browser") {
+                self.folders.open(ActiveFolderKind::DlnaBrowser);
+                crate::dlna_tv::open_and_scan();
+                self.focus_energy = 1.0;
+                return LaunchTarget::None;
+            }
             let keep_open = matches!(target, LaunchTarget::SystemAction(act) if act.starts_with("store_dl:"));
             if !keep_open {
                 self.folders.close();
@@ -977,6 +1001,13 @@ impl AppShellState {
         if self.folders.active_folder != crate::folders::ActiveFolderKind::None
             && self.folders.transition.target > 0.5
         {
+            if self.folders.active_folder == ActiveFolderKind::DlnaBrowser
+                && crate::dlna_tv::navigate_back()
+            {
+                self.folders.selected_idx = 0;
+                self.focus_energy = 1.0;
+                return;
+            }
             self.folders.close();
             self.focus_energy = 1.0;
             return;

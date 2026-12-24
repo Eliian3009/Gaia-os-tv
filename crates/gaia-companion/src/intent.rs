@@ -67,6 +67,9 @@ pub fn parse_local_intent(raw: &str) -> LocalIntent {
     if q.contains("module") {
         return LocalIntent::Navigate("menu");
     }
+    if q.contains("dlna") || q.contains("serveur media") || q.contains("films reseau") || q.contains("mediatheque") || q.contains("médiathèque") {
+        return LocalIntent::Navigate("dlna");
+    }
     if q.contains("accueil") || q.contains("home") {
         return LocalIntent::Navigate("home");
     }
@@ -301,6 +304,8 @@ mod tests {
         assert_eq!(parse_local_intent("hub jeux"), LocalIntent::Navigate("hub"));
         assert_eq!(parse_local_intent("ouvre les modules"), LocalIntent::Navigate("menu"));
         assert_eq!(parse_local_intent("retour accueil"), LocalIntent::Navigate("home"));
+        assert_eq!(parse_local_intent("ouvre dlna"), LocalIntent::Navigate("dlna"));
+        assert_eq!(parse_local_intent("médiathèque"), LocalIntent::Navigate("dlna"));
         assert_eq!(parse_local_intent("ardose"), LocalIntent::Navigate("chalk"));
         assert_eq!(parse_local_intent("solair"), LocalIntent::Navigate("solar"));
         assert_eq!(parse_local_intent("accuel"), LocalIntent::Navigate("home"));

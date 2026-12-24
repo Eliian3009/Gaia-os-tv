@@ -652,6 +652,13 @@ impl GaiaApp {
         if self.shell.folders.is_open() {
             match key_code {
                 4 | 111 | 97 | 189 => {
+                    if self.shell.folders.active_folder == crate::folders::ActiveFolderKind::DlnaBrowser
+                        && crate::dlna_tv::navigate_back()
+                    {
+                        self.shell.folders.selected_idx = 0;
+                        self.audio.trigger_footstep();
+                        return;
+                    }
                     self.shell.folders.close();
                     self.audio.trigger_chime();
                     self.refresh_hud_buffers();

@@ -27,6 +27,7 @@ pub mod paths;
 pub mod radial_ui;
 pub mod chalkboard_news;
 pub mod city_config;
+pub mod dlna_tv;
 #[cfg(target_os = "android")]
 mod recent_targets;
 pub mod prefs;
@@ -315,6 +316,15 @@ impl GaiaApp {
                         self.shell.view_mode = crate::app_shell::ViewMode::ChalkboardScreensaver;
                         self.chalkboard_state.open();
                     }
+                    self.audio.trigger_chime();
+                    self.refresh_hud_buffers();
+                }
+                38 => {
+                    self.shell.qr_modal_open = false;
+                    self.shell.modules90.open = false;
+                    self.shell.view_mode = crate::app_shell::ViewMode::HomeGrid;
+                    self.shell.folders.open(crate::folders::ActiveFolderKind::DlnaBrowser);
+                    crate::dlna_tv::open_and_scan();
                     self.audio.trigger_chime();
                     self.refresh_hud_buffers();
                 }

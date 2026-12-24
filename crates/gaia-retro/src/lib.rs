@@ -9,4 +9,5 @@ pub mod libretro_bridge;
 pub mod netplay;
 pub mod rewind;
 pub mod save_states;
+pub mod wad_entities;
 pub mod wad_map;
