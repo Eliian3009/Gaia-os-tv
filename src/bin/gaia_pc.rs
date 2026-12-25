@@ -1113,8 +1113,17 @@ impl ApplicationHandler for AppDesktop {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("gaia-pc {} (GAIA-TV OS Desktop/HTPC)", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("Usage: gaia-pc [--golden <dir>] [--auto-test] [--version] [--help]");
+        return;
+    }
     env_logger::init();
-    if std::env::args().any(|a| a == "--golden") {
+    if args.iter().any(|a| a == "--golden") {
         if std::env::var("GAIA_FIXED_UNIX_SECS").is_err() {
             std::env::set_var(
                 "GAIA_FIXED_UNIX_SECS",

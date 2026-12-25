@@ -132,7 +132,16 @@ Cible matérielle : **TCL Smart TV** (`rtd6748`, Android 14 `G10-user 14 UTT2.25
   - `GET /api/doom/status` expose désormais `"health"`, `"ammo"`, `"kills"` et `"pickups"`.
 - **Tests & Build :** Clippy Win + NDK **`0` warning**, `cargo test --target armv7-linux-androideabi --lib --no-run` **`0` erreur**, **`300/300`** tests Rust (`104` `gaia`, `3` golden, `3` `parser_fuzz`, `30` `gaia-audio`, `71` `gaia-companion`, `67` `gaia-core`, `22` `gaia-retro`), **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 703 127` octets, SHA-256 `1858c17c6f96fee8e21052f82d23147e90b08cb3b53d783e4d7090bda5d45be5`).
 
-## 14. Points encore ouverts (nécessitent action utilisateur ou matériel)
+## 14. Câblage HTTP AirPlay 2 (`/pair-setup` & `/pair-verify`) & CI Desktop/HTPC `gaia-pc` (2026-12-24)
+- **AirPlay 2 HTTP bout-en-bout (`crates/gaia-companion/src/airplay.rs`) :**
+  - `POST /pair-setup` (SRP-6a 3072 bits) et `POST /pair-verify` (X25519 + HKDF-SHA-256 + ChaCha20-Poly1305) câblés sur une session partagée `HAP_SESSION`, avec champ `"hap_stage"` ajouté à `status_json()` (`/api/airplay/status`).
+  - Test d'intégration TCP loopback `tcp_pair_setup_and_pair_verify_roundtrip_over_http` validant M1→M4 `Pair-Setup`, M1→M4 `Pair-Verify`, `"hap_stage":"verified"` et `400 Bad Request` sur TLV8 tronqué.
+- **Lot 19.4 — Desktop/HTPC (`src/bin/gaia_pc.rs`, `.github/workflows/verify.yml`) :**
+  - Drapeaux CLI `--version` / `-V` et `--help` / `-h` (sans serveur d'affichage).
+  - Job CI matriciel `desktop-htpc` (`ubuntu-latest` + `windows-latest`) publiant `gaia-pc-linux-x86_64` et `gaia-pc-windows-x86_64.exe` en artefacts (et dans la Release GitHub sur tags `v*`).
+- **Tests & Build :** Clippy Win + NDK **`0` warning**, `cargo test --target armv7-linux-androideabi --lib --no-run` **`0` erreur**, **`301/301`** tests Rust (`104` `gaia`, `3` golden, `3` `parser_fuzz`, `30` `gaia-audio`, `72` `gaia-companion`, `67` `gaia-core`, `22` `gaia-retro`), `gaia-pc --version` OK, **`43/43`** routes JVM, `cargo-deny` `exit 0`, APK R8 multi-ABI signé (`12 775 287` octets, SHA-256 `a6e31e7fa82fbb0b207fb30978d96102c6352793a1aee63e62fa8bf6739ed89a`).
+
+## 15. Points encore ouverts (nécessitent action utilisateur ou matériel)
 - Publication GitHub Release `v2.3.0` (`gh auth login` ou clic Web) + upload optionnel des 3 ZIP KTX.
 - Exécution de `scripts/setup_doomgeneric_fork.ps1` (`12.11`, requiert `gh auth login`).
 - Test iPhone physique AirPlay RAOP (`11.8`).

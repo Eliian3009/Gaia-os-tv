@@ -230,7 +230,7 @@ pub fn status_json() -> String {
     let clean_url = st.url.replace('"', "'");
     let dev_id = active_device_id();
     format!(
-        "{{\"enabled\":{},\"port\":{},\"device_id\":\"{}\",\"playing\":{},\"kind\":\"{}\",\"url\":\"{}\",\"position\":{:.2},\"rate\":{:.2}}}",
+        "{{\"enabled\":{},\"port\":{},\"device_id\":\"{}\",\"playing\":{},\"kind\":\"{}\",\"url\":\"{}\",\"position\":{:.2},\"rate\":{:.2},\"hap_stage\":\"{}\"}}",
         RUNNING.load(Ordering::Relaxed),
         bound_port(),
         dev_id,
@@ -238,11 +238,48 @@ pub fn status_json() -> String {
         kind_str,
         clean_url,
         st.position_secs,
-        st.rate
+        st.rate,
+        hap_stage_label()
     )
 }
 
 static ACTIVE_DEVICE_ID: OnceLock<Mutex<String>> = OnceLock::new();
+static HAP_SESSION: OnceLock<Mutex<crate::airplay2_hap::HapPairSession>> = OnceLock::new();
+
+fn with_hap_session<R>(
+    device_id: &str,
+    f: impl FnOnce(&mut crate::airplay2_hap::HapPairSession) -> R,
+) -> R {
+    let lock = HAP_SESSION.get_or_init(|| {
+        Mutex::new(crate::airplay2_hap::HapPairSession::new(device_id))
+    });
+    let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if !device_id.is_empty() && guard.device_id != device_id {
+        guard.device_id = device_id.to_string();
+    }
+    f(&mut guard)
+}
+
+/// Configure le code PIN SRP-6a utilisé par `/pair-setup` (AirPlay 2 / HAP).
+pub fn set_hap_setup_pin(pin: &str) {
+    let dev = active_device_id();
+    with_hap_session(&dev, |h| h.set_setup_pin(pin));
+}
+
+/// Retourne l'état courant du couplage AirPlay 2 HAP (`idle`..`verified`).
+pub fn hap_stage_label() -> &'static str {
+    let Some(lock) = HAP_SESSION.get() else {
+        return "idle";
+    };
+    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    match guard.stage {
+        crate::airplay2_hap::HapPairStage::Idle => "idle",
+        crate::airplay2_hap::HapPairStage::SetupM1Received => "setup_m1",
+        crate::airplay2_hap::HapPairStage::SetupM3Received => "setup_m3",
+        crate::airplay2_hap::HapPairStage::VerifyM1Received => "verify_m1",
+        crate::airplay2_hap::HapPairStage::Verified => "verified",
+    }
+}
 
 pub fn active_device_id() -> String {
     ACTIVE_DEVICE_ID
@@ -507,6 +544,18 @@ where
     } else if first_line.starts_with("POST /reverse") {
         let resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: PTTH/1.0\r\nConnection: Upgrade\r\n\r\n";
         let _ = s.write_all(resp.as_bytes());
+    } else if first_line.starts_with("POST /pair-setup") {
+        let res = with_hap_session(device_id, |h| h.handle_pair_setup(&body));
+        match res {
+            Ok(tlv) => send_http(&mut s, "200 OK", "application/octet-stream", &tlv),
+            Err(_) => send_http(&mut s, "400 Bad Request", "text/plain", b"invalid tlv8"),
+        }
+    } else if first_line.starts_with("POST /pair-verify") {
+        let res = with_hap_session(device_id, |h| h.handle_pair_verify(&body));
+        match res {
+            Ok(tlv) => send_http(&mut s, "200 OK", "application/octet-stream", &tlv),
+            Err(_) => send_http(&mut s, "400 Bad Request", "text/plain", b"invalid tlv8"),
+        }
     } else if first_line.starts_with("POST /play") {
         if let Some((url, start_pos)) = parse_play_payload(&body) {
             if let Ok(mut g) = state_lock().lock() {
@@ -648,5 +697,120 @@ mod tests {
             let b0 = u8::from_str_radix(&m[0..2], 16).expect("hex octet 0");
             assert_eq!(b0 & 0x03, 0x02, "MAC {} doit être unicast locale", m);
         }
+    }
+
+    #[test]
+    fn tcp_pair_setup_and_pair_verify_roundtrip_over_http() {
+        use crate::airplay2_hap::{
+            chacha20_poly1305_open, chacha20_poly1305_seal, decode_tlv8, encode_tlv8, find_tlv,
+            hkdf_sha256_32, x25519_public_key, x25519_scalar_mult, HAP_NONCE_PV_M2,
+            HAP_NONCE_PV_M3, TLV_ENCRYPTED_DATA, TLV_FLAGS, TLV_IDENTIFIER, TLV_METHOD,
+            TLV_PROOF, TLV_PUBLIC_KEY, TLV_SALT, TLV_STATE,
+        };
+        use crate::airplay2_srp::SrpClientSession;
+
+        let dev_id = "62:A9:A3:B2:64:87";
+        set_hap_setup_pin("3939");
+
+        let post_bin = |path: &str, payload: &[u8]| -> (String, Vec<u8>) {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let dev = dev_id.to_string();
+            let srv = std::thread::spawn(move || {
+                let (conn, _) = listener.accept().expect("accept");
+                handle_airplay_client(conn, &dev, Arc::new(|_| {}));
+            });
+
+            let mut cli = TcpStream::connect(addr).expect("connect");
+            let hdr = format!(
+                "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/pairing+tlv8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
+            );
+            cli.write_all(hdr.as_bytes()).expect("write hdr");
+            cli.write_all(payload).expect("write body");
+            let mut raw = Vec::new();
+            cli.read_to_end(&mut raw).expect("read resp");
+            srv.join().expect("srv join");
+
+            let split = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .expect("http head end");
+            let head = String::from_utf8_lossy(&raw[..split]).to_string();
+            let status_line = head.lines().next().unwrap_or("").to_string();
+            (status_line, raw[split + 4..].to_vec())
+        };
+
+        // 1. Pair-Setup M1 -> M2
+        let m1 = encode_tlv8(&[(TLV_METHOD, &[0]), (TLV_STATE, &[1]), (TLV_FLAGS, &[0x10])]);
+        let (st1, m2_raw) = post_bin("/pair-setup", &m1);
+        assert!(st1.contains("200 OK"), "got {st1}");
+        let m2_items = decode_tlv8(&m2_raw).expect("m2 tlv");
+        let salt = find_tlv(&m2_items, TLV_SALT).expect("salt");
+        let server_b = find_tlv(&m2_items, TLV_PUBLIC_KEY).expect("server B");
+        assert_eq!(hap_stage_label(), "setup_m1");
+
+        // 2. Pair-Setup M3 -> M4 (SRP-6a 3072b)
+        let cp = SrpClientSession::compute_client_m1(
+            "Pair-Setup",
+            "3939",
+            salt,
+            server_b,
+            &[0x31u8; 32],
+        )
+        .expect("srp client");
+        let m3 = encode_tlv8(&[
+            (TLV_STATE, &[3]),
+            (TLV_PUBLIC_KEY, &cp.a_pub),
+            (TLV_PROOF, &cp.m1),
+        ]);
+        let (st2, m4_raw) = post_bin("/pair-setup", &m3);
+        assert!(st2.contains("200 OK"), "got {st2}");
+        let m4_items = decode_tlv8(&m4_raw).expect("m4 tlv");
+        assert_eq!(find_tlv(&m4_items, TLV_PROOF), Some(cp.expected_m2.as_slice()));
+        assert_eq!(hap_stage_label(), "setup_m3");
+
+        // 3. Pair-Verify M1 -> M2 (X25519 + HKDF + ChaCha20-Poly1305)
+        let cli_sk = [0x77u8; 32];
+        let cli_pk = x25519_public_key(&cli_sk);
+        let v1 = encode_tlv8(&[(TLV_STATE, &[1]), (TLV_PUBLIC_KEY, &cli_pk)]);
+        let (st3, v2_raw) = post_bin("/pair-verify", &v1);
+        assert!(st3.contains("200 OK"), "got {st3}");
+        let v2_items = decode_tlv8(&v2_raw).expect("v2 tlv");
+        let srv_pk: [u8; 32] = find_tlv(&v2_items, TLV_PUBLIC_KEY)
+            .expect("srv pk")
+            .try_into()
+            .unwrap();
+        let shared = x25519_scalar_mult(&cli_sk, &srv_pk);
+        let key = hkdf_sha256_32(
+            b"Pair-Verify-Encrypt-Salt",
+            &shared,
+            b"Pair-Verify-Encrypt-Info",
+        );
+        let v2_plain = chacha20_poly1305_open(
+            &key,
+            &HAP_NONCE_PV_M2,
+            &[],
+            find_tlv(&v2_items, TLV_ENCRYPTED_DATA).expect("v2 enc"),
+        )
+        .expect("v2 open");
+        assert_eq!(
+            find_tlv(&decode_tlv8(&v2_plain).unwrap(), TLV_IDENTIFIER),
+            Some(dev_id.as_bytes())
+        );
+
+        // 4. Pair-Verify M3 -> M4 (Verified)
+        let m3_sub = encode_tlv8(&[(TLV_IDENTIFIER, b"gaia-test-client")]);
+        let m3_enc = chacha20_poly1305_seal(&key, &HAP_NONCE_PV_M3, &[], &m3_sub);
+        let v3 = encode_tlv8(&[(TLV_STATE, &[3]), (TLV_ENCRYPTED_DATA, &m3_enc)]);
+        let (st4, v4_raw) = post_bin("/pair-verify", &v3);
+        assert!(st4.contains("200 OK"), "got {st4}");
+        assert_eq!(find_tlv(&decode_tlv8(&v4_raw).unwrap(), TLV_STATE), Some(&[4u8][..]));
+        assert_eq!(hap_stage_label(), "verified");
+        assert!(status_json().contains("\"hap_stage\":\"verified\""));
+
+        // 5. Truncated TLV8 -> 400 Bad Request
+        let (st_bad, _) = post_bin("/pair-setup", &[0x06]);
+        assert!(st_bad.contains("400 Bad Request"), "got {st_bad}");
     }
 }

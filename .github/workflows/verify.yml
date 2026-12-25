@@ -171,6 +171,54 @@ jobs:
         with:
           files: app/build/outputs/apk/ci_out/*.apk
 
+  desktop-htpc:
+    name: Build Desktop / HTPC (gaia-pc ${{ matrix.os_label }})
+    needs: rust-checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            os_label: linux-x86_64
+            bin_name: gaia-pc
+            out_name: gaia-pc-linux-x86_64
+          - os: windows-latest
+            os_label: windows-x86_64
+            bin_name: gaia-pc.exe
+            out_name: gaia-pc-windows-x86_64.exe
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux desktop headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libwayland-dev libxkbcommon-dev
+      - name: Build gaia-pc release
+        run: cargo build --release --bin gaia-pc
+      - name: Smoke test --version (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ./target/release/gaia-pc --version
+          cp target/release/gaia-pc "${{ matrix.out_name }}"
+      - name: Smoke test --version (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\target\release\gaia-pc.exe --version
+          Copy-Item target\release\gaia-pc.exe "${{ matrix.out_name }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gaia-pc-${{ matrix.os_label }}
+          path: ${{ matrix.out_name }}
+      - name: Attach desktop binary to GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.out_name }}
+
   emulator-x86_64:
     name: Smoke Test Android Emulator (x86_64)
     # Runner hébergé sans KVM : l'AVD ne démarre pas dans le délai (2x timeout échoué, 18m53s).
